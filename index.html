@@ -1242,6 +1242,11 @@
       </div>
       <p id="name-modal-hint" class="modal-hint" hidden></p>
       <input id="name-modal-input" class="signin-input" type="text" autocomplete="off" autocapitalize="words" />
+      <!-- Phone (v2026.11.28-1224): only for vendors (askForName({ phone })). -->
+      <div id="name-modal-phone-row" class="name-modal-phone-row" hidden>
+        <input id="name-modal-phone" class="signin-input" type="tel" inputmode="tel" autocomplete="off" placeholder="Phone number" />
+        <a id="name-modal-call" class="secondary setting-wide-btn name-modal-call" hidden>📞 Call</a>
+      </div>
       <div class="setting-btn-col">
         <button id="name-modal-save" class="primary setting-wide-btn" type="button">Save</button>
         <button id="name-modal-delete" class="secondary setting-wide-btn danger-item" type="button" hidden>Delete</button>

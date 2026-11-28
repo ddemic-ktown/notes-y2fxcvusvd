@@ -1133,6 +1133,15 @@ export const Storage = {
     await this.savePriceConfig({ vendors: [...cfg.vendors, vendor] });
     return vendor;
   },
+  // Name and phone together (v2026.11.28-1224). An empty name keeps the old one.
+  async updatePriceVendor(vendorId, { name, phone } = {}) {
+    const cfg = this.getPriceConfig();
+    await this.savePriceConfig({ vendors: cfg.vendors.map(v => v.id !== vendorId ? v : {
+      ...v,
+      name: (name || '').trim() || v.name,
+      phone: (phone || '').trim(),
+    }) });
+  },
   async renamePriceVendor(vendorId, name) {
     const cfg = this.getPriceConfig();
     await this.savePriceConfig({ vendors: cfg.vendors.map(v => v.id === vendorId ? { ...v, name: (name || '').trim() || v.name } : v) });
@@ -2714,7 +2723,7 @@ export const Storage = {
 const PREVIEW_BLOCKED = [
   'setOrgName', 'saveUserPrefs', 'createNote', 'updateNote', 'deleteNote', 'assignNoteToCustomer',
   'createCustomer', 'deleteCustomer', 'restoreFromTrash', 'purgeFromTrash',
-  'savePriceConfig', 'addPriceVendor', 'renamePriceVendor', 'removePriceVendor', 'addPriceItem',
+  'savePriceConfig', 'addPriceVendor', 'updatePriceVendor', 'renamePriceVendor', 'removePriceVendor', 'addPriceItem',
   'setPriceItemOrders', 'savePriceItem', 'reorderPriceItem', 'removePriceItem', 'addPriceEntry',
   'restorePriceItem', 'restorePriceVendor', 'restorePriceEntry', 'removePriceEntry',
   'setCustomerHours', 'saveJob', 'renameEmployee', 'relinkJobEmployeeUids', 'deleteJob',

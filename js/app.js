@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.11.28-1224', 'Price table: vendors have a phone number and a Call button; view-only users can tap a vendor to call too'],
   ['v2026.11.27-0546', 'Pinch only zooms the area that has its own zoom (Home and customer lists, price table, hours chart) — headers no longer zoom the page; leftover page zoom resets when you change screen'],
   ['v2026.11.27-0540', 'Day view: pinching the header or toolbar no longer zooms the whole page'],
   ['v2026.11.27-0532', 'Fix: the View as bar no longer covers the calendar toolbar'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-1832', 'Shared pills use each employee’s calendar colour'],
   ['v2026.10.01-1827', 'A shared note shows a pill for each person it is shared with instead of “Shared” — as many as fit, then +N'],
   ['v2026.10.01-1756', 'The nav bar is now the top line of every screen, above the breadcrumb and search; it stays put while typing, which fixes the checkbox button in the note editor'],
-  ['v2026.10.01-1713', 'The Customers / Calendar / Price Table row is slimmer'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1466,7 +1466,31 @@ function refreshNameModalHint() {
   hintEl.classList.toggle('modal-hint-warn', hits.length > 0);
 }
 let nameModalSelf = null;
-function askForName({ title, hint = '', value = '', saveLabel = 'Save', deletable = false, similar = null }) {
+// phone (v2026.11.28-1224): pass a string to show a Phone field and a 📞 Call button; Save then
+// resolves to { name, phone } instead of the name. readOnly: look and call only —
+// no Save, no Delete, no keyboard.
+let nameModalPhoneMode = false;
+function telHref(phone) {
+  const d = String(phone || '').replace(/[^\d+]/g, '');
+  if (!d) return '';
+  return 'tel:' + (/^\d{10}$/.test(d) ? '+1' + d : d);
+}
+function refreshNameModalCall() {
+  const ph = document.getElementById('name-modal-phone');
+  const call = document.getElementById('name-modal-call');
+  if (!ph || !call) return;
+  const href = telHref(ph.value);
+  call.hidden = !href;
+  if (href) call.href = href; else call.removeAttribute('href');
+}
+function nameModalAnswer() {
+  const input = document.getElementById('name-modal-input');
+  const name = input.value.trim();
+  if (!nameModalPhoneMode) return name;
+  if (!name) return '';                       // cleared name = delete, as before
+  return { name, phone: (document.getElementById('name-modal-phone').value || '').trim() };
+}
+function askForName({ title, hint = '', value = '', saveLabel = 'Save', deletable = false, similar = null, phone = undefined, readOnly = false }) {
   const modal = document.getElementById('name-modal');
   const input = document.getElementById('name-modal-input');
   const hintEl = document.getElementById('name-modal-hint');
@@ -1484,10 +1508,26 @@ function askForName({ title, hint = '', value = '', saveLabel = 'Save', deletabl
   hintEl.hidden = !hint;
   hintEl.classList.remove('modal-hint-warn');
   saveBtn.textContent = saveLabel;
-  delBtn.hidden = !deletable;
+  delBtn.hidden = !deletable || readOnly;
+  saveBtn.hidden = readOnly;
   input.value = value;
-  refreshNameModalHint();
+  input.readOnly = readOnly;
+  nameModalPhoneMode = phone !== undefined;
+  const phoneRow = document.getElementById('name-modal-phone-row');
+  const phoneInput = document.getElementById('name-modal-phone');
+  if (phoneRow) phoneRow.hidden = !nameModalPhoneMode;
+  if (phoneInput) {
+    phoneInput.value = nameModalPhoneMode ? (phone || '') : '';
+    phoneInput.readOnly = readOnly;
+    // Read-only and no number: say so rather than show an empty box.
+    phoneInput.hidden = readOnly && !phone;
+    phoneInput.placeholder = 'Phone number';
+  }
+  refreshNameModalCall();
+  if (readOnly && nameModalPhoneMode && !phone) { hintEl.textContent = 'No phone number saved.'; hintEl.hidden = false; }
+  else refreshNameModalHint();
   modal.hidden = false;
+  if (readOnly) return new Promise(res => { nameModalResolve = res; });
   // preventScroll: iOS otherwise scrolls whatever is behind the sheet to
   // "reveal" the field — the price chart lurched on every add/rename.
   input.focus({ preventScroll: true });
@@ -1506,7 +1546,14 @@ function closeNameModal(answer) {
   const input = document.getElementById('name-modal-input');
   if (!modal || !input) return;
   document.getElementById('name-modal-save').addEventListener('click',
-    () => closeNameModal(input.value.trim()));
+    () => closeNameModal(nameModalAnswer()));
+  const phoneInput = document.getElementById('name-modal-phone');
+  if (phoneInput) {
+    phoneInput.addEventListener('input', refreshNameModalCall);
+    phoneInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); closeNameModal(nameModalAnswer()); }
+    });
+  }
   document.getElementById('name-modal-delete').addEventListener('click',
     () => closeNameModal(''));
   document.getElementById('name-modal-close').addEventListener('click',
@@ -1515,7 +1562,7 @@ function closeNameModal(answer) {
   input.addEventListener('input', refreshNameModalHint);
   // Enter is the fast path on a phone: the keyboard's own Go key.
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); closeNameModal(input.value.trim()); }
+    if (e.key === 'Enter') { e.preventDefault(); if (!input.readOnly) closeNameModal(nameModalAnswer()); }
     if (e.key === 'Escape') { e.preventDefault(); closeNameModal(null); }
   });
 })();
@@ -4749,11 +4796,12 @@ function wirePriceTable(canEdit) {
         const v = Storage.getPriceConfig().vendors.find(x => x.id === th.dataset.vendor);
         if (!v) return;
         askForName({
-          title: 'Vendor name', value: v.name, deletable: true,
+          title: 'Vendor', value: v.name, deletable: true,
           similar: Storage.getPriceConfig().vendors.map(x => x.name),
-        }).then(async name => {
-          if (name === null) return;
-          if (!name) {
+          phone: v.phone || '',                         // v2026.11.28-1224
+        }).then(async ans => {
+          if (ans === null) return;
+          if (!ans) {
             const keptVendor = { ...v };
             const keptCells = {};
             Storage.listPriceItems().forEach(it => {
@@ -4766,10 +4814,19 @@ function wirePriceTable(canEdit) {
               renderPriceTable();
             });
           } else {
-            await Storage.renamePriceVendor(v.id, name);
+            await Storage.updatePriceVendor(v.id, ans);
           }
           renderPriceTable();
         });
+      });
+    });
+  } else {
+    // View-only (v2026.11.28-1224): tap a vendor to see its number and call it.
+    priceTableEl.querySelectorAll('.price-vendor').forEach(th => {
+      th.addEventListener('click', () => {
+        const v = Storage.getPriceConfig().vendors.find(x => x.id === th.dataset.vendor);
+        if (!v) return;
+        askForName({ title: v.name, value: v.name, phone: v.phone || '', readOnly: true });
       });
     });
   }
@@ -13246,7 +13303,7 @@ function tutorialSteps(part) {
       screen: 'price',
       setup: () => { showPriceTable(); return true; },
       target: () => document.getElementById('price-fab'),
-      text: 'The + adds a vendor as a column, or a thing you buy as a row. Tap a name later to rename it.',
+      text: 'The + adds a vendor as a column, or a thing you buy as a row. Tap a name later to rename it. Tap a vendor to add their phone number, and to call them from the 📞 Call button.',
     },
     {
       screen: 'price',
