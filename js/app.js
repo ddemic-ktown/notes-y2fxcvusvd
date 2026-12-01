@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.11.30-2325', 'Day view outlines today in blue; price table ⋯ menu has Undo delete after the bubble is gone; holding the + then letting go now works like a tap; pinch zooms only the body on customer notes, My hours, Settings and the note lists, so the header stays put'],
   ['v2026.11.28-1224', 'Price table: vendors have a phone number and a Call button; view-only users can tap a vendor to call too'],
   ['v2026.11.27-0546', 'Pinch only zooms the area that has its own zoom (Home and customer lists, price table, hours chart) — headers no longer zoom the page; leftover page zoom resets when you change screen'],
   ['v2026.11.27-0540', 'Day view: pinching the header or toolbar no longer zooms the whole page'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-1846', 'Android: Back from a screen opened with the nav bar no longer closes the app — it goes Home'],
   ['v2026.10.01-1832', 'Shared pills use each employee’s calendar colour'],
   ['v2026.10.01-1827', 'A shared note shows a pill for each person it is shared with instead of “Shared” — as many as fit, then +N'],
-  ['v2026.10.01-1756', 'The nav bar is now the top line of every screen, above the breadcrumb and search; it stays put while typing, which fixes the checkbox button in the note editor'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2277,6 +2277,8 @@ function renderCalendarDay() {
   if (prevBtn) prevBtn.textContent = `‹ ${shortDay(shiftYmd(calSelectedDate, -1))}`;
   if (nextBtn) nextBtn.textContent = `${shortDay(shiftYmd(calSelectedDate, 1))} ›`;
   if (curDay) curDay.textContent = shortDay(calSelectedDate);
+  // Today gets a blue outline (v2026.11.30-2325) — same accent as today's cell in the month grid.
+  if (calendarDayView) calendarDayView.classList.toggle('cal-day-is-today', calSelectedDate === ymd(new Date()));
 
   const canEdit = isAdminRole();
   const dayFab = document.getElementById('cal-day-fab');
@@ -4780,7 +4782,7 @@ function wirePriceTable(canEdit) {
             // No question (v2026.10.03-1909) — gone at once, and the bubble puts it back.
             const kept = JSON.parse(JSON.stringify(item));
             await Storage.removePriceItem(item.id);
-            showActionToast(`“${kept.name}” deleted — tap to undo`, async () => {
+            notePriceDelete(`“${kept.name}”`, `“${kept.name}” deleted — tap to undo`, async () => {
               await Storage.restorePriceItem(kept);
               renderPriceTable();
             });
@@ -4809,7 +4811,7 @@ function wirePriceTable(canEdit) {
               if (arr && arr.length) keptCells[it.id] = JSON.parse(JSON.stringify(arr));
             });
             await Storage.removePriceVendor(v.id);
-            showActionToast(`“${keptVendor.name}” deleted — tap to undo`, async () => {
+            notePriceDelete(`“${keptVendor.name}”`, `“${keptVendor.name}” deleted — tap to undo`, async () => {
               await Storage.restorePriceVendor(keptVendor, keptCells);
               renderPriceTable();
             });
@@ -4866,7 +4868,7 @@ function openPriceHistory(key) {
       openPriceHistory(key);
       renderPriceTable();
       // It never asked, but it had no way back either (v2026.10.03-1909).
-      if (entry) showActionToast('Price deleted — tap to undo', async () => {
+      if (entry) notePriceDelete(`price (${item.name}, ${vendor.name})`, 'Price deleted — tap to undo', async () => {
         await Storage.restorePriceEntry(itemId, vendorId, entry);
         if (priceHistoryModal && !priceHistoryModal.hidden) openPriceHistory(key);
         renderPriceTable();
@@ -5298,6 +5300,31 @@ if (priceMoreBtn) priceMoreBtn.addEventListener('click', (e) => {
   if (priceMoreDropdown) priceMoreDropdown.hidden = !priceMoreDropdown.hidden;
 });
 if (priceMoreDropdown) priceMoreDropdown.addEventListener('click', () => closePriceMenu());
+// UNDO DELETE in the ⋯ menu (v2026.11.30-2325): the bubble only lasts a few seconds, so the
+// last price-table delete stays undoable from here until the next delete replaces it.
+// Kept in memory only — a reload forgets it.
+let priceLastDelete = null;   // { label, undo, done }
+function updatePriceUndoItem() {
+  const b = document.getElementById('price-undo-delete');
+  if (!b) return;
+  b.hidden = !priceLastDelete || !Storage.canEditPriceTable();
+  b.textContent = priceLastDelete ? `Undo delete: ${priceLastDelete.label}` : 'Undo delete';
+}
+function notePriceDelete(label, toastMsg, undo) {
+  const rec = { label, undo, done: false };
+  priceLastDelete = rec;
+  updatePriceUndoItem();
+  showActionToast(toastMsg, () => runPriceUndo(rec));
+}
+async function runPriceUndo(rec) {
+  if (!rec || rec.done) return;   // never restore twice (bubble, then menu)
+  rec.done = true;
+  if (priceLastDelete === rec) priceLastDelete = null;
+  updatePriceUndoItem();
+  await rec.undo();
+}
+const priceUndoBtn = document.getElementById('price-undo-delete');
+if (priceUndoBtn) priceUndoBtn.addEventListener('click', () => runPriceUndo(priceLastDelete));
 // The legend used to be a permanent strip under the table. It only needs
 // reading once, and it sat exactly where the keyboard wants to be while a
 // price is being typed — so it moved in here.
@@ -5614,6 +5641,8 @@ async function resetPriceTable() {
   }
   // One write for every column — removePriceVendor would also rewrite each row
   await Storage.savePriceConfig({ vendors: [] });
+  priceLastDelete = null;   // nothing left to put one row back into
+  updatePriceUndoItem();
   delBtn.disabled = false;
   exitPriceReorderMode();
   clearPriceFilter();
@@ -7557,6 +7586,13 @@ function setupListZoom(el, key) {
 }
 setupListZoom(customersList, 'na-cust-zoom');
 setupListZoom(notesList, 'na-home-zoom');   // Home (v2026.11.27-0244)
+// (v2026.11.30-2325) The other screens that scroll as one page: a pinch used to zoom the WHOLE page,
+// header too, and the toolbar ended up off-screen. Now only the body zooms.
+setupListZoom(customerNotesList, 'na-custnotes-zoom');
+setupListZoom(sectionViewList, 'na-section-zoom');
+setupListZoom(orphanList, 'na-orphan-zoom');
+setupListZoom(document.querySelector('#myhours-view .myh-main'), 'na-myhours-zoom');
+setupListZoom(document.querySelector('#settings-view .settings-main'), 'na-settings-zoom');
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
@@ -8417,6 +8453,28 @@ function showEditorToast(msg) {
 // question. Says what just happened and offers the way back; ignore it and it
 // goes. One at a time: a new one replaces the last.
 let actionToastTimer = null;
+// HOLD THE + (v2026.11.30-2325): a long press selected the "+" or opened the browser's
+// press-and-hold menu, and letting go did nothing. Now letting go is a tap. If the
+// browser sends its own click too, the second one is dropped so nothing opens twice.
+document.querySelectorAll('.fab').forEach(btn => {
+  let downAt = 0, firedAt = 0, held = false;
+  btn.addEventListener('pointerdown', () => { downAt = Date.now(); held = false; });
+  btn.addEventListener('contextmenu', (e) => { e.preventDefault(); held = true; });
+  const release = (x, y) => {
+    if (Date.now() - firedAt < 700) return;                // pointerup and touchend both came
+    if (!held && Date.now() - downAt < 450) return;        // an ordinary tap: the browser clicks
+    held = false;
+    const r = btn.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;   // slid off: no tap
+    firedAt = Date.now();
+    btn.click();
+  };
+  btn.addEventListener('pointerup', (e) => release(e.clientX, e.clientY));
+  btn.addEventListener('touchend', (e) => { const t = e.changedTouches[0]; if (t) release(t.clientX, t.clientY); });
+  btn.addEventListener('click', (e) => {
+    if (e.isTrusted && Date.now() - firedAt < 700) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+});
 function showActionToast(msg, onTap, ms = 5000) {
   const el = document.getElementById('action-toast');
   if (!el) return;
@@ -13342,7 +13400,7 @@ function tutorialSteps(part) {
       screen: 'price',
       setup: () => { showPriceTable(); return true; },
       target: () => document.getElementById('price-more-btn'),
-      text: 'The ⋯ menu holds the rest: sort A–Z or by most recently priced, export to a spreadsheet (latest prices, or the full price history), import prices from a file or a pasted table (repeats are skipped), Share / unshare to let an employee see it (the number is how many can), and (admins) reset it to start over.',
+      text: 'The ⋯ menu holds the rest: Undo delete brings back the last thing you deleted once its bubble has gone, sort A–Z or by most recently priced, export to a spreadsheet (latest prices, or the full price history), import prices from a file or a pasted table (repeats are skipped), Share / unshare to let an employee see it (the number is how many can), and (admins) reset it to start over.',
     },
   ];
 
