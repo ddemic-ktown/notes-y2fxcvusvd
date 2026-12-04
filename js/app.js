@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.03-2212', 'Day view: jobs go in the first free column, may sit over the blank part of another box but over its text only as a last resort, and stretch into empty columns; finishing a calendar search goes back to this month; Settings → Jobs has a Default job length'],
   ['v2026.11.30-2325', 'Day view outlines today in blue; price table ⋯ menu has Undo delete after the bubble is gone; holding the + then letting go now works like a tap; pinch zooms only the body on customer notes, My hours, Settings and the note lists, so the header stays put'],
   ['v2026.11.28-1224', 'Price table: vendors have a phone number and a Call button; view-only users can tap a vendor to call too'],
   ['v2026.11.27-0546', 'Pinch only zooms the area that has its own zoom (Home and customer lists, price table, hours chart) — headers no longer zoom the page; leftover page zoom resets when you change screen'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-1904', 'A slimmer top on every screen and in notes, Refresh and Layout moved into a ⋯ menu on Home, and the stray Back button in Android notes is gone'],
   ['v2026.10.01-1846', 'Android: Back from a screen opened with the nav bar no longer closes the app — it goes Home'],
   ['v2026.10.01-1832', 'Shared pills use each employee’s calendar colour'],
-  ['v2026.10.01-1827', 'A shared note shows a pill for each person it is shared with instead of “Shared” — as many as fit, then +N'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1628,7 +1628,14 @@ function clearCalSearch() {
   const box = document.getElementById('cal-results');
   if (box) { box.hidden = true; box.innerHTML = ''; }
   const grid = document.getElementById('cal-grid');
-  if (grid) grid.hidden = false;
+  if (grid && grid.hidden) { grid.hidden = false; calBackToToday(); }
+}
+// Leaving a search lands on THIS month (v2026.12.03-2212). Unhiding the grid used to
+// reset its scroll, which left you on the first loaded month.
+function calBackToToday() {
+  if (!calendarView || !calendarView.classList.contains('active')) return;
+  if (calScrollOn()) { calScrollJumpTo(new Date()); return; }
+  calCursor = new Date(); renderCalendar();
 }
 
 function calSearchMatches(term) {
@@ -1653,7 +1660,7 @@ function renderCalSearchResults() {
   if (!box || !grid) return;
   if (!calSearchTerm.trim()) {
     box.hidden = true; box.innerHTML = '';
-    grid.hidden = false;
+    if (grid.hidden) { grid.hidden = false; calBackToToday(); }
     return;
   }
   // The results REPLACE the grid rather than floating over it: a phone has no
@@ -2098,7 +2105,12 @@ let HOUR_PX = (() => {
   return Number.isFinite(v) && v >= 8 && v <= DAY_ZOOM_MAX ? v : DAY_ZOOM_DEFAULT;
 })();
 const SNAP_MIN = 15;         // dragging snaps to quarter hours
-const DEFAULT_LEN = 60;      // a job with a start but no end draws as an hour
+// Default job length (v2026.12.03-2212): Settings → Jobs, company-wide, in minutes. A new job starts
+// this long, and a job with a start but no end draws this long. Was a fixed hour.
+function defaultJobMinutes() {
+  const v = Number(Storage.getSettings().defaultJobMinutes);
+  return Number.isFinite(v) && v >= 15 && v <= 12 * 60 ? v : 60;
+}
 
 // ---------- clock format ----------
 // Display only. Times are ALWAYS stored as 24h "HH:MM" (see hhmmFromMinutes) —
@@ -2177,31 +2189,36 @@ function jobSpan(job) {
   if (start == null) return null;                       // untimed
   let end = minutesFromHHMM(job.end);
   let overnight = false;
-  if (end == null || end === start) end = start + DEFAULT_LEN;
+  if (end == null || end === start) end = start + defaultJobMinutes();
   else if (end < start) { end += DAY; overnight = true; }
   return { start, end: Math.min(end, DAY), trueEnd: end, overnight };
 }
-// Side-by-side lanes so overlapping jobs don't hide each other: walk them in
-// start order and reuse the first lane whose last job has finished.
-// Overlapping jobs used to split the width evenly across the whole day, so a
-// single overlapping pair squeezed every other block. Now they CASCADE: the
-// later job draws on top of the earlier one, indented from the left, provided
-// the earlier one's start is far enough above that its text still reads. Only
-// jobs that start at (or within a few minutes of) the same time still need
-// their own column, and the column count is per overlap cluster rather than
-// per day.
-const CASCADE_INDENT = 14;   // px the later block is pushed in by
-const CASCADE_CLEAR  = 28;   // px of the earlier block that must stay visible
+// DAY LAYOUT (v2026.12.03-2212). Jobs are placed in start order, each in the first of:
+//   1. a column that is free for the job's whole time;
+//   2. a column where it only covers the BLANK lower part of the boxes there —
+//      their text ends above where this job starts (textPx, measured after a draw);
+//   3. a new column, while columns stay at least ~110px wide (maxCols);
+//   4. no other choice: over the column where it hides the least text, as long as
+//      the box underneath keeps its first line — otherwise a narrow extra column.
+// Then each box stretches right across columns that are empty for its whole time.
+// The column count is per overlap cluster, so one busy morning doesn't squeeze
+// the afternoon. A box drawn over another is indented, so the one underneath
+// still shows down its left side.
+const CASCADE_INDENT = 14;   // px a box drawn over another is pushed in by
+const CASCADE_CLEAR  = 28;   // px of a box that must stay above one drawn over it
 
-// clearMin: minutes of the earlier block that must stay visible to cascade.
-// Defaults to the day view's; the week view (removed v2026.11.11-1914) passed its own.
-function layoutLanes(spans, clearMinArg) {
-  const placed = spans.map(() => ({ lane: 0, lanes: 1, depth: 0, visible: Infinity }));
+function layoutLanes(spans, textPx, maxCols = 3) {
+  const placed = spans.map(() => ({ lane: 0, lanes: 1, span: 1, depth: 0, visible: Infinity }));
+  // Where each box's text ends, in minutes. Not measured yet = the whole box is text.
+  const textEnd = spans.map((s, i) => {
+    const px = textPx && textPx[i];
+    return Number.isFinite(px) ? Math.min(s.end, s.start + (px / HOUR_PX) * 60) : s.end;
+  });
+  // Same start: the longer job first, so it gets the column further left.
   const order = spans.map((s, i) => ({ s, i })).sort((a, b) =>
-    a.s.start - b.s.start || a.s.end - b.s.end);
+    a.s.start - b.s.start || b.s.end - a.s.end);
 
-  // Cluster: a run of jobs joined by time overlap. Blocks in different clusters
-  // never touch, so each cluster gets its own column count.
+  // Cluster: a run of jobs joined by time overlap.
   let cluster = [], clusterEnd = -Infinity;
   const clusters = [];
   order.forEach(o => {
@@ -2211,37 +2228,69 @@ function layoutLanes(spans, clearMinArg) {
   });
   if (cluster.length) clusters.push(cluster);
 
-  const clearMin = clearMinArg != null ? clearMinArg : (CASCADE_CLEAR / HOUR_PX) * 60;   // px of clearance, in minutes
-
+  const overlaps = (k, s) => spans[k].start < s.end && spans[k].end > s.start;
   clusters.forEach(items => {
-    // Each column tracks the last block placed in it: a new job joins that
-    // column if the previous job has ENDED (a plain reuse, as before) or if it
-    // starts far enough below the previous block's top to cascade over it.
-    const cols = [];   // { end, top, depth, lastIdx }
+    const cols = [];   // the job indexes placed in each column
     items.forEach(({ s, i }) => {
-      let col = -1, cascade = false;
-      for (let c = 0; c < cols.length; c++) {
-        if (s.start >= cols[c].end) { col = c; cascade = false; break; }
-        if (s.start >= cols[c].top + clearMin) { col = c; cascade = true; break; }
+      let col = -1, depth = 0;
+      const under = (c) => cols[c].filter(k => overlaps(k, s));
+      const above = (ks) => 1 + Math.max(...ks.map(k => placed[k].depth));
+      for (let c = 0; c < cols.length && col < 0; c++) if (!under(c).length) col = c;           // 1
+      for (let c = 0; c < cols.length && col < 0; c++) {                                         // 2
+        const u = under(c);
+        if (u.every(k => textEnd[k] <= s.start + 0.5)) { col = c; depth = above(u); }
       }
-      if (col === -1) { col = cols.length; cols.push({ end: 0, top: -Infinity, depth: -1, lastIdx: -1 }); }
-      const depth = cascade ? cols[col].depth + 1 : 0;
-      // The block being cascaded over only shows down to the new block's top,
-      // so its text has to be laid out for that strip, not its full height.
-      if (cascade && cols[col].lastIdx >= 0) {
-        placed[cols[col].lastIdx].visible = Math.min(
-          placed[cols[col].lastIdx].visible,
-          ((s.start - spans[cols[col].lastIdx].start) / 60) * HOUR_PX);
+      if (col < 0 && cols.length < maxCols) col = cols.length;                                 // 3
+      let lastResort = false;
+      if (col < 0) {                                                                            // 4
+        // Only over boxes that keep at least their first line showing above it.
+        // If none would, a narrow extra column beats a box you can't read at all.
+        let best = Infinity;
+        cols.forEach((_, c) => {
+          const u = under(c);
+          if (u.some(k => ((s.start - spans[k].start) / 60) * HOUR_PX < CASCADE_CLEAR)) return;
+          const hidden = u.reduce((t, k) =>
+            t + Math.max(0, Math.min(textEnd[k], s.end) - Math.max(spans[k].start, s.start)), 0);
+          if (hidden < best) { best = hidden; col = c; lastResort = true; }
+        });
       }
+      if (col < 0) col = cols.length;
+      if (lastResort) {
+        const u = under(col);
+        depth = above(u);
+        // Those boxes now only show down to this one's top: size their text for that strip.
+        u.forEach(k => {
+          placed[k].visible = Math.min(placed[k].visible, Math.max(0, ((s.start - spans[k].start) / 60) * HOUR_PX));
+        });
+      }
+      if (col === cols.length) cols.push([]);
+      cols[col].push(i);
       placed[i].lane = col;
       placed[i].depth = depth;
-      cols[col] = { end: Math.max(cascade ? cols[col].end : 0, s.end), top: s.start, depth, lastIdx: i };
     });
     const total = Math.max(1, cols.length);
-    items.forEach(({ i }) => { placed[i].lanes = total; });
+    items.forEach(({ s, i }) => {
+      placed[i].lanes = total;
+      let span = 1;
+      for (let c = placed[i].lane + 1; c < total && !cols[c].some(k => overlaps(k, s)); c++) span++;
+      placed[i].span = span;
+    });
   });
-
   return placed;
+}
+// Where each drawn box's text ends, in px from its top (Infinity if it isn't on screen to measure).
+function measureDayText(timeline) {
+  return [...timeline.querySelectorAll('.cal-block')].map(b => {
+    const r = b.getBoundingClientRect();
+    if (!r.height) return Infinity;
+    let bottom = 0;
+    for (const c of b.children) {
+      if (c.classList.contains('cal-resize') || getComputedStyle(c).position === 'absolute') continue;
+      const cr = c.getBoundingClientRect();
+      if (cr.height) bottom = Math.max(bottom, cr.bottom - r.top);
+    }
+    return bottom + 4;   // the box's bottom padding, and a little air
+  });
 }
 
 function renderCalendarDay() {
@@ -2306,20 +2355,22 @@ function renderCalendarDay() {
   }
 
   const spans = timed.map(jobSpan);
-  const lanes = layoutLanes(spans);
+  const tw = timeline.clientWidth;
+  const maxCols = tw ? Math.max(2, Math.floor((tw - 52) / 110)) : 3;
+  let lanes = layoutLanes(spans, null, maxCols);
   const hours = Array.from({ length: 24 }, (_, h) => `
     <div class="cal-hour" style="top:${h * HOUR_PX}px">
       <span class="cal-hour-label">${fmtHourLabel(h)}</span>
     </div>`).join('');
-  const blocks = timed.map((j, i) => {
+  const buildBlocks = () => timed.map((j, i) => {
     const { start, end, trueEnd, overnight } = spans[i];
-    const { lane, lanes: n, depth, visible } = lanes[i];
+    const { lane, lanes: n, span, depth, visible } = lanes[i];
     const top = (start / 60) * HOUR_PX;
     const height = Math.max(22, ((end - start) / 60) * HOUR_PX - 2);
     // A cascaded block is pushed in from the left and keeps its right edge, so
     // the block underneath stays visible along its left flank as well as above.
     const indent = depth * CASCADE_INDENT;
-    const width = `calc((100% - 52px) / ${n} - 4px - ${indent}px)`;
+    const width = `calc((100% - 52px) / ${n} * ${span} - 4px - ${indent}px)`;
     const left = `calc(52px + ((100% - 52px) / ${n}) * ${lane} + 2px + ${indent}px)`;
     // Only the strip above the next block is on screen, so lay the text out for
     // that instead of the block's real height.
@@ -2352,7 +2403,8 @@ function renderCalendarDay() {
     // Width matters as much as height. A block sharing its column is a
     // fraction of the screen wide, and big type in a narrow box is worse than
     // small type — every line wraps after two words.
-    sizeTier = Math.max(0, sizeTier - (n >= 3 ? 2 : (n >= 2 ? 1 : 0)));
+    const across = n / span;   // how many boxes share the width here
+    sizeTier = Math.max(0, sizeTier - (across >= 3 ? 2 : (across >= 2 ? 1 : 0)));
     const sizeClass = sizeTier === 2 ? ' cal-block-xl' : (sizeTier === 1 ? ' cal-block-lg' : '');
     // The customer and the crew share a line. Normally the row WRAPS, so the
     // chips sit beside a short name and drop underneath a long one. On a short
@@ -2385,7 +2437,16 @@ function renderCalendarDay() {
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
   const nowLine = calSelectedDate === ymd(new Date())
     ? `<div class="cal-now" data-now="day" style="top:${(nowMin / 60) * HOUR_PX}px"><span class="cal-now-label">${nowTimeLabel(false)}</span></div>` : '';
-  timeline.innerHTML = hours + blocks + nowLine;
+  // Draw, measure where each box's text ends, and lay out again knowing which parts
+  // of each box are blank (v2026.12.03-2212). A wider box can wrap its text differently, so
+  // repeat until the layout stops changing — at most three draws.
+  for (let pass = 0; ; pass++) {
+    timeline.innerHTML = hours + buildBlocks() + nowLine;
+    if (pass === 2 || !timed.length) break;
+    const next = layoutLanes(spans, measureDayText(timeline), maxCols);
+    if (JSON.stringify(next) === JSON.stringify(lanes)) break;
+    lanes = next;
+  }
   fitDayBlocks();
   // The pin must not start a drag, open the job or count as a day swipe.
   timeline.querySelectorAll('.cal-pin').forEach(a => {
@@ -2399,7 +2460,7 @@ function renderCalendarDay() {
   }
 
   wireDayInteractions(canEdit);
-  // Tap an empty time (v2026.11.22-0950): a new job starting there, an hour long. Nothing is
+  // Tap an empty time (v2026.11.22-0950): a new job starting there, the default length. Nothing is
   // saved until Save, same as +. Taps on a job, or the end of a drag, land on
   // the block and are ignored here.
   if (canEdit) timeline.onclick = (e) => {
@@ -2610,7 +2671,7 @@ function wireDayInteractions(canEdit) {
     // short to have one (the block clips, so the tag lives on the timeline).
     const job0 = Storage.getJob(jobId);
     const span0 = job0 ? jobSpan(job0) : null;
-    const dragLen = span0 ? span0.trueEnd - span0.start : DEFAULT_LEN;
+    const dragLen = span0 ? span0.trueEnd - span0.start : defaultJobMinutes();
     const timeEl = block.querySelector('.cal-block-time');
     let liveTag = null;
     const showLive = () => {
@@ -2783,7 +2844,7 @@ function wireDayInteractions(canEdit) {
       const job = Storage.getJob(jobId);
       if (!job) return;
       const span = jobSpan(job);
-      const duration = span ? span.trueEnd - span.start : DEFAULT_LEN;
+      const duration = span ? span.trueEnd - span.start : defaultJobMinutes();
       if (wasDragging) {
         const newStart = snapMinutes((parseFloat(block.style.top) / HOUR_PX) * 60);
         await Storage.saveJob({ ...job, start: hhmmFromMinutes(newStart), end: hhmmFromMinutes(newStart + duration) });
@@ -3386,10 +3447,10 @@ function openJobModal(jobId, dateStr, opts = {}) {
   if (Number.isFinite(savedDur) && savedDur > 0) setJobDuration(savedDur);
   else if (job) syncDurationFromTimes();
   else {
-    // A NEW job is an hour long to begin with (v2026.11.22-0950); the end follows once a start
-    // is set. A tap on the day view's timeline passes the start it landed on.
+    // A NEW job starts at the default length (Settings → Jobs, v2026.12.03-2212; was an hour); the end
+    // follows once a start is set. A tap on the day view's timeline passes the start it landed on.
     if (opts.start) document.getElementById('job-start').value = opts.start;
-    setJobDuration(1);
+    setJobDuration(defaultJobMinutes() / 60);
     syncEndFromDuration();
   }
   document.getElementById('job-desc').value = (job && job.description) || '';
@@ -6573,6 +6634,7 @@ function showSettings() {
   if (collapseSearchInput) collapseSearchInput.checked = getCollapseSearch();
   renderFeatureToggles();
   applyFeatureVisibility();
+  renderDefaultJobLen();
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
   applyTheme();
@@ -11151,6 +11213,25 @@ function cycleClockPref() {
   if (calendarDayView && calendarDayView.classList.contains('active')) renderCalendarDay();
   else if (calendarView && calendarView.classList.contains('active')) renderCalendar();
 }
+// ---------- default job length (v2026.12.03-2212) ----------
+const DEFAULT_JOB_LEN_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+function fmtJobLen(min) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return h && m ? `${h} h ${m} min` : (h ? `${h} hour${h === 1 ? '' : 's'}` : `${m} min`);
+}
+function renderDefaultJobLen() {
+  const sel = document.getElementById('default-job-len');
+  if (!sel) return;
+  const cur = defaultJobMinutes();
+  const opts = DEFAULT_JOB_LEN_CHOICES.includes(cur) ? DEFAULT_JOB_LEN_CHOICES
+    : [...DEFAULT_JOB_LEN_CHOICES, cur].sort((a, b) => a - b);
+  sel.innerHTML = opts.map(m => `<option value="${m}"${m === cur ? ' selected' : ''}>${fmtJobLen(m)}</option>`).join('');
+}
+const defaultJobLenSel = document.getElementById('default-job-len');
+if (defaultJobLenSel) defaultJobLenSel.addEventListener('change', () => {
+  Storage.setSetting('defaultJobMinutes', Number(defaultJobLenSel.value));
+  if (calendarDayView && calendarDayView.classList.contains('active')) renderCalendarDay();
+});
 const clockCycleBtn = document.getElementById('clock-cycle-btn');
 if (clockCycleBtn) clockCycleBtn.addEventListener('click', cycleClockPref);
 applyClockButton();
@@ -13804,6 +13885,8 @@ function tutorialSteps(part) {
         'Note keywords — the words the Home screen gathers paragraphs under. Add your own here.'),
       step(() => document.getElementById('feature-toggle-list'),
         'Switch off what you do not use and it disappears from the app — nothing is deleted, and turning it back on puts everything where it was. This is your account only; it follows you to your other devices and changes nothing for anyone else. If part of the app has vanished, look here first.'),
+      step(row('default-job-len'),
+        'Jobs: Default job length is how long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. It is for the whole company.'),
       step(() => { const el = document.getElementById('theme-cycle-btn'); return el ? el.closest('.setting-row') : null; },
         CAL_SWIPE_DORMANT
           ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, and two editing options. These are for this device only.'

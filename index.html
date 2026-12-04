@@ -895,6 +895,15 @@
         <p class="muted setting-hint">Turn off what you don't use and it disappears from the app. Nothing is deleted — turn it back on and everything is where you left it. This is your account only; it follows you to your other devices and doesn't change what anyone else sees.</p>
         <div id="feature-toggle-list"></div>
       </div>
+      <!-- v2026.12.03-2212: company-wide, so admin only (settings are admin-writable). -->
+      <div class="setting-row setting-list-row" data-staff-only>
+        <h3 class="setting-list-title">Jobs</h3>
+        <label class="setting-inline-label" for="default-job-len">Default job length</label>
+        <div class="setting-btn-row">
+          <select id="default-job-len" class="employee-type-select"></select>
+        </div>
+        <p class="setting-check-hint">How long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. For the whole company.</p>
+      </div>
       <div class="setting-row setting-list-row">
         <h3 class="setting-list-title">Appearance &amp; editing</h3>
         <label class="setting-inline-label">Theme</label>
