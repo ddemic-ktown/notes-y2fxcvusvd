@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.05-0014', 'Settings: Keep note zoom and Keep calendar zoom — open at the zoom you left them at instead of normal size'],
   ['v2026.12.05-0009', 'Note and month calendar zoom: a short pause at normal size while pinching'],
   ['v2026.12.05-0006', 'Month calendar keeps its layout when zoomed out, like the note; zoomed out, a pinch zooms around your fingers instead of the middle'],
   ['v2026.12.05-0001', 'Month calendar and note editor zoom out to 1/5 to see more; a zoomed-out note keeps its line wrapping'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2313', 'Hours › Who is a checklist with Everyone and Nobody at the top; jobs with nobody on them no longer appear on the hours sheet'],
   ['v2026.10.01-2308', 'The calendar’s ⋯ menu has Hours, when the Hours feature is on'],
   ['v2026.10.01-2305', 'Shared pills show the person’s name — from the linked employee or customer, or a customer whose notes contain their email — instead of their email'],
-  ['v2026.10.01-2234', 'Employees can have an overtime payroll item; hours past 8 in a day export to it, splitting a job that crosses the line'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1433,6 +1433,7 @@ function showCalendar() {
   hideAllScreens();
   calendarView.classList.add('active');
   renderCalendar();
+  requestAnimationFrame(() => { if (calMagnify) calMagnify.restore(); });   // Keep calendar zoom (v2026.12.05-0014)
   if (!handlingPopstate) history.pushState({ screen: 'calendar' }, '');
 }
 
@@ -6662,6 +6663,10 @@ function showSettings() {
   if (moveCheckedInput) moveCheckedInput.checked = getMoveCheckedToBottom();
   const collapseSearchInput = document.getElementById('setting-collapse-search');
   if (collapseSearchInput) collapseSearchInput.checked = getCollapseSearch();
+  [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom']].forEach(([id, key]) => {
+    const box = document.getElementById(id);
+    if (box) box.checked = localStorage.getItem(key) === '1';
+  });
   renderFeatureToggles();
   applyFeatureVisibility();
   renderDefaultJobLen();
@@ -6865,6 +6870,7 @@ function showEditor(record, type, cursorHint) {
     }
     // Do not auto-focus — keyboard should only appear when user taps the text
   }, 50);
+  requestAnimationFrame(() => { if (editorMagnify) editorMagnify.restore(); });   // Keep note zoom (v2026.12.05-0014)
 }
 
 // Note ⇄ other screen (v2026.10.28-0044). Leaving a note with a top nav button
@@ -7712,7 +7718,10 @@ function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
 // (v2026.12.05-0006) Zoomed out, a pinch zooms around the fingers: sideways by sliding the column
 // (tx), up and down by shifting the scroller inside (scroller: the calendar's months,
 // the note's text) by what the change of scale moved under the fingers.
-function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null } = {}) {
+// (v2026.12.05-0014) keepKey: with its Settings box ticked (localStorage keepKey = '1'), the zoom
+// is saved when a pinch ends and put back by restore() when the screen opens again —
+// at the top, centred. Unticked, every visit opens at normal size.
+function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '' } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
   if (!content) return;
@@ -7782,8 +7791,12 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     const fy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
     apply(detent(cp.r0 * dist(e.touches) / cp.d0), fx, fy);
   }, { passive: false });
+  const keeping = () => { try { return !!keepKey && localStorage.getItem(keepKey) === '1'; } catch (err) { return false; } };
   const end = (e) => {
-    if (cp && e.touches.length < 2) { cp = null; swallowUntil = Date.now() + 400; }
+    if (cp && e.touches.length < 2) {
+      cp = null; swallowUntil = Date.now() + 400;
+      if (keeping()) { try { localStorage.setItem(keepKey + '-level', String(z)); } catch (err) {} }
+    }
   };
   pan.addEventListener('touchend', end, { passive: true });
   pan.addEventListener('touchcancel', end, { passive: true });
@@ -7792,9 +7805,29 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     if (cp || Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
   }, true);
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
+  return {
+    restore() {
+      if (!keeping()) return;
+      const v = parseFloat(localStorage.getItem(keepKey + '-level') || '1');
+      if (Number.isFinite(v) && v !== 1 && pan.clientWidth) apply(v, pan.clientWidth / 2, 0);
+    },
+  };
 }
-setupMagnify(document.getElementById('cal-zoom-pan'), { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll') });
-setupMagnify(document.getElementById('editor-zoom-pan'), { keepWidth: true, scroller: () => bodyInput });
+// `var`: showCalendar / showEditor may run before these lines have.
+var calMagnify = setupMagnify(document.getElementById('cal-zoom-pan'),
+  { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll'), keepKey: 'na-keep-cal-zoom' });
+var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
+  { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom' });
+[['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom']].forEach(([id, key]) => {
+  const box = document.getElementById(id);
+  if (!box) return;
+  box.addEventListener('change', () => {
+    try {
+      localStorage.setItem(key, box.checked ? '1' : '0');
+      if (!box.checked) localStorage.removeItem(key + '-level');
+    } catch (err) {}
+  });
+});
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
@@ -14060,8 +14093,8 @@ function tutorialSteps(part) {
         'Jobs: Default job length is how long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. It is for the whole company.'),
       step(() => { const el = document.getElementById('theme-cycle-btn'); return el ? el.closest('.setting-row') : null; },
         CAL_SWIPE_DORMANT
-          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, and two editing options. These are for this device only.'
-          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, and two editing options. These are for this device only.'),
+          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, two editing options, and whether notes and the month calendar keep their zoom or open at normal size. These are for this device only.'
+          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, two editing options, and whether notes and the month calendar keep their zoom or open at normal size. These are for this device only.'),
       step(row('backup-btn'),
         'Downloads everything — including jobs and hours — as one file you can keep. Worth doing before anything drastic. Photos and documents are NOT in it; those live on the device. Restore from backup adds back anything that has gone missing, and never changes or deletes what is already here.'),
       step(() => document.getElementById('trash-open-btn'),
