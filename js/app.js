@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.05-0009', 'Note and month calendar zoom: a short pause at normal size while pinching'],
   ['v2026.12.05-0006', 'Month calendar keeps its layout when zoomed out, like the note; zoomed out, a pinch zooms around your fingers instead of the middle'],
   ['v2026.12.05-0001', 'Month calendar and note editor zoom out to 1/5 to see more; a zoomed-out note keeps its line wrapping'],
   ['v2026.12.04-2355', 'Month calendar and note editor: pinch magnifies them as they are (nothing rearranges), one finger moves around, the toolbar stays put; back to normal on leaving the screen'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2308', 'The calendar’s ⋯ menu has Hours, when the Hours feature is on'],
   ['v2026.10.01-2305', 'Shared pills show the person’s name — from the linked employee or customer, or a customer whose notes contain their email — instead of their email'],
   ['v2026.10.01-2234', 'Employees can have an overtime payroll item; hours past 8 in a day export to it, splitting a job that crosses the line'],
-  ['v2026.10.01-2229', 'Employees can have a QuickBooks payroll item; their hours are exported with it and marked for transfer to payroll'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7763,9 +7763,16 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     pan.scrollTop = py * z - fy;
   };
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  // PAUSE AT NORMAL SIZE (v2026.12.05-0009): the fingers' stretch is measured on a scale with a
+  // stretch of dead band at 1×, so passing normal size holds there for a moment.
+  // detent() turns a stretch into a zoom; undetent() is its inverse, so a pinch that
+  // starts at any zoom carries on smoothly from it.
+  const BAND = 0.12;   // ~12% of finger movement either way
+  const detent = (r) => { const l = Math.log(r); return Math.abs(l) <= BAND ? 1 : Math.exp(l - Math.sign(l) * BAND); };
+  const undetent = (zz) => { const l = Math.log(zz); return l === 0 ? 1 : Math.exp(l + Math.sign(l) * BAND); };
   pan.addEventListener('gesturestart', (e) => e.preventDefault());
   pan.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) cp = { d0: dist(e.touches), z0: z };
+    if (e.touches.length === 2) cp = { d0: dist(e.touches), r0: undetent(z) };
   }, { passive: true });
   pan.addEventListener('touchmove', (e) => {
     if (!cp || e.touches.length !== 2) return;
@@ -7773,7 +7780,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     const r = pan.getBoundingClientRect();
     const fx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
     const fy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
-    apply(cp.z0 * dist(e.touches) / cp.d0, fx, fy);
+    apply(detent(cp.r0 * dist(e.touches) / cp.d0), fx, fy);
   }, { passive: false });
   const end = (e) => {
     if (cp && e.touches.length < 2) { cp = null; swallowUntil = Date.now() + 400; }
