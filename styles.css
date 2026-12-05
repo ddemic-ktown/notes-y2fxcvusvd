@@ -795,8 +795,9 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .zoom-pan { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-x pan-y; }
 .zoom-sizer { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .zoom-pan.magnified { overflow: auto; overscroll-behavior: contain; }
-.zoom-pan.magnified > .zoom-sizer { flex: none; display: block; position: relative; }
-.zoom-pan.magnified > .zoom-sizer > * { flex: none; transform-origin: 0 0; }
+.zoom-pan.magnified > .zoom-sizer, .zoom-pan.shrunk > .zoom-sizer { flex: none; display: block; position: relative; }
+.zoom-pan.shrunk > .zoom-sizer { overflow: hidden; }
+.zoom-pan.magnified > .zoom-sizer > *, .zoom-pan.shrunk > .zoom-sizer > * { flex: none; transform-origin: 0 0; }
 /* v2026.12.04-2336: the month calendar and the note editor too. */
 #calendar-view, #cal-grid, #editor-view, .editor-main, .editor-body { touch-action: pan-x pan-y; }
 /* v2026.11.30-2325: day view — looking at today, the day is outlined in blue. */

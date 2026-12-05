@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.05-0001', 'Month calendar and note editor zoom out to 1/5 to see more; a zoomed-out note keeps its line wrapping'],
   ['v2026.12.04-2355', 'Month calendar and note editor: pinch magnifies them as they are (nothing rearranges), one finger moves around, the toolbar stays put; back to normal on leaving the screen'],
   ['v2026.12.04-2336', 'Copy customer in the customer ⋯ menu; deleting a customer no longer says Not found; day view shows each person’s hours for the day; pinch zooms only the month calendar and the note text, not the toolbar; the + stays up at any zoom'],
   ['v2026.12.03-2212', 'Day view: jobs go in the first free column, may sit over the blank part of another box but over its text only as a last resort, and stretch into empty columns; finishing a calendar search goes back to this month; Settings → Jobs has a Default job length'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2234', 'Employees can have an overtime payroll item; hours past 8 in a day export to it, splitting a job that crosses the line'],
   ['v2026.10.01-2229', 'Employees can have a QuickBooks payroll item; their hours are exported with it and marked for transfer to payroll'],
   ['v2026.10.01-2033', 'The QuickBooks .iif export writes dates as MM/DD/YY'],
-  ['v2026.10.01-1904', 'A slimmer top on every screen and in notes, Refresh and Layout moved into a ⋯ menu on Home, and the stray Back button in Android notes is gone'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7705,25 +7705,45 @@ setupListZoom(document.querySelector('#settings-view .settings-main'), 'na-setti
 // `var`, not const: hideAllScreens may run before this line has.
 var magnifiers;
 function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
-function setupMagnify(pan, max = 4) {
+// ZOOM OUT (v2026.12.05-0001): below normal size the content gets more room in the same space —
+// 1/z times taller, so more months or more of a note fit. keepWidth (the note) keeps its
+// width too, so lines wrap exactly as before and it shows as a narrower centred column;
+// otherwise (the calendar) it also widens to fill the screen.
+function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
   if (!content) return;
   let z = 1, base = null, cp = null, swallowUntil = 0;
   const apply = (nz, fx, fy) => {
-    nz = Math.max(1, Math.min(max, nz));
-    if (nz < 1.02) {
+    nz = Math.max(min, Math.min(max, nz));
+    if (Math.abs(nz - 1) < 0.02) {
       if (z === 1) return;
       z = 1; base = null;
-      pan.classList.remove('magnified');
+      pan.classList.remove('magnified', 'shrunk');
       content.style.width = content.style.height = content.style.transform = '';
       sizer.style.width = sizer.style.height = '';
       return;
     }
     if (!base) base = { w: pan.clientWidth, h: pan.clientHeight };
+    if (nz < 1) {
+      z = nz;
+      pan.classList.remove('magnified');
+      pan.classList.add('shrunk');
+      const w = keepWidth ? base.w : base.w / z;
+      const tx = keepWidth ? base.w * (1 - z) / 2 : 0;
+      content.style.width = w + 'px';
+      content.style.height = (base.h / z) + 'px';
+      content.style.transform = `translate(${tx}px, 0) scale(${z})`;
+      sizer.style.width = base.w + 'px';
+      sizer.style.height = base.h + 'px';
+      pan.scrollLeft = pan.scrollTop = 0;
+      return;
+    }
     // Keep the point under the fingers under the fingers.
-    const px = (pan.scrollLeft + fx) / z, py = (pan.scrollTop + fy) / z;
+    const oz = z > 1 ? z : 1;
+    const px = (pan.scrollLeft + fx) / oz, py = (pan.scrollTop + fy) / oz;
     z = nz;
+    pan.classList.remove('shrunk');
     pan.classList.add('magnified');
     content.style.width = base.w + 'px';
     content.style.height = base.h + 'px';
@@ -7758,7 +7778,7 @@ function setupMagnify(pan, max = 4) {
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
 }
 setupMagnify(document.getElementById('cal-zoom-pan'));
-setupMagnify(document.getElementById('editor-zoom-pan'));
+setupMagnify(document.getElementById('editor-zoom-pan'), { keepWidth: true });
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
