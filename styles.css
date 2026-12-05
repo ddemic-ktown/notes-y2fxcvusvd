@@ -688,7 +688,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* Up and down only (v2026.11.19-2214): nothing here scrolls sideways, so a swipe
    that starts sideways has no other way to go. The JS SCROLL RESCUE covers
    browsers that still lock it the wrong way. */
-.cal-scroll { overflow-x: hidden; touch-action: pan-x pan-y pinch-zoom; }
+.cal-scroll { overflow-x: hidden; touch-action: pan-x pan-y; }   /* v2026.12.04-2336: no page pinch — the grid zooms itself */
 /* (v2026.11.27-0307) No overscroll-behavior-x: none here — it stopped a sideways swipe passing
    on to the page, which is exactly how a zoomed-in page pans left and right. */
 /* (v2026.11.27-0244) pan-x is back: pan-y alone also stopped a zoomed-in page panning sideways.
@@ -763,6 +763,16 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .cal-block-addr { font-size: 10px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cal-day-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+/* Day hours (v2026.12.04-2336): under the timeline. Room on the right for the +. */
+.cal-day-hours {
+  flex-shrink: 0; max-height: 30%; overflow-y: auto;
+  padding: 6px 96px calc(6px + env(safe-area-inset-bottom, 0px)) 12px;
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+.cal-day-hours .cal-untimed-label { margin: 0 0 4px; }
+.cal-day-hours-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 14px; }
+.cal-day-hours-row .cal-chip { font-size: 12px; padding: 2px 8px; }
+.cal-day-hours-split { color: var(--ink-soft); font-size: 12px; }
 /* v2026.11.25-2104: two fingers zoom the TIMELINE here, not the page. */
 .cal-day-scroll { touch-action: pan-x pan-y; }
 /* (v2026.11.27-0540) The rest of the day view screen — header, toolbar, day cues — no page
@@ -780,6 +790,11 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* v2026.11.30-2325: same for these — only the body zooms, the header stays put. */
 #customer-notes-view, #myhours-view, #section-view, #orphan-view, #settings-view,
 #customer-notes-list, #section-view-list, #orphan-list, .myh-main, .settings-main { touch-action: pan-x pan-y; }
+/* v2026.12.04-2336: the month calendar and the note editor too. */
+#calendar-view, #cal-grid, #editor-view, .editor-main, .editor-body { touch-action: pan-x pan-y; }
+/* Editor text size follows the pinch (--editor-zoom, set in JS). */
+.editor-title { font-size: calc(19px * var(--editor-zoom, 1)); }
+.editor-body { font-size: calc(16px * var(--editor-zoom, 1)); }
 /* v2026.11.30-2325: day view — looking at today, the day is outlined in blue. */
 #calendar-day-view.cal-day-is-today .cal-day-scroll { outline: 2px solid var(--accent); outline-offset: -2px; }
 #calendar-day-view.cal-day-is-today .cal-cue-current { color: var(--accent); font-weight: 700; }
@@ -3086,8 +3101,10 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Set from JS on a pinch zoom OR while the keyboard is up. `.editor-new-actions`
    is the exception: Cancel/Save for a record you are creating RIGHT NOW, which
    is exactly what you need while typing — so it hides on zoom only. */
-body.vv-zoomed .fab,
-body.vv-zoomed .fab-menu { display: none !important; }
+/* v2026.12.04-2336: the + hides for the KEYBOARD only. Every screen now zooms its own body,
+   so the page itself no longer zooms and the + stays put at its normal size. */
+body.kb-up .fab,
+body.kb-up .fab-menu { display: none !important; }
 body.vv-zoomed-pinch .editor-new-actions { display: none !important; }
 .fab {
   position: fixed;
@@ -3294,6 +3311,9 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .editor-body-wrap {
   background: var(--surface);
 }
+/* v2026.12.04-2336: after the `font` shorthands above, so the pinch size wins. */
+.editor-main .editor-title { font-size: calc(19px * var(--editor-zoom, 1)); }
+.editor-main .editor-body { font-size: calc(16px * var(--editor-zoom, 1)); }
 
 .editor-body-highlight {
   position: absolute;

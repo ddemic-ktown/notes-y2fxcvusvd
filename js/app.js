@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.04-2336', 'Copy customer in the customer ⋯ menu; deleting a customer no longer says Not found; day view shows each person’s hours for the day; pinch zooms only the month calendar and the note text, not the toolbar; the + stays up at any zoom'],
   ['v2026.12.03-2212', 'Day view: jobs go in the first free column, may sit over the blank part of another box but over its text only as a last resort, and stretch into empty columns; finishing a calendar search goes back to this month; Settings → Jobs has a Default job length'],
   ['v2026.11.30-2325', 'Day view outlines today in blue; price table ⋯ menu has Undo delete after the bubble is gone; holding the + then letting go now works like a tap; pinch zooms only the body on customer notes, My hours, Settings and the note lists, so the header stays put'],
   ['v2026.11.28-1224', 'Price table: vendors have a phone number and a Call button; view-only users can tap a vendor to call too'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2033', 'The QuickBooks .iif export writes dates as MM/DD/YY'],
   ['v2026.10.01-1904', 'A slimmer top on every screen and in notes, Refresh and Layout moved into a ⋯ menu on Home, and the stray Back button in Android notes is gone'],
   ['v2026.10.01-1846', 'Android: Back from a screen opened with the nav bar no longer closes the app — it goes Home'],
-  ['v2026.10.01-1832', 'Shared pills use each employee’s calendar colour'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2077,6 +2077,33 @@ function showCalendarDay(dateStr) {
   if (!handlingPopstate) history.pushState({ screen: 'calendar-day', date: dateStr }, '');
 }
 
+// DAY HOURS (v2026.12.04-2336): under the day, one line per person with hours on the day's
+// jobs — their pill, the total, then (billable / not billable). Follows the filter,
+// like the jobs above it. The same hours are already on the job pills for anyone who
+// can see the job; customers don't get it.
+function renderDayHours(jobs) {
+  const box = document.getElementById('cal-day-hours');
+  if (!box) return;
+  const tot = new Map();
+  if (!isCustomerRole()) {
+    jobs.filter(j => !j.noWork)
+      .sort((a, b) => (minutesFromHHMM(a.start) ?? 1e9) - (minutesFromHHMM(b.start) ?? 1e9))
+      .forEach(j => jobCrew(j).forEach(c => {
+        if (!c.hours) return;
+        const t = tot.get(c.name) || { bill: 0, nb: 0 };
+        if (c.billable) t.bill += c.hours; else t.nb += c.hours;
+        tot.set(c.name, t);
+      }));
+  }
+  if (!tot.size) { box.hidden = true; box.innerHTML = ''; return; }
+  const f = (n) => String(Math.round(n * 100) / 100);
+  box.innerHTML = '<p class="cal-untimed-label">Hours</p>' + [...tot].map(([name, t]) =>
+    `<div class="cal-day-hours-row"><span class="cal-chip" style="${chipStyle(name)}">${escapeHtml(name)}</span>`
+    + `<span class="cal-day-hours-num">${f(t.bill + t.nb)} h <span class="cal-day-hours-split">(${f(t.bill)} / ${f(t.nb)})</span></span></div>`
+  ).join('');
+  box.hidden = false;
+}
+
 // ---------- day timeline ----------
 // A Google-style day view: hour rail on the left, jobs drawn as blocks
 // positioned by start time and sized by duration. Long-press a block to drag
@@ -2335,6 +2362,7 @@ function renderCalendarDay() {
 
   renderCalFilterBars();
   const jobs = calJobsByDate(calSelectedDate);
+  renderDayHours(jobs);
   const timed = [], untimed = [];
   jobs.forEach(j => { (jobSpan(j) ? timed : untimed).push(j); });
 
@@ -5213,6 +5241,7 @@ function updateAppVh() {
   // are doing while typing in an existing one.
   const zoomed = zoom > 1.01;
   document.body.classList.toggle('vv-zoomed', zoomed || keyboardIsUp());
+  document.body.classList.toggle('kb-up', !!keyboardIsUp());   // hides the + (v2026.12.04-2336)
   // Two classes, because they hide different things: Cancel/Save on a new
   // record must survive the keyboard (you are typing into that record), but
   // not a zoom.
@@ -7605,9 +7634,12 @@ function customerMatchesSearch(c, term) {
 // key. The browser's own pinch is off over the list (touch-action), and the tap a
 // pinch leaves behind is swallowed so it never opens anything. The list gets
 // .zoom-list, --list-zoom and, past 1.3×, .zoom-list-big — see the CSS.
-function setupListZoom(el, key) {
+// opts (v2026.12.04-2336): min / max, and scroller — for an area that scrolls inside itself
+// (the month calendar) rather than with the page; its place is kept by proportion.
+function setupListZoom(el, key, opts = {}) {
   if (!el) return;
-  let zoom = (() => { const v = parseFloat(localStorage.getItem(key) || '1'); return v >= 0.7 && v <= 1.8 ? v : 1; })();
+  const MIN = opts.min || 0.7, MAX = opts.max || 1.8;
+  let zoom = (() => { const v = parseFloat(localStorage.getItem(key) || '1'); return v >= MIN && v <= MAX ? v : 1; })();
   const apply = () => {
     el.style.zoom = String(zoom);
     el.style.setProperty('--list-zoom', String(zoom));
@@ -7624,8 +7656,16 @@ function setupListZoom(el, key) {
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (!cp || e.touches.length !== 2) return;
-    const z = Math.max(0.7, Math.min(1.8, Math.round(cp.z0 * (d(e.touches) / cp.d0) * 20) / 20));
+    const z = Math.max(MIN, Math.min(MAX, Math.round(cp.z0 * (d(e.touches) / cp.d0) * 20) / 20));
     if (z === zoom) return;
+    const sc = opts.scroller ? opts.scroller() : null;
+    if (sc) {
+      const r = sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight);
+      zoom = z;
+      apply();
+      sc.scrollTop = r * Math.max(0, sc.scrollHeight - sc.clientHeight);
+      return;
+    }
     const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
     const k = z / zoom;
     const listTop = el.getBoundingClientRect().top + window.scrollY;
@@ -7655,6 +7695,39 @@ setupListZoom(sectionViewList, 'na-section-zoom');
 setupListZoom(orphanList, 'na-orphan-zoom');
 setupListZoom(document.querySelector('#myhours-view .myh-main'), 'na-myhours-zoom');
 setupListZoom(document.querySelector('#settings-view .settings-main'), 'na-settings-zoom');
+// (v2026.12.04-2336) The month calendar: the grid zooms, the toolbar doesn't.
+setupListZoom(calGrid, 'na-cal-zoom', { min: 1, max: 2, scroller: () => calGrid.querySelector('.cal-scroll') });
+// (v2026.12.04-2336) The note editor: two fingers change the note's text size, the toolbar stays put.
+// Never below 100% — iOS zooms the whole page when a field under 16px gets focus.
+(() => {
+  const main = document.querySelector('#editor-view .editor-main');
+  if (!main || !bodyInput) return;
+  let z = (() => { const v = parseFloat(localStorage.getItem('na-editor-zoom') || '1'); return v >= 1 && v <= 2.2 ? v : 1; })();
+  const apply = () => main.style.setProperty('--editor-zoom', String(z));
+  apply();
+  let cp = null;
+  const d = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  main.addEventListener('gesturestart', (e) => e.preventDefault());
+  main.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) cp = { d0: d(e.touches), z0: z };
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (!cp || e.touches.length !== 2) return;
+    const nz = Math.max(1, Math.min(2.2, Math.round(cp.z0 * (d(e.touches) / cp.d0) * 20) / 20));
+    if (nz === z) return;
+    const r = bodyInput.scrollTop / Math.max(1, bodyInput.scrollHeight - bodyInput.clientHeight);
+    z = nz;
+    apply();
+    bodyInput.scrollTop = r * Math.max(0, bodyInput.scrollHeight - bodyInput.clientHeight);
+    bodyInput.dispatchEvent(new Event('scroll'));   // the search highlights follow
+  }, { passive: true });
+  main.addEventListener('touchend', (e) => {
+    if (cp && e.touches.length === 0) {
+      cp = null;
+      try { localStorage.setItem('na-editor-zoom', String(z)); } catch (err) {}
+    }
+  }, { passive: true });
+})();
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
@@ -8123,6 +8196,23 @@ if (customerHoursBtn) customerHoursBtn.addEventListener('click', async () => {
   document.getElementById('job-start-close').addEventListener('click', close);
   modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
 })();
+// COPY CUSTOMER (v2026.12.04-2336): a new customer carrying only this one's default note (name,
+// address, details), opened straight away to edit. Same new-record flow as the +,
+// so Cancel throws the copy away.
+const customerCopyBtn = document.getElementById('customer-copy-btn');
+if (customerCopyBtn) customerCopyBtn.addEventListener('click', () => {
+  const fromId = activeCustomerId;
+  if (!fromId || !isAdminRole()) return;
+  const src = Storage.getDefaultNoteForCustomer(fromId);
+  const { customer, defaultNote } = Storage.createCustomer();
+  if (src && src.body) Storage.updateNote(defaultNote.id, src.body);
+  activeCustomerId = customer.id;
+  returnScreen = 'customer-notes';
+  showEditor(Storage.getNote(defaultNote.id) || defaultNote, 'note');
+  pendingNewRecord = { kind: 'customer', id: customer.id, noteId: defaultNote.id, origin: 'customers' };
+  updateCancelBtn();
+  focusNewTitle();
+});
 const customerDeleteBtn = document.getElementById('customer-delete-btn');
 if (customerDeleteBtn) customerDeleteBtn.addEventListener('click', async () => {
   const id = activeCustomerId;
@@ -8134,10 +8224,12 @@ if (customerDeleteBtn) customerDeleteBtn.addEventListener('click', async () => {
   const alsoNotes = extra === 1 ? ' and their 1 other note' : (extra ? ` and their ${extra} other notes` : '');
   // No question (v2026.10.03-1909): to Trash at once — with their notes — and an undo
   // bubble. restoreFromTrash brings back exactly the notes trashed WITH them.
-  Storage.deleteCustomer(id);
+  // Leave the customer FIRST (v2026.12.04-2336): deleting while still on their screen made the
+  // redraw reopen it, and that said "Not found".
   activeCustomerId = null;
-  refreshTrashUi();
   showCustomers();
+  Storage.deleteCustomer(id);
+  refreshTrashUi();
   showActionToast(`“${name}”${alsoNotes} moved to Trash — tap to undo`, async () => {
     await Storage.restoreFromTrash('customer', id);
     refreshTrashUi();
@@ -9017,7 +9109,8 @@ window.addEventListener('popstate', (e) => {
   }
   if (screen === 'customers') { showCustomers(); handlingPopstate = false; return; }
   if (screen === 'customer-notes') {
-    if (e.state.customerId) showCustomerNotes(e.state.customerId, e.state.returnTo);
+    // Back onto a customer that has since been deleted: just the list, no "Not found" (v2026.12.04-2336).
+    if (e.state.customerId && Storage.getCustomer(e.state.customerId)) showCustomerNotes(e.state.customerId, e.state.returnTo);
     else showCustomers();
     handlingPopstate = false; return;
   }
@@ -10413,6 +10506,8 @@ function applyRoleUI(role) {
   if (restoreBtnEl) restoreBtnEl.style.display = isAdminRole ? '' : 'none';
   const custDel = document.getElementById('customer-delete-btn');
   if (custDel) custDel.hidden = !isAdminRole;
+  const custCopy = document.getElementById('customer-copy-btn');
+  if (custCopy) custCopy.hidden = !isAdminRole;
   const custJobStart = document.getElementById('customer-jobstart-btn');
   if (custJobStart) custJobStart.hidden = !isAdminRole;
   // Home + FAB: admins and employees can create general notes; read-only roles cannot
@@ -13341,7 +13436,7 @@ function tutorialSteps(part) {
       requires: () => Storage.listCustomers().length > 0,
       target: () => document.getElementById('customer-more-btn'),
       text: isAdminRole()
-        ? 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off on its bar — and See hours, the Hours chart for just this customer from when their job started (or their first recorded hours) to today. Job started… sets that date. It also deletes a customer: they and all their notes go to Trash, in Settings, where you can put them back for 30 days.'
+        ? 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off on its bar — and See hours, the Hours chart for just this customer from when their job started (or their first recorded hours) to today. Job started… sets that date. Copy customer starts a new customer from this one’s default note and opens it to edit. Delete customer sends them and all their notes to Trash, in Settings, where you can put them back for 30 days.'
         : 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off on its bar — and See hours, the Hours chart for just this customer from their first recorded hours to today.',
     },
     {
@@ -13629,6 +13724,15 @@ function tutorialSteps(part) {
         text: isPhoneWidth()
           ? 'Pinch with two fingers to zoom the day out until all 24 hours fit, and back in. The zoom is kept on this device.'
           : 'Pinch with two fingers, or use − and +, to zoom the day out until all 24 hours fit, and back in. On a computer, Ctrl + mouse wheel does the same. The zoom is kept on this device.',
+      },
+      {
+        // v2026.12.04-2336. Hidden on a day with no hours, and isTargetVisible skips it then.
+        screen: 'calendar-day',
+        group: 'caljobs',
+        requires: () => Storage.listJobs().length > 0,
+        setup: goDay,
+        target: () => document.getElementById('cal-day-hours'),
+        text: 'Under the day: everyone with hours on it, with their total and, in brackets, billable / not billable.',
       },
       {
         screen: 'calendar-day',
