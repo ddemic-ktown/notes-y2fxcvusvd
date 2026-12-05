@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.05-0006', 'Month calendar keeps its layout when zoomed out, like the note; zoomed out, a pinch zooms around your fingers instead of the middle'],
   ['v2026.12.05-0001', 'Month calendar and note editor zoom out to 1/5 to see more; a zoomed-out note keeps its line wrapping'],
   ['v2026.12.04-2355', 'Month calendar and note editor: pinch magnifies them as they are (nothing rearranges), one finger moves around, the toolbar stays put; back to normal on leaving the screen'],
   ['v2026.12.04-2336', 'Copy customer in the customer ⋯ menu; deleting a customer no longer says Not found; day view shows each person’s hours for the day; pinch zooms only the month calendar and the note text, not the toolbar; the + stays up at any zoom'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2305', 'Shared pills show the person’s name — from the linked employee or customer, or a customer whose notes contain their email — instead of their email'],
   ['v2026.10.01-2234', 'Employees can have an overtime payroll item; hours past 8 in a day export to it, splitting a job that crosses the line'],
   ['v2026.10.01-2229', 'Employees can have a QuickBooks payroll item; their hours are exported with it and marked for transfer to payroll'],
-  ['v2026.10.01-2033', 'The QuickBooks .iif export writes dates as MM/DD/YY'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7709,16 +7709,19 @@ function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
 // 1/z times taller, so more months or more of a note fit. keepWidth (the note) keeps its
 // width too, so lines wrap exactly as before and it shows as a narrower centred column;
 // otherwise (the calendar) it also widens to fill the screen.
-function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false } = {}) {
+// (v2026.12.05-0006) Zoomed out, a pinch zooms around the fingers: sideways by sliding the column
+// (tx), up and down by shifting the scroller inside (scroller: the calendar's months,
+// the note's text) by what the change of scale moved under the fingers.
+function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
   if (!content) return;
-  let z = 1, base = null, cp = null, swallowUntil = 0;
+  let z = 1, base = null, cp = null, swallowUntil = 0, tx = 0;
   const apply = (nz, fx, fy) => {
     nz = Math.max(min, Math.min(max, nz));
     if (Math.abs(nz - 1) < 0.02) {
       if (z === 1) return;
-      z = 1; base = null;
+      z = 1; base = null; tx = 0;
       pan.classList.remove('magnified', 'shrunk');
       content.style.width = content.style.height = content.style.transform = '';
       sizer.style.width = sizer.style.height = '';
@@ -7726,17 +7729,23 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false } = {}) {
     }
     if (!base) base = { w: pan.clientWidth, h: pan.clientHeight };
     if (nz < 1) {
+      const oz = z < 1 ? z : 1, otx = z < 1 ? tx : 0;
+      const sc = scroller ? scroller() : null;
+      const top = sc ? sc.scrollTop : 0;
+      if (keepWidth) {
+        const p = (fx - otx) / oz;                                    // content x under the fingers
+        tx = Math.max(0, Math.min(base.w * (1 - nz), fx - p * nz));   // ...stays there, column kept on screen
+      } else tx = 0;
       z = nz;
       pan.classList.remove('magnified');
       pan.classList.add('shrunk');
-      const w = keepWidth ? base.w : base.w / z;
-      const tx = keepWidth ? base.w * (1 - z) / 2 : 0;
-      content.style.width = w + 'px';
+      content.style.width = (keepWidth ? base.w : base.w / z) + 'px';
       content.style.height = (base.h / z) + 'px';
       content.style.transform = `translate(${tx}px, 0) scale(${z})`;
       sizer.style.width = base.w + 'px';
       sizer.style.height = base.h + 'px';
       pan.scrollLeft = pan.scrollTop = 0;
+      if (sc) sc.scrollTop = top + fy / oz - fy / z;
       return;
     }
     // Keep the point under the fingers under the fingers.
@@ -7777,8 +7786,8 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false } = {}) {
   }, true);
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
 }
-setupMagnify(document.getElementById('cal-zoom-pan'));
-setupMagnify(document.getElementById('editor-zoom-pan'), { keepWidth: true });
+setupMagnify(document.getElementById('cal-zoom-pan'), { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll') });
+setupMagnify(document.getElementById('editor-zoom-pan'), { keepWidth: true, scroller: () => bodyInput });
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
