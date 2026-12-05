@@ -790,11 +790,15 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* v2026.11.30-2325: same for these — only the body zooms, the header stays put. */
 #customer-notes-view, #myhours-view, #section-view, #orphan-view, #settings-view,
 #customer-notes-list, #section-view-list, #orphan-list, .myh-main, .settings-main { touch-action: pan-x pan-y; }
+/* v2026.12.04-2355: MAGNIFY wrappers (setupMagnify). At normal size they pass the flex layout
+   straight through; magnified, the pan scrolls both ways over the scaled content. */
+.zoom-pan { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-x pan-y; }
+.zoom-sizer { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.zoom-pan.magnified { overflow: auto; overscroll-behavior: contain; }
+.zoom-pan.magnified > .zoom-sizer { flex: none; display: block; position: relative; }
+.zoom-pan.magnified > .zoom-sizer > * { flex: none; transform-origin: 0 0; }
 /* v2026.12.04-2336: the month calendar and the note editor too. */
 #calendar-view, #cal-grid, #editor-view, .editor-main, .editor-body { touch-action: pan-x pan-y; }
-/* Editor text size follows the pinch (--editor-zoom, set in JS). */
-.editor-title { font-size: calc(19px * var(--editor-zoom, 1)); }
-.editor-body { font-size: calc(16px * var(--editor-zoom, 1)); }
 /* v2026.11.30-2325: day view — looking at today, the day is outlined in blue. */
 #calendar-day-view.cal-day-is-today .cal-day-scroll { outline: 2px solid var(--accent); outline-offset: -2px; }
 #calendar-day-view.cal-day-is-today .cal-cue-current { color: var(--accent); font-weight: 700; }
@@ -3311,9 +3315,6 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .editor-body-wrap {
   background: var(--surface);
 }
-/* v2026.12.04-2336: after the `font` shorthands above, so the pinch size wins. */
-.editor-main .editor-title { font-size: calc(19px * var(--editor-zoom, 1)); }
-.editor-main .editor-body { font-size: calc(16px * var(--editor-zoom, 1)); }
 
 .editor-body-highlight {
   position: absolute;

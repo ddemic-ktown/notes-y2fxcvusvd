@@ -306,7 +306,10 @@
     <main class="cal-main">
       <div class="cal-filter-bar" hidden><span class="cal-filter-label"></span><button class="cal-filter-clear" type="button">Turn filter off</button></div>
       <div id="cal-results" class="cal-results" hidden></div>
-      <div id="cal-grid" class="cal-grid"></div>
+      <!-- v2026.12.04-2355: magnify wrapper — see setupMagnify(). -->
+      <div id="cal-zoom-pan" class="zoom-pan"><div class="zoom-sizer">
+        <div id="cal-grid" class="cal-grid"></div>
+      </div></div>
     </main>
     <button id="cal-fab" class="fab" aria-label="New job">+</button>
   </section>
@@ -1091,6 +1094,8 @@
       </div>
       <button id="compiled-warning" class="compiled-warning" hidden></button>
     </header>
+    <!-- v2026.12.04-2355: magnify wrapper — see setupMagnify(). -->
+    <div id="editor-zoom-pan" class="zoom-pan"><div class="zoom-sizer">
     <main class="editor-main">
       <input id="editor-title" class="editor-title" type="text" placeholder="Title" autocomplete="off" autocorrect="on" spellcheck="true" enterkeyhint="enter" />
       <div class="editor-body-wrap">
@@ -1098,6 +1103,7 @@
         <textarea id="editor-body" class="editor-body editor-body-input" placeholder="Start typing…" autocomplete="off" autocorrect="on" spellcheck="true"></textarea>
       </div>
     </main>
+    </div></div>
     <!-- Cancel / Save for a just-created record. Both sit at the bottom, where
          the thumb is; Cancel used to be a ✕ up in the breadcrumb row, and a
          wide "Cancel" is what crowded that row before it became an icon. -->

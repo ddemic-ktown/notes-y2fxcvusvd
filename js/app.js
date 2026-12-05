@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.04-2355', 'Month calendar and note editor: pinch magnifies them as they are (nothing rearranges), one finger moves around, the toolbar stays put; back to normal on leaving the screen'],
   ['v2026.12.04-2336', 'Copy customer in the customer ⋯ menu; deleting a customer no longer says Not found; day view shows each person’s hours for the day; pinch zooms only the month calendar and the note text, not the toolbar; the + stays up at any zoom'],
   ['v2026.12.03-2212', 'Day view: jobs go in the first free column, may sit over the blank part of another box but over its text only as a last resort, and stretch into empty columns; finishing a calendar search goes back to this month; Settings → Jobs has a Default job length'],
   ['v2026.11.30-2325', 'Day view outlines today in blue; price table ⋯ menu has Undo delete after the bubble is gone; holding the + then letting go now works like a tap; pinch zooms only the body on customer notes, My hours, Settings and the note lists, so the header stays put'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2229', 'Employees can have a QuickBooks payroll item; their hours are exported with it and marked for transfer to payroll'],
   ['v2026.10.01-2033', 'The QuickBooks .iif export writes dates as MM/DD/YY'],
   ['v2026.10.01-1904', 'A slimmer top on every screen and in notes, Refresh and Layout moved into a ⋯ menu on Home, and the stray Back button in Android notes is gone'],
-  ['v2026.10.01-1846', 'Android: Back from a screen opened with the nav bar no longer closes the app — it goes Home'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6064,6 +6064,7 @@ function resetPageZoom() {
 });
 function hideAllScreens() {
   resetPageZoom();
+  resetMagnifiers();   // v2026.12.04-2355
   saveCalMemory();   // v2026.11.25-2104
   rememberScroll();
   // Don't come back to a home screen full of layout controls
@@ -7695,39 +7696,69 @@ setupListZoom(sectionViewList, 'na-section-zoom');
 setupListZoom(orphanList, 'na-orphan-zoom');
 setupListZoom(document.querySelector('#myhours-view .myh-main'), 'na-myhours-zoom');
 setupListZoom(document.querySelector('#settings-view .settings-main'), 'na-settings-zoom');
-// (v2026.12.04-2336) The month calendar: the grid zooms, the toolbar doesn't.
-setupListZoom(calGrid, 'na-cal-zoom', { min: 1, max: 2, scroller: () => calGrid.querySelector('.cal-scroll') });
-// (v2026.12.04-2336) The note editor: two fingers change the note's text size, the toolbar stays put.
-// Never below 100% — iOS zooms the whole page when a field under 16px gets focus.
-(() => {
-  const main = document.querySelector('#editor-view .editor-main');
-  if (!main || !bodyInput) return;
-  let z = (() => { const v = parseFloat(localStorage.getItem('na-editor-zoom') || '1'); return v >= 1 && v <= 2.2 ? v : 1; })();
-  const apply = () => main.style.setProperty('--editor-zoom', String(z));
-  apply();
-  let cp = null;
-  const d = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  main.addEventListener('gesturestart', (e) => e.preventDefault());
-  main.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) cp = { d0: d(e.touches), z0: z };
-  }, { passive: true });
-  main.addEventListener('touchmove', (e) => {
-    if (!cp || e.touches.length !== 2) return;
-    const nz = Math.max(1, Math.min(2.2, Math.round(cp.z0 * (d(e.touches) / cp.d0) * 20) / 20));
-    if (nz === z) return;
-    const r = bodyInput.scrollTop / Math.max(1, bodyInput.scrollHeight - bodyInput.clientHeight);
-    z = nz;
-    apply();
-    bodyInput.scrollTop = r * Math.max(0, bodyInput.scrollHeight - bodyInput.clientHeight);
-    bodyInput.dispatchEvent(new Event('scroll'));   // the search highlights follow
-  }, { passive: true });
-  main.addEventListener('touchend', (e) => {
-    if (cp && e.touches.length === 0) {
-      cp = null;
-      try { localStorage.setItem('na-editor-zoom', String(z)); } catch (err) {}
+// MAGNIFY (v2026.12.04-2355): two fingers magnify an area AS IT IS — nothing reflows, and one finger
+// moves around the bigger picture, like the browser's own zoom but with the header left
+// alone. Back to normal on leaving the screen (hideAllScreens). For the areas where a
+// reflow would rearrange what you're looking at: the month calendar and the note editor.
+// Markup: .zoom-pan > .zoom-sizer > the content. While magnified the content is pinned
+// at its normal size and scaled; the sizer gives the pan its scroll room.
+// `var`, not const: hideAllScreens may run before this line has.
+var magnifiers;
+function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
+function setupMagnify(pan, max = 4) {
+  const sizer = pan && pan.firstElementChild;
+  const content = sizer && sizer.firstElementChild;
+  if (!content) return;
+  let z = 1, base = null, cp = null, swallowUntil = 0;
+  const apply = (nz, fx, fy) => {
+    nz = Math.max(1, Math.min(max, nz));
+    if (nz < 1.02) {
+      if (z === 1) return;
+      z = 1; base = null;
+      pan.classList.remove('magnified');
+      content.style.width = content.style.height = content.style.transform = '';
+      sizer.style.width = sizer.style.height = '';
+      return;
     }
+    if (!base) base = { w: pan.clientWidth, h: pan.clientHeight };
+    // Keep the point under the fingers under the fingers.
+    const px = (pan.scrollLeft + fx) / z, py = (pan.scrollTop + fy) / z;
+    z = nz;
+    pan.classList.add('magnified');
+    content.style.width = base.w + 'px';
+    content.style.height = base.h + 'px';
+    content.style.transform = `scale(${z})`;
+    sizer.style.width = (base.w * z) + 'px';
+    sizer.style.height = (base.h * z) + 'px';
+    pan.scrollLeft = px * z - fx;
+    pan.scrollTop = py * z - fy;
+  };
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  pan.addEventListener('gesturestart', (e) => e.preventDefault());
+  pan.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) cp = { d0: dist(e.touches), z0: z };
   }, { passive: true });
-})();
+  pan.addEventListener('touchmove', (e) => {
+    if (!cp || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();   // two fingers are ours, not a scroll
+    const r = pan.getBoundingClientRect();
+    const fx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
+    const fy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
+    apply(cp.z0 * dist(e.touches) / cp.d0, fx, fy);
+  }, { passive: false });
+  const end = (e) => {
+    if (cp && e.touches.length < 2) { cp = null; swallowUntil = Date.now() + 400; }
+  };
+  pan.addEventListener('touchend', end, { passive: true });
+  pan.addEventListener('touchcancel', end, { passive: true });
+  // The tap a pinch leaves behind must not open a day.
+  pan.addEventListener('click', (e) => {
+    if (cp || Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
+}
+setupMagnify(document.getElementById('cal-zoom-pan'));
+setupMagnify(document.getElementById('editor-zoom-pan'));
 function renderCustomersList() {
   updateSortButtons();
   if (!Storage.isReady()) {
