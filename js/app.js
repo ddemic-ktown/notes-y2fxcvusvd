@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0516', 'Invoice editor: Table view (⋯ menu) — one row per line, groups with their items underneath; remembered on this device'],
   ['v2026.12.07-0450', 'Invoices (stage 3): the PDF follows your own invoice — logo, contacts, Invoice To, P.O. No., Project, U/M, totals box, GST/HST no.; Settings → Invoices holds the look and the next invoice number; customers can see invoices you share with them'],
   ['v2026.12.07-0437', 'Invoices (stage 2): hourly rates in Settings; Add hours from the calendar (one line per person per day per type, already-invoiced hours marked); Add material from the price table; Paste a list; the PDF combines hours by type'],
   ['v2026.12.07-0415', 'Invoices (stage 1): Invoices tab; pick a customer and number (earlier ones listed); items and groups with qty, price and markup; group totals add up or can be typed (flagged when off); drag to reorder; GST 5%; Create PDF'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-1913', 'One top line on most screens (nav bar plus that screen’s buttons), Save and Cancel always visible at the bottom of the job editor, and a search box in Settings'],
   ['v2026.10.02-1840', 'Customers, Calendar and Price Table can each be switched off in Settings › Features'],
   ['v2026.10.02-1817', 'A small dot marks hours that have been changed, on the Hours sheet and in the job editor — long-press for the history'],
-  ['v2026.10.01-2326', 'Hours history: every change to someone’s hours on a job is kept with when and by whom — long-press the hours on the Hours sheet or in the job editor to see it'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7269,8 +7269,8 @@ function renderInvoiceEditor() {
   const ro = !invCanEdit();
   renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
     { label: `INV ${d.number || '—'}` }]);
-  const moreWrap = document.getElementById('invoice-more-btn');
-  if (moreWrap) moreWrap.closest('.editor-more-wrap').hidden = ro;
+  const delBtn = document.getElementById('inv-delete-btn');
+  if (delBtn) delBtn.hidden = ro;   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
   const dis = ro ? 'disabled' : '';
   document.getElementById('inv-fields').innerHTML = `
     <div class="inv-field">
@@ -7370,51 +7370,67 @@ function renderInvPrev() {
 }
 
 function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : escapeHtml(String(v)); }
+// One markup for both views (v2026.12.07-0516): every cell has a c-* class (its table column) and
+// label text sits in .inv-lab, which table view hides in favour of a header row.
 function invItemHtml(it, path, ro) {
   const dis = ro ? 'disabled' : '';
   return `<div class="inv-line inv-item" data-path="${path}">
-    ${ro ? '' : '<span class="inv-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
+    ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
-      <input class="inv-input inv-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
+      <input class="inv-input inv-desc c-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
       <div class="inv-nums">
-        ${it.hrs ? `<label>Type<select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+        ${it.hrs ? `<label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
           `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>` : ''}
-        <label>${it.hrs ? 'Hours' : 'Qty'}<input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
-        <label>${it.hrs ? 'Rate' : 'Price'}<input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
-        <label class="inv-um">U/M<input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
-        <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
-        <span class="inv-amount" data-amount></span>
+        <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
+        <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
+        <label class="inv-um c-um"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
+        <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
+        <span class="inv-amount c-amt" data-amount></span>
       </div>
     </div>
-    ${ro ? '' : '<button type="button" class="inv-del" aria-label="Delete line">✕</button>'}
+    ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete line">✕</button>'}
   </div>`;
 }
 function invGroupHtml(g, path, ro) {
   const dis = ro ? 'disabled' : '';
   return `<div class="inv-group" data-path="${path}">
     <div class="inv-line inv-group-head" data-path="${path}">
-      ${ro ? '' : '<span class="inv-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
+      ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
       <div class="inv-item-body">
-        <input class="inv-input inv-desc inv-group-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
+        <input class="inv-input inv-desc inv-group-desc c-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
         <div class="inv-nums">
-          <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>
-          <label class="inv-total-label">Total<input class="inv-input" data-f="total" inputmode="decimal" value="${invNumStr(g.total)}" ${dis} /></label>
+          <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>
+          <label class="inv-total-label c-amt"><span class="inv-lab">Total</span><input class="inv-input" data-f="total" inputmode="decimal" value="${invNumStr(g.total)}" ${dis} /></label>
         </div>
-        <p class="inv-warn" data-off hidden></p>
+        <p class="inv-warn c-warn" data-off hidden></p>
       </div>
-      ${ro ? '' : '<button type="button" class="inv-del" aria-label="Delete group">✕</button>'}
+      ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete group">✕</button>'}
     </div>
     <div class="inv-group-items">${(g.items || []).map((it, j) => invItemHtml(it, `${path}.${j}`, ro)).join('')}</div>
     ${ro ? '' : `<button type="button" class="inv-link inv-add-sub" data-addto="${path}">+ Item in this group</button>`}
   </div>`;
+}
+// TABLE VIEW (v2026.12.07-0516): the same rows laid out as a grid (CSS, .inv-table) under a header
+// row. Chosen in the ⋯ menu and remembered on this device.
+function invTableView() { try { return localStorage.getItem('na-inv-view') === 'table'; } catch (e) { return false; } }
+function invApplyView() {
+  const box = document.getElementById('inv-lines');
+  if (box) box.classList.toggle('inv-table', invTableView());
+  const t = document.getElementById('inv-view-toggle');
+  if (t) t.textContent = invTableView() ? 'Card view' : 'Table view';
 }
 function renderInvLines() {
   const box = document.getElementById('inv-lines');
   if (!box || !invEdit) return;
   const ro = !invCanEdit();
   const lines = invEdit.data.lines;
+  invApplyView();
+  const head = invTableView() && lines.length
+    ? `<div class="inv-thead"><span class="c-grip"></span><span class="c-desc">Description</span><span class="c-type">Type</span>
+        <span class="c-qty">Qty</span><span class="c-price">Price</span><span class="c-um">U/M</span><span class="c-mk">Markup %</span>
+        <span class="c-amt">Amount</span><span class="c-del"></span></div>` : '';
   box.innerHTML = lines.length
-    ? lines.map((l, i) => l.kind === 'group' ? invGroupHtml(l, String(i), ro) : invItemHtml(l, String(i), ro)).join('')
+    ? head + lines.map((l, i) => l.kind === 'group' ? invGroupHtml(l, String(i), ro) : invItemHtml(l, String(i), ro)).join('')
     : `<p class="empty-state">${ro ? 'No lines.' : 'No lines yet — add an item or a group below.'}</p>`;
 }
 // Amounts, group totals, the out-of-sync note and the totals, from the model — without
@@ -7639,6 +7655,11 @@ function invEndDrag(drop) {
   on('invoices-fab', 'click', () => newInvoice());
   on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
   on('inv-pdf-btn', 'click', () => invCreatePdf());
+  on('inv-view-toggle', 'click', () => {
+    try { localStorage.setItem('na-inv-view', invTableView() ? 'cards' : 'table'); } catch (e) {}
+    renderInvLines();
+    refreshInvComputed();
+  });
   on('inv-delete-btn', 'click', () => {
     if (!invEdit || !invCanEdit()) return;
     invFlush();

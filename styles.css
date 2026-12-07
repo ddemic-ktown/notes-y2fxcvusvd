@@ -3685,3 +3685,43 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-logo-img { max-width: 180px; max-height: 80px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
 .inv-logo-btn { display: inline-block; }
 #settings-view .inv-field { margin: 6px 0; }
+
+/* Invoice TABLE VIEW (v2026.12.07-0516): the card markup, laid out as grid rows. The wrappers
+   (body, nums, labels) step aside with display: contents so every cell sits in the
+   row's own grid, placed by its c-* class. Sideways scroll on narrow screens, with
+   the handle and description held in view. */
+.inv-thead { display: none; }
+.inv-lines.inv-table { overflow-x: auto; gap: 0; padding-bottom: 4px; }
+.inv-table .inv-thead, .inv-table .inv-line {
+  display: grid; min-width: 720px; align-items: center; column-gap: 4px;
+  grid-template-columns: 20px minmax(200px, 1fr) 104px 64px 76px 52px 70px 92px 28px;
+}
+.inv-table .inv-thead { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; padding: 4px; border-bottom: 2px solid var(--line); }
+.inv-table .inv-line { padding: 2px 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--surface); }
+.inv-table .inv-item-body, .inv-table .inv-nums, .inv-table .inv-nums label { display: contents; }
+.inv-table .inv-lab { display: none; }
+.inv-table .inv-input { padding: 5px 6px; border-radius: 6px; }
+.inv-table .c-grip { grid-column: 1; }
+.inv-table .c-desc { grid-column: 2; }
+.inv-table .c-type, .inv-table .c-type select { grid-column: 3; }
+.inv-table .c-qty, .inv-table .c-qty input { grid-column: 4; }
+.inv-table .c-price, .inv-table .c-price input { grid-column: 5; }
+.inv-table .c-um, .inv-table .c-um input { grid-column: 6; }
+.inv-table .c-mk, .inv-table .c-mk input { grid-column: 7; }
+.inv-table .c-amt, .inv-table .c-amt input { grid-column: 8; }
+.inv-table .c-del { grid-column: 9; }
+.inv-table .c-warn { grid-column: 2 / 10; margin: 0 0 2px; }
+.inv-table .inv-amount { margin: 0; padding: 0 4px 0 0; text-align: right; }
+.inv-table .inv-thead .c-amt { text-align: right; padding-right: 4px; }
+.inv-table .c-grip, .inv-table .inv-thead .c-grip { position: sticky; left: 0; z-index: 2; background: inherit; }
+.inv-table .c-desc { position: sticky; left: 24px; z-index: 2; }
+.inv-table .inv-line .c-desc { background: var(--surface); }
+.inv-table .inv-thead { background: var(--bg); }
+.inv-table .inv-thead .c-desc { background: var(--bg); }
+.inv-table .inv-group { border: 0; border-left: 3px solid var(--accent); border-radius: 0; padding: 0; gap: 0; background: transparent; min-width: 720px; }
+.inv-table .inv-group-head { background: var(--bg); }
+.inv-table .inv-group-head .c-desc { background: var(--bg); font-weight: 700; }
+.inv-table .inv-group-items { padding-left: 0; gap: 0; }
+.inv-table .inv-group-items .c-desc { margin-left: 14px; width: calc(100% - 14px); }
+.inv-table .inv-add-sub { margin: 2px 0 4px 38px; position: sticky; left: 38px; }
+.inv-table .inv-del { padding: 2px; }
