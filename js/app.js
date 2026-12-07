@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0450', 'Invoices (stage 3): the PDF follows your own invoice — logo, contacts, Invoice To, P.O. No., Project, U/M, totals box, GST/HST no.; Settings → Invoices holds the look and the next invoice number; customers can see invoices you share with them'],
   ['v2026.12.07-0437', 'Invoices (stage 2): hourly rates in Settings; Add hours from the calendar (one line per person per day per type, already-invoiced hours marked); Add material from the price table; Paste a list; the PDF combines hours by type'],
   ['v2026.12.07-0415', 'Invoices (stage 1): Invoices tab; pick a customer and number (earlier ones listed); items and groups with qty, price and markup; group totals add up or can be typed (flagged when off); drag to reorder; GST 5%; Create PDF'],
   ['v2026.12.07-0350', 'Fix: the app could hang on the loading screen once Firebase’s leftover save entries filled the browser’s storage — finished ones are now cleared on startup'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-1840', 'Customers, Calendar and Price Table can each be switched off in Settings › Features'],
   ['v2026.10.02-1817', 'A small dot marks hours that have been changed, on the Hours sheet and in the job editor — long-press for the history'],
   ['v2026.10.01-2326', 'Hours history: every change to someone’s hours on a job is kept with when and by whom — long-press the hours on the Hours sheet or in the job editor to see it'],
-  ['v2026.10.01-2321', 'The .iif file is named after the date range and the time you exported, in local time'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6676,6 +6676,7 @@ function showSettings() {
   renderFeatureToggles();
   applyFeatureVisibility();
   renderDefaultJobLen();
+  renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
@@ -7147,7 +7148,11 @@ function invNextNumber() {
   const nums = Storage.listInvoices()
     .map(i => parseInt(String(i.number || '').replace(/\D+/g, ''), 10))
     .filter(Number.isFinite);
-  return String(nums.length ? Math.max(...nums) + 1 : 1001);
+  // Settings → Invoices → Next invoice number (v2026.12.07-0450): continue from QuickBooks.
+  const start = parseInt(String(Storage.getSettings().invStartNumber || '').replace(/\D+/g, ''), 10);
+  const used = nums.length ? Math.max(...nums) + 1 : null;
+  if (Number.isFinite(start)) return String(used === null ? start : Math.max(start, used));
+  return String(used === null ? 1001 : used);
 }
 function invCanEdit() { return isAdminRole(); }
 function invBlankItem() { return { id: invNewId(), kind: 'item', desc: '', qty: 1, price: null, markup: null }; }
@@ -7156,7 +7161,7 @@ function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', mar
 // ---- the list ----
 function showInvoices() {
   const view = document.getElementById('invoices-view');
-  if (!view || !canViewAllRole()) { goHome(); return; }
+  if (!view || !(canViewAllRole() || isCustomerRole())) { goHome(); return; }
   hideAllScreens();
   view.classList.add('active');
   renderCrumbs('crumbs-invoices', [{ label: 'Home', go: 'home' }, { label: 'Invoices' }]);
@@ -7170,6 +7175,19 @@ function renderInvoicesList() {
   const box = document.getElementById('invoices-list');
   if (!box) return;
   const q = invSearch.trim().toLowerCase();
+  // A customer (v2026.12.07-0450): the copies shared with them; a tap makes the PDF.
+  if (isCustomerRole()) {
+    const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
+    box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
+        <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.total || '')}</span></div>
+        <div class="inv-card-sub">${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap for the PDF</div>
+      </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
+    box.querySelectorAll('[data-cinv]').forEach(c => c.addEventListener('click', () => {
+      const m = Storage.listCustInvoices().find(i => i.id === c.dataset.cinv);
+      if (m) invMakePdf(m);
+    }));
+    return;
+  }
   const list = Storage.listInvoices().filter(i =>
     !q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q));
   if (!list.length) {
@@ -7225,6 +7243,7 @@ function invFlush() {
   invSaveTimer = null;
   if (!invEdit || !invEdit.dirty || !invCanEdit()) return;
   invEdit.dirty = false;
+  invSyncCustCopy(invEdit.data);   // v2026.12.07-0450
   Storage.saveInvoice(JSON.parse(JSON.stringify(invEdit.data)));
 }
 window.addEventListener('pagehide', () => invFlush());
@@ -7269,7 +7288,24 @@ function renderInvoiceEditor() {
         <input id="inv-date" class="inv-input" type="date" value="${escapeHtml(d.date || '')}" ${dis} /></label>
     </div>
     <p id="inv-number-warn" class="inv-warn" hidden></p>
-    <div id="inv-prev" class="inv-prev"></div>`;
+    <div id="inv-prev" class="inv-prev"></div>
+    <div class="inv-field-row">
+      <label class="inv-field"><span class="inv-label">P.O. No.</span>
+        <input id="inv-po" class="inv-input" autocomplete="off" value="${escapeHtml(d.po || '')}" ${dis} /></label>
+      <label class="inv-field"><span class="inv-label">Project</span>
+        <input id="inv-project" class="inv-input" autocomplete="off" value="${escapeHtml(d.project || '')}" ${dis} /></label>
+    </div>
+    <label class="setting-check inv-share">
+      <input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} />
+      <span>Customer can see this invoice
+        <em class="setting-check-hint">In their app, if they have an account. Leave it off while you're still working on it.</em></span>
+    </label>`;
+  [['inv-po', 'po'], ['inv-project', 'project']].forEach(([id, k]) => {
+    const el = document.getElementById(id);
+    el.addEventListener('input', () => { d[k] = el.value; invChanged(); });
+  });
+  const shared = document.getElementById('inv-shared');
+  shared.addEventListener('change', () => { d.shared = shared.checked; invChanged(); });
   const custBtn = document.getElementById('inv-cust-btn');
   const pick = document.getElementById('inv-cust-pick');
   const search = document.getElementById('inv-cust-search');
@@ -7345,6 +7381,7 @@ function invItemHtml(it, path, ro) {
           `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>` : ''}
         <label>${it.hrs ? 'Hours' : 'Qty'}<input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
         <label>${it.hrs ? 'Rate' : 'Price'}<input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
+        <label class="inv-um">U/M<input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
         <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
         <span class="inv-amount" data-amount></span>
       </div>
@@ -7548,7 +7585,7 @@ function invEndDrag(drop) {
     if (!obj) return;
     const f = inp.dataset.f;
     if (f === 'hrsType') return;   // a select: handled on change (stage 2)
-    if (f === 'desc') obj.desc = inp.value;
+    if (f === 'desc' || f === 'um') obj[f] = inp.value;
     else {
       const raw = inp.value.trim().replace(/[$,\s%]/g, '');
       if (raw === '') obj[f] = null;
@@ -7608,74 +7645,22 @@ function invEndDrag(drop) {
     const kept = JSON.parse(JSON.stringify(Storage.getInvoice(invEdit.id) || invEdit.data));
     invEdit = null;   // so leaving neither saves nor tidies it
     Storage.deleteInvoice(kept.id);
+    if (kept.custCopy) Storage.deleteCustInvoice(kept.id);
     showInvoices();
     showActionToast(`INV ${kept.number || ''} deleted — tap to undo`, () => {
       Storage.restoreInvoice(kept);
+      if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
       const v = document.getElementById('invoices-view');
       if (v && v.classList.contains('active')) renderInvoicesList();
     });
   });
 })();
 
-// ---- Create PDF ----
-// The customer's copy: a group is one line with its total; markup and costs never
-// show. A new file every time — the name carries the date and time to the second.
+// ---- Create PDF ---- (v2026.12.07-0450: from the print model, in the company's own layout)
 async function invCreatePdf() {
   if (!invEdit) return;
   invFlush();
-  const d = invEdit.data;
-  // Hours lines (v2026.12.07-0437) print as ONE line per rate type — "Standard Labour, 12" — where the
-  // first of them sits; a custom rate on some lines of a type gets a line of its own.
-  const rates = invRates();
-  const rows = [];
-  const hrsRows = new Map();
-  (d.lines || []).forEach(l => {
-    if (l.kind === 'group') { rows.push({ desc: l.desc || 'Group', qty: '', unit: '', amount: invMoney(invGroupTotal(l)) }); return; }
-    if (l.hrs) {
-      const unit = invItemUnitSell(l);
-      const key = `${l.hrs.type}|${invRound(unit)}`;
-      let r = hrsRows.get(key);
-      if (!r) { r = { desc: (rates[l.hrs.type] || { name: 'Labour' }).name, q: 0, a: 0, unit }; hrsRows.set(key, r); rows.push(r); }
-      r.q += invVal(l.qty);
-      r.a += invItemAmount(l);
-      return;
-    }
-    rows.push({ desc: l.desc || '', qty: String(invRound(l.qty)), unit: invMoney(invItemUnitSell(l)), amount: invMoney(invItemAmount(l)) });
-  });
-  hrsRows.forEach(r => { r.qty = String(invRound(r.q)); r.unit = invMoney(r.unit); r.amount = invMoney(r.a); });
-  const t = invTotals(d);
-  const billTo = [];
-  if (d.customerId) {
-    billTo.push(customerCrumbLabel(d.customerId));
-    const def = Storage.getDefaultNoteForCustomer(d.customerId);
-    const addrs = def ? extractContacts(def.body || '').addresses : [];
-    if (addrs.length) billTo.push(...String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean));
-  } else if (d.customerName) billTo.push(d.customerName);
-  const bytes = invoicePdf({
-    company: Storage.getOrgName() || '', number: d.number || '', date: invDateLabel(d.date),
-    billTo, rows, subtotal: invMoney(t.subtotal), gstLabel: 'GST 5%', gst: invMoney(t.gst), total: invMoney(t.total),
-  });
-  const now = new Date();
-  const p2 = (n) => String(n).padStart(2, '0');
-  const stamp = `${ymd(now)} ${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}`;
-  const cust = (d.customerName || '').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 40);
-  const name = `INV-${(d.number || 'draft').replace(/[\\/:*?"<>|]+/g, '')}${cust ? ' ' + cust : ''} ${stamp}.pdf`;
-  const file = new File([bytes], name, { type: 'application/pdf' });
-  // Phones: the share sheet (save to Files, mail it, …). Computers: a download.
-  const touch = window.matchMedia('(pointer: coarse)').matches;
-  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; }
-    catch (e) { if (e && e.name === 'AbortError') return; }
-  }
-  const url = URL.createObjectURL(file);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-  showActionToast(`Saved ${name}`, null, 3500);
+  await invMakePdf(invPrintModel(invEdit.data));
 }
 
 // ---------- INVOICES stage 2 (v2026.12.07-0437): rates, hours, material, paste ----------
@@ -7858,7 +7843,7 @@ async function invOpenHours() {
       const type = invEmpType(r.c.name);
       const price = invDefaultRate(type, d.customerId, invEdit.id);
       return { id: invNewId(), kind: 'item', desc: `${rt[type].name} - ${invShortName(r.c.name)} - ${invDateLabel(r.j.date)}`,
-        qty: r.c.hours, price: price === undefined ? null : price, markup: null,
+        qty: r.c.hours, price: price === undefined ? null : price, markup: null, um: 'hr',
         hrs: { jobId: r.j.id, ci: r.ci, name: r.c.name, date: r.j.date, type } };
     }));
   };
@@ -7890,7 +7875,7 @@ async function invOpenMaterial() {
   draw();
   invPickOk = () => {
     const items = Storage.listPriceItems().filter(i => chosen.has(i.id));
-    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null })));
+    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null, um: 'ea' })));
   };
 }
 
@@ -7910,7 +7895,7 @@ function invOpenPaste() {
       const hit = invMatchPriceItem(p.name);
       const price = hit ? invBestPrice(hit) : null;
       if (price !== null) priced++;
-      return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null };
+      return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null, um: 'ea' };
     });
     invAppend(lines);
     showActionToast(`Added ${lines.length} line${lines.length === 1 ? '' : 's'}${priced ? ` — ${priced} priced from the price table` : ''}`, null, 3500);
@@ -7955,6 +7940,182 @@ function invOpenPaste() {
   });
 })();
 
+// ---------- INVOICES stage 3 (v2026.12.07-0450): the company's invoice look, customer copies ----------
+// The look (logo, address, contacts, GST/HST no.) is settings/invoice — readable by every
+// member, because a customer's app makes the same PDF; it only holds what the invoice
+// prints anyway. The logo is stored as a JPEG data URL (≤ 900 px wide).
+// A "print model" is what the PDF shows: groups as one line, hours combined per rate
+// type, markup folded into the rate, no costs. A customer's copy (custInvoices) IS that
+// model plus who may read it, and is only written while "Customer can see this
+// invoice" is ticked.
+const invMoney2 = (n) => invRound(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function invBillTo(d) {
+  const out = [];
+  if (d.customerId) {
+    out.push(customerCrumbLabel(d.customerId));
+    const def = Storage.getDefaultNoteForCustomer(d.customerId);
+    const addrs = def ? extractContacts(def.body || '').addresses : [];
+    if (addrs.length) out.push(...String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean));
+  } else if (d.customerName) out.push(d.customerName);
+  return out;
+}
+function invPrintModel(d) {
+  const rates = invRates();
+  const rows = [];
+  const hrsRows = new Map();
+  (d.lines || []).forEach(l => {
+    if (l.kind === 'group') { rows.push({ qty: '', desc: l.desc || 'Group', um: '', unit: '', amount: invMoney2(invGroupTotal(l)) }); return; }
+    if (l.hrs) {
+      const unit = invItemUnitSell(l);
+      const key = `${l.hrs.type}|${invRound(unit)}`;
+      let r = hrsRows.get(key);
+      if (!r) { r = { desc: (rates[l.hrs.type] || { name: 'Labour' }).name, um: l.um || 'hr', q: 0, a: 0, u: unit }; hrsRows.set(key, r); rows.push(r); }
+      r.q += invVal(l.qty);
+      r.a += invItemAmount(l);
+      return;
+    }
+    rows.push({ qty: String(invRound(l.qty)), desc: l.desc || '', um: l.um || '', unit: invMoney2(invItemUnitSell(l)), amount: invMoney2(invItemAmount(l)) });
+  });
+  const clean = rows.map(r => (r.q === undefined ? r : { qty: String(invRound(r.q)), desc: r.desc, um: r.um, unit: invMoney2(r.u), amount: invMoney2(r.a) }));
+  const t = invTotals(d);
+  return {
+    number: String(d.number || ''), date: d.date || '', po: d.po || '', project: d.project || '',
+    customerName: d.customerName || '', billTo: invBillTo(d), rows: clean,
+    subtotal: invMoney(t.subtotal), gstLabel: 'Total GST (5%)', gst: invMoney(t.gst), total: invMoney(t.total),
+  };
+}
+function invCustCopy(d) {
+  return { ...invPrintModel(d), customerUids: Storage.customerUidsFor(d.customerId), updated: new Date().toISOString() };
+}
+// Keep the customer's copy in step with the invoice: written while shared, removed
+// once (and only once) when it stops being shared.
+function invSyncCustCopy(d) {
+  if (!invCanEdit() || !d) return;
+  if (d.shared && d.customerId) { Storage.saveCustInvoice(d.id, invCustCopy(d)); d.custCopy = true; }
+  else if (d.custCopy) { Storage.deleteCustInvoice(d.id); d.custCopy = false; }
+}
+async function invLoadLook() {
+  const raw = await Storage.loadInvoiceLook();
+  const look = { address: raw.address || '', website: raw.website || '', contacts: Array.isArray(raw.contacts) ? raw.contacts : [], gstNo: raw.gstNo || '', logo: null };
+  if (raw.logo && /^data:image\/jpeg;base64,/.test(raw.logo) && raw.logoW && raw.logoH) {
+    try {
+      const bin = atob(raw.logo.split(',')[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      look.logo = { bytes, w: raw.logoW, h: raw.logoH };
+    } catch (e) { console.warn('invoice logo', e); }
+  }
+  return look;
+}
+// One PDF from a print model — the admin's invoice or a customer's copy. A new file
+// every time: the name carries the date and time to the second.
+async function invMakePdf(m) {
+  const look = await invLoadLook();
+  const bytes = invoicePdf(m, look);
+  const now = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const stamp = `${ymd(now)} ${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}`;
+  const bad = /[\\/:*?"<>|]+/g;
+  const cust = String(m.customerName || '').replace(bad, '').trim().slice(0, 40);
+  const name = `INV-${(m.number || 'draft').replace(bad, '')}${cust ? ' ' + cust : ''} ${stamp}.pdf`;
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  // Phones: the share sheet (save to Files, mail it, …). Computers: a download.
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showActionToast(`Saved ${name}`, null, 3500);
+}
+
+// ---- Settings → Invoices: next number and the invoice look ----
+var invLookTimer = null;
+async function renderInvLookSettings() {
+  const start = document.getElementById('inv-start-number');
+  if (start) start.value = Storage.getSettings().invStartNumber || '';
+  const raw = await Storage.loadInvoiceLook();
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  set('inv-look-address', raw.address);
+  set('inv-look-website', raw.website);
+  set('inv-look-contact1', (raw.contacts || [])[0]);
+  set('inv-look-contact2', (raw.contacts || [])[1]);
+  set('inv-look-gst', raw.gstNo);
+  const img = document.getElementById('inv-logo-img');
+  const rm = document.getElementById('inv-logo-remove');
+  if (img) { img.hidden = !raw.logo; if (raw.logo) img.src = raw.logo; }
+  if (rm) rm.hidden = !raw.logo;
+}
+function invSaveLookText() {
+  const v = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+  Storage.saveInvoiceLook({
+    address: v('inv-look-address').trim(), website: v('inv-look-website').trim(),
+    contacts: [v('inv-look-contact1').trim(), v('inv-look-contact2').trim()], gstNo: v('inv-look-gst').trim(),
+  });
+}
+// A logo becomes a JPEG on white, at most 900 px wide — small enough for the settings
+// document, sharp enough for print at the size it's drawn.
+function invLogoFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 900 / img.naturalWidth);
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const h = Math.max(1, Math.round(img.naturalHeight * scale));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve({ logo: c.toDataURL('image/jpeg', 0.9), logoW: w, logoH: h });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file could not be read as a picture.')); };
+    img.src = url;
+  });
+}
+(() => {
+  const start = document.getElementById('inv-start-number');
+  if (start) start.addEventListener('change', () => {
+    const v = start.value.replace(/\D+/g, '');
+    start.value = v;
+    Storage.setSetting('invStartNumber', v);
+  });
+  ['inv-look-address', 'inv-look-website', 'inv-look-contact1', 'inv-look-contact2', 'inv-look-gst'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', () => { clearTimeout(invLookTimer); invLookTimer = setTimeout(invSaveLookText, 700); });
+  });
+  const file = document.getElementById('inv-logo-file');
+  if (file) file.addEventListener('change', async () => {
+    const f = file.files && file.files[0];
+    file.value = '';
+    if (!f) return;
+    try {
+      const out = await invLogoFromFile(f);
+      if (out.logo.length > 700000) { showActionToast('That picture is too big — try a smaller logo', null, 4000); return; }
+      Storage.saveInvoiceLook(out);
+      renderInvLookSettings();
+    } catch (e) { showActionToast(e.message || 'That file could not be read', null, 4000); }
+  });
+  const rm = document.getElementById('inv-logo-remove');
+  if (rm) rm.addEventListener('click', async () => {
+    const raw = await Storage.loadInvoiceLook();
+    const old = { logo: raw.logo || '', logoW: raw.logoW || 0, logoH: raw.logoH || 0 };
+    Storage.saveInvoiceLook({ logo: '', logoW: 0, logoH: 0 });
+    renderInvLookSettings();
+    showActionToast('Logo removed — tap to undo', () => { Storage.saveInvoiceLook(old); renderInvLookSettings(); });
+  });
+})();
+
 // ---------- list rendering ----------
 // Home toolbar (v2026.10.01-1646): the destinations the big cards used to carry, as a
 // row of buttons under the title. Same role rules as the cards had.
@@ -7969,7 +8130,7 @@ function renderHomeNav() {
   if (ready && canViewAllRole() && isFeatureOn('customers')) items.push(['customers', 'Customers']);
   if (ready && isFeatureOn('calendar')) items.push(['calendar', 'Calendar']);
   if (ready && !isCustomerRole() && Storage.canViewPriceTable() && isFeatureOn('price')) items.push(['price', 'Price Table']);
-  if (ready && canViewAllRole()) items.push(['invoices', 'Invoices']);   // v2026.12.07-0415
+  if (ready && (canViewAllRole() || (isCustomerRole() && Storage.listCustInvoices().length))) items.push(['invoices', 'Invoices']);   // v2026.12.07-0415
   // A customer allowed to see their hours (v2026.10.03-2042)
   if (ready && isCustomerRole() && Storage.getMyCustAccess().canSeeHours) items.push(['myhours', 'My hours']);
   // Short labels for a crowded line (v2026.10.02-1913) — fitNavLabels swaps

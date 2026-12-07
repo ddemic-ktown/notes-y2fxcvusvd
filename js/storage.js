@@ -24,6 +24,7 @@ const _cache = {
   priceConfig: { vendors: [], sharedWith: [] },
   priceItems: [],
   jobs: [],
+  custInvoices: [],   // a customer's own invoice copies (stage 3)
   invoices: [],   // v2026.12.07-0415
   // Hours actually worked, one doc per person per line. Fetched on demand for
   // the range the Hours screen is showing rather than kept on a live listener:
@@ -98,7 +99,10 @@ function priceConfigDoc(){ return doc(db, `orgs/${_orgId}/priceMeta/config`); }
 function priceItemsCol() { return collection(db, `orgs/${_orgId}/priceItems`); }
 function jobsCol()       { return collection(db, `orgs/${_orgId}/jobs`); }
 function timelogsCol()   { return collection(db, `orgs/${_orgId}/timelogs`); }
-function invoicesCol()   { return collection(db, `orgs/${_orgId}/invoices`); }   // v2026.12.07-0415
+function invoicesCol()   { return collection(db, `orgs/${_orgId}/invoices`); }
+function custInvoicesCol() { return collection(db, `orgs/${_orgId}/custInvoices`); }   // v2026.12.07-0450
+function invoiceLookDoc() { return doc(db, `orgs/${_orgId}/settings/invoice`); }      // v2026.12.07-0450
+let _invLook = null;   // settings/invoice, loaded on first use   // v2026.12.07-0415
 // ---- Privacy pass (v2026.10.03-2042) ----
 // settings/private: admin + bookkeeper only. settings/preferences stays
 // readable by every member, so nothing a customer or employee shouldn't see
@@ -108,7 +112,7 @@ function invoicesCol()   { return collection(db, `orgs/${_orgId}/invoices`); }  
 function privateSettingsDoc() { return doc(db, `orgs/${_orgId}/settings/private`); }
 function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
-const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates'];
+const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber'];
 let _custBackfill = false;
 let _jobPhonesFor = null;   // customerId -> phones, set by app.js
 let _privLoaded = false;
@@ -433,6 +437,13 @@ function attachListeners() {
       emit();
     }, (err) => { console.warn('invoices listener', err); _cache.invoices = []; emit(); }));
   } else _cache.invoices = [];
+  // A customer's own invoice copies (v2026.12.07-0450) — only those naming them.
+  if (_role === 'customer') {
+    _unsubs.push(liveSnapshot('custInvoices', query(custInvoicesCol(), where('customerUids', 'array-contains', _uid)), (snap) => {
+      _cache.custInvoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      emit();
+    }, (err) => { console.warn('custInvoices listener', err); _cache.custInvoices = []; emit(); }));
+  } else _cache.custInvoices = [];
   // Calendar jobs. Admin/bookkeeper see everything; an employee's query must be
   // scoped to their own uid to match the rules (same reasoning as notes —
   // Firestore rejects an unscoped listener when the rule depends on a
@@ -750,6 +761,7 @@ export const Storage = {
     _cache.jobs = [];
     _cache.timelogs = [];
     _cache.invoices = [];
+    _cache.custInvoices = []; _invLook = null;
 
     const { orgId, role } = await resolveOrg(userId, userEmail);
     _orgId = orgId;
@@ -831,6 +843,7 @@ export const Storage = {
     _cache.jobs = [];
     _cache.timelogs = [];
     _cache.invoices = [];
+    _cache.custInvoices = []; _invLook = null;
     emit();
   },
 
@@ -865,6 +878,31 @@ export const Storage = {
     _cache.invoices.push(copy);
     emit();
     tracked(setDoc(doc(invoicesCol(), copy.id), stripId(copy))).catch(err => console.warn('restoreInvoice', err));
+  },
+
+  // ---------- Invoice look and customer copies (v2026.12.07-0450) ----------
+  async loadInvoiceLook() {
+    if (_invLook) return _invLook;
+    try {
+      const snap = await getDoc(invoiceLookDoc());
+      _invLook = snap.exists() ? snap.data() : {};
+    } catch (e) { console.warn('loadInvoiceLook', e); return {}; }
+    return _invLook;
+  },
+  saveInvoiceLook(patch) {
+    const next = { ...patch, updated: nowIso() };
+    _invLook = { ...(_invLook || {}), ...next };
+    tracked(setDoc(invoiceLookDoc(), next, { merge: true })).catch(err => console.warn('saveInvoiceLook', err));
+  },
+  listCustInvoices() {
+    const n = (i) => { const v = parseInt(String(i.number || '').replace(/\D+/g, ''), 10); return Number.isFinite(v) ? v : -1; };
+    return _cache.custInvoices.slice().sort((a, b) => n(b) - n(a));
+  },
+  saveCustInvoice(id, data) {
+    tracked(setDoc(doc(custInvoicesCol(), id), data)).catch(err => console.warn('saveCustInvoice', err));
+  },
+  deleteCustInvoice(id) {
+    tracked(deleteDoc(doc(custInvoicesCol(), id))).catch(err => console.warn('deleteCustInvoice', err));
   },
 
   // ---------- Notes ----------
@@ -2775,7 +2813,7 @@ const PREVIEW_BLOCKED = [
   'applyRestore', 'seedSampleData', 'removeSampleData', 'setSettingLocal', 'writeSettings', 'setSetting',
   'assignUsersToNote', 'dismissGettingStarted', 'updateMemberRole', 'removeMember',
   'inviteUser', 'inviteNewOrg', 'cancelInvite', 'importCustomers',
-  'saveInvoice', 'deleteInvoice', 'restoreInvoice',
+  'saveInvoice', 'deleteInvoice', 'restoreInvoice', 'saveInvoiceLook', 'saveCustInvoice', 'deleteCustInvoice',
 ];
 PREVIEW_BLOCKED.forEach(name => {
   const fn = Storage[name];

@@ -3675,3 +3675,13 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-rate-row { display: grid; grid-template-columns: 96px 1fr 90px; gap: 8px; align-items: center; margin: 6px 0; }
 .inv-rate-type { font-size: 14px; }
 .inv-nums select.inv-input { padding: 7px 4px; }
+
+/* Invoices stage 3 (v2026.12.07-0450) */
+.inv-nums .inv-um { width: 56px; }
+.inv-share { margin: 2px 0 0; }
+.inv-set-gap { margin-top: 14px; display: block; }
+.inv-start { max-width: 160px; }
+.inv-logo-row { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
+.inv-logo-img { max-width: 180px; max-height: 80px; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.inv-logo-btn { display: inline-block; }
+#settings-view .inv-field { margin: 6px 0; }

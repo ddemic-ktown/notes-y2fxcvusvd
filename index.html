@@ -964,6 +964,27 @@
         <h3 class="setting-list-title">Invoices</h3>
         <p class="muted setting-hint">Hourly rates for hours added to an invoice, and the name each prints under. A customer's invoice starts at the rate you charged them last time; any rate can still be changed on the invoice.</p>
         <div id="inv-rate-list"></div>
+        <!-- v2026.12.07-0450: numbering and the invoice look. -->
+        <label class="inv-field inv-set-gap"><span class="inv-label">Next invoice number</span>
+          <input id="inv-start-number" class="inv-input inv-start" inputmode="numeric" placeholder="1001" autocomplete="off" /></label>
+        <p class="setting-check-hint">New invoices count on from here — or from the highest number already used, if that is higher. Set it to carry on from QuickBooks.</p>
+        <div class="inv-label inv-set-gap">Invoice look</div>
+        <p class="setting-check-hint">What prints at the top and bottom of every invoice. Customers who can see their invoices get the same look.</p>
+        <div class="inv-logo-row">
+          <img id="inv-logo-img" class="inv-logo-img" alt="Invoice logo" hidden />
+          <label class="secondary inv-logo-btn">Choose logo…<input id="inv-logo-file" type="file" accept="image/*" hidden /></label>
+          <button id="inv-logo-remove" class="inv-link" type="button" hidden>Remove</button>
+        </div>
+        <label class="inv-field"><span class="inv-label">Address (under the logo)</span>
+          <textarea id="inv-look-address" class="inv-input" rows="3"></textarea></label>
+        <label class="inv-field"><span class="inv-label">Website</span>
+          <input id="inv-look-website" class="inv-input" autocomplete="off" /></label>
+        <label class="inv-field"><span class="inv-label">Contact block 1 (first line is its heading)</span>
+          <textarea id="inv-look-contact1" class="inv-input" rows="4"></textarea></label>
+        <label class="inv-field"><span class="inv-label">Contact block 2</span>
+          <textarea id="inv-look-contact2" class="inv-input" rows="4"></textarea></label>
+        <label class="inv-field"><span class="inv-label">GST/HST No.</span>
+          <input id="inv-look-gst" class="inv-input" autocomplete="off" /></label>
       </div>
       <div class="setting-row setting-list-row">
         <h3 class="setting-list-title">Appearance &amp; editing</h3>
