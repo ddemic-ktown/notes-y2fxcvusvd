@@ -3743,3 +3743,9 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-table .inv-line .c-desc { box-shadow: -4px 0 0 var(--surface); }
 .inv-table .inv-group-head .c-desc, .inv-table .inv-thead .c-desc { box-shadow: -4px 0 0 var(--bg); }
 .inv-table .inv-group-items .c-desc { box-shadow: -18px 0 0 var(--surface); }
+
+/* v2026.12.07-0808 */
+.pin-mark { margin-right: 4px; font-size: 0.9em; }
+#notes-list .note-card { -webkit-touch-callout: none; }
+.nav-icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+.nav-icon-btn .nav-icon { display: block; }

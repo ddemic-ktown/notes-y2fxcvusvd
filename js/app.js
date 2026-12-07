@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0808', 'Pin notes to Home (hold a note, or the note ⋯ menu): pinned notes stay at the top of their section; the top bar is all icons; day view hour tallies lose the Hours heading'],
   ['v2026.12.07-0533', 'Invoice table view now scrolls sideways on phones (the screen no longer stretches past the edge); no gap beside the pinned description'],
   ['v2026.12.07-0526', 'Invoices: hold an invoice in the list for Create PDF, Duplicate and Delete; Add hours sorts hours into a group per type (and Clear all ticks); an hours group prints as one line with its hours and rate; table view scrolls sideways on Android'],
   ['v2026.12.07-0516', 'Invoice editor: Table view (⋯ menu) — one row per line, groups with their items underneath; remembered on this device'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-2217', 'The nav bar has the top line to itself on every screen; each screen’s own buttons moved down beside its search'],
   ['v2026.10.02-2126', 'A Home button starts the nav bar on every screen, and the calendar’s Today and Week/Month moved into its ⋯ menu'],
   ['v2026.10.02-1936', 'A customer’s screen has a 📍 Navigate button for each address, opening Apple Maps on iPhone and Google Maps elsewhere'],
-  ['v2026.10.02-1913', 'One top line on most screens (nav bar plus that screen’s buttons), Save and Cancel always visible at the bottom of the job editor, and a search box in Settings'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -737,7 +737,7 @@ function applyFeatureVisibility() {
 // works offline; the cloud copy is written through.
 const SYNCED_PREFS = ['na-theme', 'na-clock-24', 'na-move-checked',
                       'na-collapse-search', 'na-customer-sort',
-                      'na-hidden-features'];
+                      'na-hidden-features', 'na-pinned-notes'];   // pins: v2026.12.07-0808
 let prefsLoaded = false;      // don't write back the values we just read in
 
 function collectLocalPrefs() {
@@ -789,6 +789,51 @@ async function initUserPrefs() {
 // setting: org settings are admin-writable only, so a bookkeeper's tap on A–Z
 // was rejected by the rules and snapped back. Local also means no Firestore
 // write per tap.
+// PINNED NOTES (v2026.12.07-0808): per person — a synced pref, so pins follow you to your other
+// devices and nobody else's Home changes. Newest pin first. A pinned note heads its own
+// Home section and is never cut by the section's count.
+function getPinnedNotes() {
+  try { const a = JSON.parse(localStorage.getItem('na-pinned-notes') || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; }
+  catch (e) { return []; }
+}
+function isNotePinned(id) { return !!id && getPinnedNotes().includes(id); }
+function setNotePinned(id, on) {
+  const a = getPinnedNotes().filter(x => x !== id);
+  if (on) a.unshift(id);
+  try { localStorage.setItem('na-pinned-notes', JSON.stringify(a)); } catch (e) {}
+  pushUserPrefs();
+}
+// Toggle with the way back, and redraw Home if that's where we are.
+function toggleNotePin(id) {
+  const was = isNotePinned(id);
+  setNotePinned(id, !was);
+  const redraw = () => { if (listView && listView.classList.contains('active')) renderNotesList(); updatePinBtn(); };
+  redraw();
+  showActionToast(was ? 'Unpinned — tap to undo' : '📌 Pinned to Home — tap to undo', () => { setNotePinned(id, was); redraw(); });
+}
+function pinMark(n) { return isNotePinned(n.id) ? '<span class="pin-mark" title="Pinned to Home" aria-label="Pinned">📌</span>' : ''; }
+function updatePinBtn() {
+  const b = document.getElementById('pin-note-btn');
+  if (!b) return;
+  b.hidden = !(currentType === 'note' && currentId);
+  b.textContent = isNotePinned(currentId) ? 'Unpin from Home' : 'Pin to Home';
+}
+// Press and hold a note on Home to pin or unpin it. The tap a hold leaves behind is eaten.
+var pinHoldAt = 0;
+function wirePinHold(card) {
+  if (!card.dataset.id || card.dataset.kind !== 'note') return;
+  let timer = null, sx = 0, sy = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  card.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button > 0) return;
+    sx = e.clientX; sy = e.clientY; stop();
+    timer = setTimeout(() => { timer = null; pinHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} toggleNotePin(card.dataset.id); }, 500);
+  });
+  card.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => card.addEventListener(t, stop));
+  card.addEventListener('contextmenu', (e) => { e.preventDefault(); if (Date.now() - pinHoldAt > 600) { pinHoldAt = Date.now(); toggleNotePin(card.dataset.id); } });
+  card.addEventListener('click', (e) => { if (Date.now() - pinHoldAt < 600) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+}
 function getCustomerSort() {
   let v = localStorage.getItem('na-customer-sort');
   if (v === null) {
@@ -2099,7 +2144,7 @@ function renderDayHours(jobs) {
   }
   if (!tot.size) { box.hidden = true; box.innerHTML = ''; return; }
   const f = (n) => String(Math.round(n * 100) / 100);
-  box.innerHTML = '<p class="cal-untimed-label">Hours</p>' + [...tot].map(([name, t]) =>
+  box.innerHTML = [...tot].map(([name, t]) =>   // no heading (v2026.12.07-0808)
     `<div class="cal-day-hours-row"><span class="cal-chip" style="${chipStyle(name)}">${escapeHtml(name)}</span>`
     + `<span class="cal-day-hours-num">${f(t.bill + t.nb)} h <span class="cal-day-hours-split">(${f(t.bill)} / ${f(t.nb)})</span></span></div>`
   ).join('');
@@ -8268,9 +8313,19 @@ function renderHomeNav() {
   if (ready && isCustomerRole() && Storage.getMyCustAccess().canSeeHours) items.push(['myhours', 'My hours']);
   // Short labels for a crowded line (v2026.10.02-1913) — fitNavLabels swaps
   // them in only where the long ones would be cut off.
-  const SHORT = { home: '<svg class="nav-house" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M6 10v9h12v-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', customers: 'Cust.', calendar: 'Cal.', price: 'Prices', myhours: 'Hours', invoices: 'Inv.' };
+  // ALL ICONS (v2026.12.07-0808), like Home always was. The name stays as the tooltip and for
+  // screen readers.
+  const svg = (paths) => `<svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+  const ICON = {
+    home: svg('<path d="M3 11.5 12 4l9 7.5M6 10v9h12v-9"/>'),
+    customers: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1"/><path d="M16 4.3a3.5 3.5 0 0 1 0 6.9M18.5 14.2A5 5 0 0 1 21.5 19v1"/>'),
+    calendar: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+    price: svg('<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
+    invoices: svg('<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>'),
+    myhours: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  };
   const html = items.map(([k, label]) =>
-    `<button type="button" class="home-nav-btn" data-nav="${k}" title="${label}" aria-label="${label}"><span class="nav-long">${label}</span><span class="nav-short">${SHORT[k] || label}</span></button>`).join('');
+    `<button type="button" class="home-nav-btn nav-icon-btn" data-nav="${k}" title="${label}" aria-label="${label}">${ICON[k] || label}</button>`).join('');
   // Same row on every screen (v2026.10.01-1710).
   [nav, ...getScreenNavs()].forEach(n => { n.innerHTML = html; n.hidden = !items.length; });
   markActiveNav();
@@ -8408,7 +8463,8 @@ function renderNotesList() {
     const navCards = '';
     notesList.innerHTML = navCards + (assigned.length === 0
       ? emptyState
-      : '<p class="section-label">Your notes:</p>' + assigned.map(n => renderNoteCard(n)).join(''));
+      : '<p class="section-label">Your notes:</p>' + [...assigned.filter(n => isNotePinned(n.id)), ...assigned.filter(n => !isNotePinned(n.id))].map(n => renderNoteCard(n)).join(''));
+    notesList.querySelectorAll('.note-card[data-kind="note"]').forEach(wirePinHold);   // v2026.12.07-0808
     notesList.querySelectorAll('.note-card[data-nav]').forEach(card => {
       card.addEventListener('click', () => {
         if (card.dataset.nav === 'calendar') openCalendar();
@@ -8493,7 +8549,10 @@ function renderNotesList() {
     `;
   }).join('');
 
-  const recent = Storage.listRecentCustomerNotes(getRecentCount());
+  const pinIds = getPinnedNotes();
+  const pinnedCust = pinIds.map(id => Storage.getNote(id)).filter(n => n && n.customerId);
+  const recent = [...pinnedCust, ...Storage.listRecentCustomerNotes(getRecentCount() + pinnedCust.length)
+    .filter(n => !pinIds.includes(n.id)).slice(0, getRecentCount())];
   const recentHtml = recent.map(n => {
     const customer = Storage.getCustomer(n.customerId);
     const def = customer ? Storage.getDefaultNoteForCustomer(customer.id) : null;
@@ -8510,7 +8569,7 @@ function renderNotesList() {
       <article class="note-card home-pinned" data-id="${escapeHtml(n.id)}" data-kind="note">
         <span class="customer-tag">${tag}</span>${sharedBadge}
         <div class="note-head">
-          <p class="note-title">${safeTitle}</p>
+          <p class="note-title">${pinMark(n)}${safeTitle}</p>
           <span class="note-date">${formatDateTime(n.updated)}</span>
         </div>
         ${safePreview ? `<p class="note-preview">${safePreview}</p>` : ''}
@@ -8519,8 +8578,10 @@ function renderNotesList() {
   }).join('');
 
   const generalLimit = getGeneralNotesCount();
-  const recentNotes = notes.slice(0, generalLimit);
-  const olderNotes = notes.slice(generalLimit);
+  const pinnedGen = pinIds.map(id => notes.find(n => n.id === id)).filter(Boolean);
+  const unpinnedGen = notes.filter(n => !pinIds.includes(n.id));
+  const recentNotes = [...pinnedGen, ...unpinnedGen.slice(0, generalLimit)];
+  const olderNotes = unpinnedGen.slice(generalLimit);
 
   let notesHtml = '';
   if (notes.length === 0) {
@@ -8608,6 +8669,7 @@ function renderNotesList() {
     });
   });
 
+  notesList.querySelectorAll('.note-card[data-kind="note"]').forEach(wirePinHold);   // v2026.12.07-0808
   notesList.querySelectorAll('.note-card').forEach(card => {
     card.addEventListener('click', () => {
       // A getting-started card has its own buttons and is not itself tappable —
@@ -8729,7 +8791,7 @@ function renderNoteCard(n) {
     <article class="note-card ${pinned}" data-id="${escapeHtml(n.id)}" data-kind="note">
       ${customerTag}${sharedBadge}
       <div class="note-head">
-        <p class="note-title">${safeTitle}</p>
+        <p class="note-title">${pinMark(n)}${safeTitle}</p>
         <span class="note-date">${formatDateTime(n.updated)}</span>
       </div>
       ${safePreview ? `<p class="note-preview">${safePreview}</p>` : ''}
@@ -9539,8 +9601,11 @@ function toggleMoreDropdown() {
 }
 if (editorMoreBtn) editorMoreBtn.addEventListener('click', (e) => {
   e.stopPropagation();
+  updatePinBtn();   // v2026.12.07-0808
   toggleMoreDropdown();
 });
+const pinNoteBtn = document.getElementById('pin-note-btn');
+if (pinNoteBtn) pinNoteBtn.addEventListener('click', () => { if (currentId && currentType === 'note') toggleNotePin(currentId); });
 // Close dropdown when any item inside it is clicked
 // Exception: the date row holds the native picker — leave the menu open under
 // it, or the input the wheel is anchored to disappears mid-gesture.
@@ -14761,7 +14826,7 @@ function tutorialSteps(part) {
         {
           screen: 'home',
           target: () => document.querySelector('#notes-list .home-pinned'),
-          text: 'Tap any card to open the note.',
+          text: 'Tap any card to open the note. Press and hold a note to pin it to the top of its section — 📌 marks it; hold again to unpin.',
         },
       ],
     };
