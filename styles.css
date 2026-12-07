@@ -3661,3 +3661,17 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-grand { font-weight: 700; font-size: 17px; border-top: 1px solid var(--line); padding-top: 4px; }
 .inv-dragging { opacity: 0.45; }
 .inv-drop-mark { position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 5; }
+
+/* Invoices stage 2 (v2026.12.07-0437) */
+.inv-add-row { flex-wrap: wrap; }
+.inv-pick-body { display: flex; flex-direction: column; gap: 4px; }
+.inv-pick-list { display: flex; flex-direction: column; margin-top: 6px; }
+.inv-pick-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.inv-pick-row input[type="checkbox"] { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.inv-pick-main { flex: 1; min-width: 0; }
+.inv-pick-sub { display: block; color: var(--ink-soft); font-size: 12px; margin-top: 2px; }
+.inv-pick-price { white-space: nowrap; font-weight: 600; }
+.inv-paste { min-height: 170px; resize: vertical; }
+.inv-rate-row { display: grid; grid-template-columns: 96px 1fr 90px; gap: 8px; align-items: center; margin: 6px 0; }
+.inv-rate-type { font-size: 14px; }
+.inv-nums select.inv-input { padding: 7px 4px; }

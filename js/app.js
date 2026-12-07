@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0437', 'Invoices (stage 2): hourly rates in Settings; Add hours from the calendar (one line per person per day per type, already-invoiced hours marked); Add material from the price table; Paste a list; the PDF combines hours by type'],
   ['v2026.12.07-0415', 'Invoices (stage 1): Invoices tab; pick a customer and number (earlier ones listed); items and groups with qty, price and markup; group totals add up or can be typed (flagged when off); drag to reorder; GST 5%; Create PDF'],
   ['v2026.12.07-0350', 'Fix: the app could hang on the loading screen once Firebase’s leftover save entries filled the browser’s storage — finished ones are now cleared on startup'],
   ['v2026.12.05-0014', 'Settings: Keep note zoom and Keep calendar zoom — open at the zoom you left them at instead of normal size'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-1817', 'A small dot marks hours that have been changed, on the Hours sheet and in the job editor — long-press for the history'],
   ['v2026.10.01-2326', 'Hours history: every change to someone’s hours on a job is kept with when and by whom — long-press the hours on the Hours sheet or in the job editor to see it'],
   ['v2026.10.01-2321', 'The .iif file is named after the date range and the time you exported, in local time'],
-  ['v2026.10.01-2313', 'Hours › Who is a checklist with Everyone and Nobody at the top; jobs with nobody on them no longer appear on the hours sheet'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6676,6 +6676,7 @@ function showSettings() {
   renderFeatureToggles();
   applyFeatureVisibility();
   renderDefaultJobLen();
+  renderInvRateSettings();   // v2026.12.07-0437
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
   applyTheme();
@@ -7205,6 +7206,7 @@ function openInvoice(id, isNew = false) {
 // Called on every screen change (hideAllScreens). A brand-new invoice left with no
 // customer and no lines was never really started, so it goes without asking.
 function invLeave() {
+  invPickClose();
   if (!invEdit) return;
   invFlush();
   const d = invEdit.data;
@@ -7339,8 +7341,10 @@ function invItemHtml(it, path, ro) {
     <div class="inv-item-body">
       <input class="inv-input inv-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
       <div class="inv-nums">
-        <label>Qty<input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
-        <label>Price<input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
+        ${it.hrs ? `<label>Type<select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+          `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>` : ''}
+        <label>${it.hrs ? 'Hours' : 'Qty'}<input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
+        <label>${it.hrs ? 'Rate' : 'Price'}<input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
         <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
         <span class="inv-amount" data-amount></span>
       </div>
@@ -7543,6 +7547,7 @@ function invEndDrag(drop) {
     const obj = invGet(inp.closest('[data-path]').dataset.path);
     if (!obj) return;
     const f = inp.dataset.f;
+    if (f === 'hrsType') return;   // a select: handled on change (stage 2)
     if (f === 'desc') obj.desc = inp.value;
     else {
       const raw = inp.value.trim().replace(/[$,\s%]/g, '');
@@ -7619,9 +7624,25 @@ async function invCreatePdf() {
   if (!invEdit) return;
   invFlush();
   const d = invEdit.data;
-  const rows = (d.lines || []).map(l => l.kind === 'group'
-    ? { desc: l.desc || 'Group', qty: '', unit: '', amount: invMoney(invGroupTotal(l)) }
-    : { desc: l.desc || '', qty: String(invRound(l.qty)), unit: invMoney(invItemUnitSell(l)), amount: invMoney(invItemAmount(l)) });
+  // Hours lines (v2026.12.07-0437) print as ONE line per rate type — "Standard Labour, 12" — where the
+  // first of them sits; a custom rate on some lines of a type gets a line of its own.
+  const rates = invRates();
+  const rows = [];
+  const hrsRows = new Map();
+  (d.lines || []).forEach(l => {
+    if (l.kind === 'group') { rows.push({ desc: l.desc || 'Group', qty: '', unit: '', amount: invMoney(invGroupTotal(l)) }); return; }
+    if (l.hrs) {
+      const unit = invItemUnitSell(l);
+      const key = `${l.hrs.type}|${invRound(unit)}`;
+      let r = hrsRows.get(key);
+      if (!r) { r = { desc: (rates[l.hrs.type] || { name: 'Labour' }).name, q: 0, a: 0, unit }; hrsRows.set(key, r); rows.push(r); }
+      r.q += invVal(l.qty);
+      r.a += invItemAmount(l);
+      return;
+    }
+    rows.push({ desc: l.desc || '', qty: String(invRound(l.qty)), unit: invMoney(invItemUnitSell(l)), amount: invMoney(invItemAmount(l)) });
+  });
+  hrsRows.forEach(r => { r.qty = String(invRound(r.q)); r.unit = invMoney(r.unit); r.amount = invMoney(r.a); });
   const t = invTotals(d);
   const billTo = [];
   if (d.customerId) {
@@ -7656,6 +7677,283 @@ async function invCreatePdf() {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   showActionToast(`Saved ${name}`, null, 3500);
 }
+
+// ---------- INVOICES stage 2 (v2026.12.07-0437): rates, hours, material, paste ----------
+// Rates live in Settings → Invoices (settings/private: staff only — customers can read
+// the public settings doc). An hours line carries hrs: { jobId, ci, name, date, type }:
+// which crew line of which job it bills (ci = index into jobCrew(job)), and its rate
+// type. "Already invoiced" is worked out from the invoices themselves, so jobs are
+// never written to.
+const INV_RATE_TYPES = [
+  { key: 'journeyman', label: 'Journeyman', name: 'Standard Labour' },
+  { key: 'apprentice', label: 'Apprentice', name: 'Apprentice Labour' },
+  { key: 'service', label: 'Service call', name: 'Service Call' },
+];
+function invRates() {
+  const s = Storage.getSettings().invRates || {};
+  const out = {};
+  INV_RATE_TYPES.forEach(t => {
+    const v = s[t.key] || {};
+    const r = Number(v.rate);
+    out[t.key] = {
+      name: String(v.name || '').trim() || t.name,
+      rate: v.rate !== null && v.rate !== undefined && v.rate !== '' && Number.isFinite(r) ? r : null,
+    };
+  });
+  return out;
+}
+function renderInvRateSettings() {
+  const box = document.getElementById('inv-rate-list');
+  if (!box) return;
+  const s = Storage.getSettings().invRates || {};
+  const r = invRates();
+  box.innerHTML = INV_RATE_TYPES.map(t => `<div class="inv-rate-row" data-type="${t.key}">
+      <span class="inv-rate-type">${escapeHtml(t.label)}</span>
+      <input class="inv-input" data-k="name" placeholder="${escapeHtml(t.name)}" value="${escapeHtml((s[t.key] || {}).name || '')}" aria-label="${escapeHtml(t.label)} name on the invoice" />
+      <input class="inv-input" data-k="rate" inputmode="decimal" placeholder="$/hr" value="${r[t.key].rate == null ? '' : r[t.key].rate}" aria-label="${escapeHtml(t.label)} hourly rate" />
+    </div>`).join('');
+  box.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => {
+    const cur = JSON.parse(JSON.stringify(Storage.getSettings().invRates || {}));
+    const type = inp.closest('[data-type]').dataset.type;
+    cur[type] = cur[type] || {};
+    if (inp.dataset.k === 'name') cur[type].name = inp.value.trim();
+    else {
+      const v = inp.value.trim().replace(/[$,\s]/g, '');
+      if (v === '') cur[type].rate = null;
+      else if (Number.isFinite(Number(v))) cur[type].rate = Number(v);
+      else { inp.value = cur[type].rate == null ? '' : cur[type].rate; return; }
+    }
+    Storage.setSetting('invRates', cur);
+  }));
+}
+function invEmpType(name) {
+  const e = getEmployees().find(x => x.name === name);
+  return e && e.type === 'apprentice' ? 'apprentice' : 'journeyman';
+}
+const invShortName = (n) => String(n || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+function invAllItems(inv) {
+  const out = [];
+  (inv.lines || []).forEach(l => { if (l.kind === 'group') out.push(...(l.items || [])); else out.push(l); });
+  return out;
+}
+// The rate last charged this customer for this type, else the Settings rate.
+function invDefaultRate(type, customerId, exceptId) {
+  if (customerId) {
+    const prev = Storage.listInvoices()
+      .filter(i => i.customerId === customerId && i.id !== exceptId)
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    for (const inv of prev) {
+      const hit = invAllItems(inv).find(l => l.hrs && l.hrs.type === type && l.price !== null && l.price !== undefined && l.price !== '');
+      if (hit) return Number(hit.price);
+    }
+  }
+  return invRates()[type] ? invRates()[type].rate : null;
+}
+// "jobId|ci" → the invoice number it is already on ('this invoice' for the open one).
+function invBilledHours() {
+  const map = new Map();
+  const add = (inv, label) => invAllItems(inv).forEach(it => { if (it.hrs) map.set(`${it.hrs.jobId}|${it.hrs.ci}`, label); });
+  Storage.listInvoices().forEach(inv => { if (!invEdit || inv.id !== invEdit.id) add(inv, `INV ${inv.number || '—'}`); });
+  if (invEdit) add(invEdit.data, 'this invoice');
+  return map;
+}
+// Cheapest of each vendor's LATEST price (vendors with no price skipped).
+function invBestPrice(item) {
+  let best = null;
+  (Storage.getPriceConfig().vendors || []).forEach(v => {
+    const latest = Storage.priceHistory(item, v.id)[0];
+    if (!latest || latest.price === null || latest.price === undefined || latest.price === '') return;
+    const p = Number(latest.price);
+    if (Number.isFinite(p) && (best === null || p < best)) best = p;
+  });
+  return best;
+}
+function invMatchPriceItem(name) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const n = norm(name);
+  if (!n) return null;
+  const items = Storage.listPriceItems();
+  return items.find(i => norm(i.name) === n)
+    || items.find(i => norm(i.name).startsWith(n) || n.startsWith(norm(i.name)))
+    || items.find(i => norm(i.name).length >= 5 && (norm(i.name).includes(n) || n.includes(norm(i.name))))
+    || null;
+}
+// "3x 15A breaker", "15A breaker x3", "3 15A breaker"; anything else is one of it.
+function invParseLine(line) {
+  const s = String(line || '').replace(/^\s*(?:[-•*·]|\d+[.)])\s+/, '').trim();
+  if (!s) return null;
+  let m;
+  if ((m = s.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s+(.+)$/i))) return { qty: Number(m[1]), name: m[2].trim() };
+  if ((m = s.match(/^(.+?)\s+[x×*]\s*(\d+(?:\.\d+)?)$/i))) return { qty: Number(m[2]), name: m[1].trim() };
+  if ((m = s.match(/^(\d+(?:\.\d+)?)\s+(.+)$/))) return { qty: Number(m[1]), name: m[2].trim() };
+  return { qty: 1, name: s };
+}
+
+// ---- the picker sheet (hours / material / paste) ----
+var invPickOk = null;
+function invPickOpen(title, okLabel, html, onOk) {
+  const m = document.getElementById('inv-pick-modal');
+  if (!m) return null;
+  document.getElementById('inv-pick-title').textContent = title;
+  const ok = document.getElementById('inv-pick-ok');
+  ok.textContent = okLabel;
+  ok.disabled = false;
+  const body = document.getElementById('inv-pick-body');
+  body.innerHTML = html;
+  invPickOk = onOk;
+  m.hidden = false;
+  return body;
+}
+function invPickClose() {
+  const m = document.getElementById('inv-pick-modal');
+  if (m) m.hidden = true;
+  invPickOk = null;
+}
+function invPickIsOpen() { const m = document.getElementById('inv-pick-modal'); return !!(m && !m.hidden); }
+function invAppend(newLines) {
+  if (!invEdit || !newLines.length) return;
+  invEdit.data.lines.push(...newLines);
+  renderInvLines();
+  invChanged();
+}
+
+async function invOpenHours() {
+  if (!invEdit || !invCanEdit()) return;
+  const d = invEdit.data;
+  if (!d.customerId) { showActionToast('Choose a customer first', null, 3000); return; }
+  const body = invPickOpen('Add hours', 'Add', '<p class="muted setting-hint">Loading the last 12 months…</p>', null);
+  const now = new Date();
+  await ensureJobsForRange({ from: new Date(now.getFullYear(), now.getMonth() - 11, 1), to: now });
+  if (!invPickIsOpen() || !invEdit) return;
+  const billed = invBilledHours();
+  const rows = [];
+  Storage.listJobs().filter(j => j.customerId === d.customerId && !j.noWork && j.date).forEach(j => {
+    jobCrew(j).forEach((c, ci) => { if (c.hours && c.billable) rows.push({ j, c, ci, key: `${j.id}|${ci}` }); });
+  });
+  rows.sort((a, b) => b.j.date.localeCompare(a.j.date) || a.c.name.localeCompare(b.c.name));
+  if (!rows.length) {
+    body.innerHTML = '<p class="muted setting-hint">No billable hours for this customer in the last 12 months.</p>';
+    document.getElementById('inv-pick-ok').disabled = true;
+    return;
+  }
+  const rates = invRates();
+  body.innerHTML = '<button type="button" class="inv-link" id="inv-hrs-all">Tick everything not yet invoiced</button>'
+    + rows.map((r, i) => {
+      const on = billed.get(r.key);
+      const type = invEmpType(r.c.name);
+      return `<label class="inv-pick-row">
+        <input type="checkbox" data-i="${i}" ${on ? '' : 'checked'} />
+        <span class="inv-pick-main">${escapeHtml(invDateLabel(r.j.date))} · <span class="cal-chip" style="${chipStyle(r.c.name)}">${escapeHtml(invShortName(r.c.name))}</span> · ${escapeHtml(String(r.c.hours))} h
+          <span class="inv-pick-sub">${escapeHtml(rates[type].name)}${r.j.description ? ' · ' + escapeHtml(String(r.j.description).split('\n')[0].slice(0, 80)) : ''}${on ? ` · <strong>on ${escapeHtml(on)}</strong>` : ''}</span></span>
+      </label>`;
+    }).join('');
+  document.getElementById('inv-hrs-all').addEventListener('click', () => {
+    body.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = !billed.get(rows[+cb.dataset.i].key); });
+  });
+  invPickOk = () => {
+    const picked = [...body.querySelectorAll('input[data-i]:checked')].map(cb => rows[+cb.dataset.i])
+      .sort((a, b) => a.j.date.localeCompare(b.j.date) || a.c.name.localeCompare(b.c.name));
+    const rt = invRates();
+    invAppend(picked.map(r => {
+      const type = invEmpType(r.c.name);
+      const price = invDefaultRate(type, d.customerId, invEdit.id);
+      return { id: invNewId(), kind: 'item', desc: `${rt[type].name} - ${invShortName(r.c.name)} - ${invDateLabel(r.j.date)}`,
+        qty: r.c.hours, price: price === undefined ? null : price, markup: null,
+        hrs: { jobId: r.j.id, ci: r.ci, name: r.c.name, date: r.j.date, type } };
+    }));
+  };
+}
+
+async function invOpenMaterial() {
+  if (!invEdit || !invCanEdit()) return;
+  const body = invPickOpen('Add material', 'Add',
+    '<input id="inv-mat-search" class="inv-input" type="search" placeholder="Search the price table…" autocomplete="off" />'
+    + '<div id="inv-mat-list" class="inv-pick-list"><p class="muted setting-hint">Loading…</p></div>', null);
+  const chosen = new Set();
+  const search = document.getElementById('inv-mat-search');
+  const list = document.getElementById('inv-mat-list');
+  await Storage.ensurePriceItems();
+  if (!invPickIsOpen()) return;
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const items = Storage.listPriceItems().filter(i => !q || String(i.name || '').toLowerCase().includes(q)).slice(0, 100);
+    list.innerHTML = items.length ? items.map(i => {
+      const p = invBestPrice(i);
+      return `<label class="inv-pick-row"><input type="checkbox" data-item="${escapeHtml(i.id)}" ${chosen.has(i.id) ? 'checked' : ''} />
+        <span class="inv-pick-main">${escapeHtml(i.name || '')}</span><span class="inv-pick-price">${p === null ? 'no price' : escapeHtml(invMoney(p))}</span></label>`;
+    }).join('') : '<p class="muted setting-hint">No items match.</p>';
+    list.querySelectorAll('input[data-item]').forEach(cb => cb.addEventListener('change', () => {
+      if (cb.checked) chosen.add(cb.dataset.item); else chosen.delete(cb.dataset.item);
+    }));
+  };
+  search.addEventListener('input', draw);
+  draw();
+  invPickOk = () => {
+    const items = Storage.listPriceItems().filter(i => chosen.has(i.id));
+    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null })));
+  };
+}
+
+function invOpenPaste() {
+  if (!invEdit || !invCanEdit()) return;
+  invPickOpen('Paste a list', 'Add',
+    '<p class="muted setting-hint">One item per line — “3x 15A breaker”, “15A breaker x3” or “3 15A breaker”. A name that matches the price table gets its price.</p>'
+    + '<textarea id="inv-paste-text" class="inv-input inv-paste" rows="8"></textarea>', null);
+  const ta = document.getElementById('inv-paste-text');
+  if (ta) ta.focus();
+  invPickOk = async () => {
+    const parsed = String(ta.value || '').split(/\r?\n/).map(invParseLine).filter(Boolean);
+    if (!parsed.length) return false;
+    await Storage.ensurePriceItems();
+    let priced = 0;
+    const lines = parsed.map(p => {
+      const hit = invMatchPriceItem(p.name);
+      const price = hit ? invBestPrice(hit) : null;
+      if (price !== null) priced++;
+      return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null };
+    });
+    invAppend(lines);
+    showActionToast(`Added ${lines.length} line${lines.length === 1 ? '' : 's'}${priced ? ` — ${priced} priced from the price table` : ''}`, null, 3500);
+  };
+}
+
+(() => {
+  const ok = document.getElementById('inv-pick-ok');
+  if (ok) ok.addEventListener('click', async () => {
+    const f = invPickOk;
+    if (!f) { invPickClose(); return; }
+    ok.disabled = true;
+    let keep = false;
+    try { keep = (await f()) === false; } finally { ok.disabled = false; }
+    if (!keep) invPickClose();
+  });
+  const close = document.getElementById('inv-pick-close');
+  if (close) close.addEventListener('click', invPickClose);
+  const m = document.getElementById('inv-pick-modal');
+  if (m) m.addEventListener('click', (e) => { if (e.target === m) invPickClose(); });
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  on('inv-add-hours', () => invOpenHours());
+  on('inv-add-material', () => invOpenMaterial());
+  on('inv-add-paste', () => invOpenPaste());
+  // Changing an hours line's rate type: its rate and the name at the front follow.
+  const lines = document.getElementById('inv-lines');
+  if (lines) lines.addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-f="hrsType"]');
+    if (!sel || !invEdit || !invCanEdit()) return;
+    const obj = invGet(sel.closest('[data-path]').dataset.path);
+    if (!obj || !obj.hrs) return;
+    const rates = invRates();
+    const old = rates[obj.hrs.type];
+    const nt = sel.value;
+    if (!rates[nt]) return;
+    if (old && obj.desc && obj.desc.startsWith(old.name)) obj.desc = rates[nt].name + obj.desc.slice(old.name.length);
+    obj.hrs.type = nt;
+    const p = invDefaultRate(nt, invEdit.data.customerId, invEdit.id);
+    if (p !== null && p !== undefined) obj.price = p;
+    renderInvLines();
+    invChanged();
+  });
+})();
 
 // ---------- list rendering ----------
 // Home toolbar (v2026.10.01-1646): the destinations the big cards used to carry, as a

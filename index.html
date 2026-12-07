@@ -716,6 +716,9 @@
       <div id="inv-add-row" class="inv-add-row">
         <button id="inv-add-item" class="secondary" type="button">+ Item</button>
         <button id="inv-add-group" class="secondary" type="button">+ Group</button>
+        <button id="inv-add-hours" class="secondary" type="button">+ Hours</button>
+        <button id="inv-add-material" class="secondary" type="button">+ Material</button>
+        <button id="inv-add-paste" class="secondary" type="button">Paste list</button>
       </div>
       <div id="inv-totals" class="inv-totals"></div>
     </main>
@@ -956,6 +959,12 @@
         </div>
         <p class="setting-check-hint">How long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. For the whole company.</p>
       </div>
+      <!-- v2026.12.07-0437: invoice rates — private settings, admin only. -->
+      <div class="setting-row setting-list-row" data-staff-only>
+        <h3 class="setting-list-title">Invoices</h3>
+        <p class="muted setting-hint">Hourly rates for hours added to an invoice, and the name each prints under. A customer's invoice starts at the rate you charged them last time; any rate can still be changed on the invoice.</p>
+        <div id="inv-rate-list"></div>
+      </div>
       <div class="setting-row setting-list-row">
         <h3 class="setting-list-title">Appearance &amp; editing</h3>
         <label class="setting-inline-label">Theme</label>
@@ -1185,6 +1194,19 @@
   <!-- Price table legend. Lived as a permanent strip under the table until
        v2026.08.27 — it was in the way while entering a price, and the colours
        only need explaining once. -->
+  <!-- Invoice picker (v2026.12.07-0437): Add hours / Add material / Paste a list. -->
+  <div id="inv-pick-modal" class="modal-overlay" hidden>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="inv-pick-title">Add</h2>
+        <button id="inv-pick-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="inv-pick-body" class="inv-pick-body"></div>
+      <div class="modal-actions">
+        <button id="inv-pick-ok" class="primary" type="button">Add</button>
+      </div>
+    </div>
+  </div>
   <div id="price-legend-modal" class="modal-overlay" hidden>
     <div class="modal-panel">
       <div class="modal-header">
