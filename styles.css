@@ -3733,3 +3733,13 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-card-actions .setting-wide-btn { width: 100%; text-align: left; }
 .inv-danger { color: var(--danger); }
 .inv-pick-links { display: flex; gap: 16px; flex-wrap: wrap; }
+
+/* v2026.12.07-0533: the screens are flex columns, and a flex item won't shrink below its content —
+   the table's 720px rows stretched the whole editor past the phone's edge, so the far
+   columns were cut off instead of scrolling. Held to the screen's width, only the
+   table box scrolls. */
+#invoice-view .inv-main, #invoices-view .inv-main { min-width: 0; width: 100%; }
+/* Cover the column gap left of the pinned description, so nothing peeks through. */
+.inv-table .inv-line .c-desc { box-shadow: -4px 0 0 var(--surface); }
+.inv-table .inv-group-head .c-desc, .inv-table .inv-thead .c-desc { box-shadow: -4px 0 0 var(--bg); }
+.inv-table .inv-group-items .c-desc { box-shadow: -18px 0 0 var(--surface); }

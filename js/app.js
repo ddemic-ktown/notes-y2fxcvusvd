@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0533', 'Invoice table view now scrolls sideways on phones (the screen no longer stretches past the edge); no gap beside the pinned description'],
   ['v2026.12.07-0526', 'Invoices: hold an invoice in the list for Create PDF, Duplicate and Delete; Add hours sorts hours into a group per type (and Clear all ticks); an hours group prints as one line with its hours and rate; table view scrolls sideways on Android'],
   ['v2026.12.07-0516', 'Invoice editor: Table view (⋯ menu) — one row per line, groups with their items underneath; remembered on this device'],
   ['v2026.12.07-0450', 'Invoices (stage 3): the PDF follows your own invoice — logo, contacts, Invoice To, P.O. No., Project, U/M, totals box, GST/HST no.; Settings → Invoices holds the look and the next invoice number; customers can see invoices you share with them'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-2126', 'A Home button starts the nav bar on every screen, and the calendar’s Today and Week/Month moved into its ⋯ menu'],
   ['v2026.10.02-1936', 'A customer’s screen has a 📍 Navigate button for each address, opening Apple Maps on iPhone and Google Maps elsewhere'],
   ['v2026.10.02-1913', 'One top line on most screens (nav bar plus that screen’s buttons), Save and Cancel always visible at the bottom of the job editor, and a search box in Settings'],
-  ['v2026.10.02-1840', 'Customers, Calendar and Price Table can each be switched off in Settings › Features'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
