@@ -3725,3 +3725,11 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-table .inv-group-items .c-desc { margin-left: 14px; width: calc(100% - 14px); }
 .inv-table .inv-add-sub { margin: 2px 0 4px 38px; position: sticky; left: 38px; }
 .inv-table .inv-del { padding: 2px; }
+
+/* v2026.12.07-0526 */
+.inv-table .inv-line { touch-action: pan-x pan-y; }   /* rows were pan-y only: no sideways scroll on Android */
+.inv-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.inv-card-actions { display: flex; flex-direction: column; gap: 8px; }
+.inv-card-actions .setting-wide-btn { width: 100%; text-align: left; }
+.inv-danger { color: var(--danger); }
+.inv-pick-links { display: flex; gap: 16px; flex-wrap: wrap; }

@@ -1216,6 +1216,20 @@
   <!-- Price table legend. Lived as a permanent strip under the table until
        v2026.08.27 — it was in the way while entering a price, and the colours
        only need explaining once. -->
+  <!-- Invoice hold menu (v2026.12.07-0526). -->
+  <div id="inv-card-modal" class="modal-overlay" hidden>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="inv-card-title">Invoice</h2>
+        <button id="inv-card-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="inv-card-actions">
+        <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Create PDF</button>
+        <button id="inv-card-dup" class="secondary setting-wide-btn" type="button">Duplicate invoice</button>
+        <button id="inv-card-del" class="secondary setting-wide-btn inv-danger" type="button">Delete invoice</button>
+      </div>
+    </div>
+  </div>
   <!-- Invoice picker (v2026.12.07-0437): Add hours / Add material / Paste a list. -->
   <div id="inv-pick-modal" class="modal-overlay" hidden>
     <div class="modal-panel">

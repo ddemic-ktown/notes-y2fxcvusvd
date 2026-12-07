@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0526', 'Invoices: hold an invoice in the list for Create PDF, Duplicate and Delete; Add hours sorts hours into a group per type (and Clear all ticks); an hours group prints as one line with its hours and rate; table view scrolls sideways on Android'],
   ['v2026.12.07-0516', 'Invoice editor: Table view (⋯ menu) — one row per line, groups with their items underneath; remembered on this device'],
   ['v2026.12.07-0450', 'Invoices (stage 3): the PDF follows your own invoice — logo, contacts, Invoice To, P.O. No., Project, U/M, totals box, GST/HST no.; Settings → Invoices holds the look and the next invoice number; customers can see invoices you share with them'],
   ['v2026.12.07-0437', 'Invoices (stage 2): hourly rates in Settings; Add hours from the calendar (one line per person per day per type, already-invoiced hours marked); Add material from the price table; Paste a list; the PDF combines hours by type'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.02-1936', 'A customer’s screen has a 📍 Navigate button for each address, opening Apple Maps on iPhone and Google Maps elsewhere'],
   ['v2026.10.02-1913', 'One top line on most screens (nav bar plus that screen’s buttons), Save and Cancel always visible at the bottom of the job editor, and a search box in Settings'],
   ['v2026.10.02-1840', 'Customers, Calendar and Price Table can each be switched off in Settings › Features'],
-  ['v2026.10.02-1817', 'A small dot marks hours that have been changed, on the Hours sheet and in the job editor — long-press for the history'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7199,8 +7199,80 @@ function renderInvoicesList() {
       <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invMoney(invTotals(i).total))}</span></div>
       <div class="inv-card-sub">${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
-  box.querySelectorAll('.inv-card').forEach(c => c.addEventListener('click', () => openInvoice(c.dataset.inv)));
+  box.querySelectorAll('.inv-card').forEach(c => {
+    c.addEventListener('click', () => { if (Date.now() - invHoldAt < 600) return; openInvoice(c.dataset.inv); });
+    invWireHold(c, () => invOpenCardMenu(c.dataset.inv));
+  });
 }
+// HOLD MENU on an invoice in the list (v2026.12.07-0526): press and hold, or right-click.
+var invHoldAt = 0;
+var invMenuId = null;
+function invWireHold(el, fn) {
+  let timer = null, sx = 0, sy = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button > 0) return;
+    sx = e.clientX; sy = e.clientY;
+    stop();
+    timer = setTimeout(() => { timer = null; invHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} fn(); }, 500);
+  });
+  el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, stop));
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (Date.now() - invHoldAt > 600) { invHoldAt = Date.now(); fn(); } });
+}
+function invOpenCardMenu(id) {
+  const inv = Storage.getInvoice(id);
+  const m = document.getElementById('inv-card-modal');
+  if (!inv || !m) return;
+  invMenuId = id;
+  document.getElementById('inv-card-title').textContent = `INV ${inv.number || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
+  document.getElementById('inv-card-dup').hidden = !invCanEdit();
+  document.getElementById('inv-card-del').hidden = !invCanEdit();
+  m.hidden = false;
+}
+function invCloseCardMenu() { const m = document.getElementById('inv-card-modal'); if (m) m.hidden = true; invMenuId = null; }
+// A copy for a repeat job: same customer and lines, the next number and today's date.
+// Hours come across as ordinary lines — they are this time's, not that time's.
+function invDuplicate(id) {
+  const src = Storage.getInvoice(id);
+  if (!src || !invCanEdit()) return;
+  const lines = JSON.parse(JSON.stringify(src.lines || [])).map(l => {
+    l.id = invNewId();
+    if (l.kind === 'group') { delete l.hrsGroup; l.items = (l.items || []).map(it => { it.id = invNewId(); delete it.hrs; return it; }); }
+    else delete l.hrs;
+    return l;
+  });
+  const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: src.customerId || '',
+    customerName: src.customerName || '', po: '', project: src.project || '', shared: false, lines };
+  Storage.saveInvoice(inv);
+  openInvoice(inv.id);
+}
+// Gone at once, with the bubble to put it back (same id, every field) — the editor's
+// Delete invoice and the hold menu's both come here.
+function invDeleteWithUndo(id) {
+  const src = Storage.getInvoice(id);
+  if (!src || !invCanEdit()) return;
+  const kept = JSON.parse(JSON.stringify(src));
+  Storage.deleteInvoice(kept.id);
+  if (kept.custCopy) Storage.deleteCustInvoice(kept.id);
+  const v = document.getElementById('invoices-view');
+  if (v && v.classList.contains('active')) renderInvoicesList();
+  showActionToast(`INV ${kept.number || ''} deleted — tap to undo`, () => {
+    Storage.restoreInvoice(kept);
+    if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
+    const lv = document.getElementById('invoices-view');
+    if (lv && lv.classList.contains('active')) renderInvoicesList();
+  });
+}
+(() => {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  on('inv-card-close', invCloseCardMenu);
+  on('inv-card-pdf', () => { const id = invMenuId; invCloseCardMenu(); const inv = Storage.getInvoice(id); if (inv) invMakePdf(invPrintModel(inv)); });
+  on('inv-card-dup', () => { const id = invMenuId; invCloseCardMenu(); invDuplicate(id); });
+  on('inv-card-del', () => { const id = invMenuId; invCloseCardMenu(); invDeleteWithUndo(id); });
+  const m = document.getElementById('inv-card-modal');
+  if (m) m.addEventListener('click', (e) => { if (e.target === m) invCloseCardMenu(); });
+})();
 function newInvoice() {
   if (!invCanEdit()) return;
   const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: '', customerName: '', lines: [] };
@@ -7225,6 +7297,7 @@ function openInvoice(id, isNew = false) {
 // customer and no lines was never really started, so it goes without asking.
 function invLeave() {
   invPickClose();
+  invCloseCardMenu();
   if (!invEdit) return;
   invFlush();
   const d = invEdit.data;
@@ -7663,17 +7736,10 @@ function invEndDrag(drop) {
   on('inv-delete-btn', 'click', () => {
     if (!invEdit || !invCanEdit()) return;
     invFlush();
-    const kept = JSON.parse(JSON.stringify(Storage.getInvoice(invEdit.id) || invEdit.data));
+    const id = invEdit.id;
     invEdit = null;   // so leaving neither saves nor tidies it
-    Storage.deleteInvoice(kept.id);
-    if (kept.custCopy) Storage.deleteCustInvoice(kept.id);
     showInvoices();
-    showActionToast(`INV ${kept.number || ''} deleted — tap to undo`, () => {
-      Storage.restoreInvoice(kept);
-      if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
-      const v = document.getElementById('invoices-view');
-      if (v && v.classList.contains('active')) renderInvoicesList();
-    });
+    invDeleteWithUndo(id);
   });
 })();
 
@@ -7823,6 +7889,22 @@ function invAppend(newLines) {
   invChanged();
 }
 
+// The open invoice's group for one hours type (hrsGroup: type), made if missing — in
+// type order, so Standard Labour sits above Apprentice Labour above Service Call. (v2026.12.07-0526)
+function invHoursGroup(type) {
+  const lines = invEdit.data.lines;
+  let g = lines.find(l => l.kind === 'group' && l.hrsGroup === type);
+  if (g) return g;
+  g = { id: invNewId(), kind: 'group', desc: invRates()[type].name, markup: null, total: null, items: [], hrsGroup: type };
+  const order = INV_RATE_TYPES.map(t => t.key);
+  const after = lines.map((l, i) => (l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) < order.indexOf(type)) ? i : -1)
+    .filter(i => i >= 0).pop();
+  const before = lines.findIndex(l => l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) > order.indexOf(type));
+  if (after !== undefined) lines.splice(after + 1, 0, g);
+  else if (before >= 0) lines.splice(before, 0, g);
+  else lines.push(g);
+  return g;
+}
 async function invOpenHours() {
   if (!invEdit || !invCanEdit()) return;
   const d = invEdit.data;
@@ -7843,7 +7925,8 @@ async function invOpenHours() {
     return;
   }
   const rates = invRates();
-  body.innerHTML = '<button type="button" class="inv-link" id="inv-hrs-all">Tick everything not yet invoiced</button>'
+  body.innerHTML = '<div class="inv-pick-links"><button type="button" class="inv-link" id="inv-hrs-all">Tick everything not yet invoiced</button>'
+    + '<button type="button" class="inv-link" id="inv-hrs-none">Clear all ticks</button></div>'
     + rows.map((r, i) => {
       const on = billed.get(r.key);
       const type = invEmpType(r.c.name);
@@ -7856,17 +7939,23 @@ async function invOpenHours() {
   document.getElementById('inv-hrs-all').addEventListener('click', () => {
     body.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = !billed.get(rows[+cb.dataset.i].key); });
   });
+  document.getElementById('inv-hrs-none').addEventListener('click', () => {
+    body.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = false; });
+  });
   invPickOk = () => {
     const picked = [...body.querySelectorAll('input[data-i]:checked')].map(cb => rows[+cb.dataset.i])
       .sort((a, b) => a.j.date.localeCompare(b.j.date) || a.c.name.localeCompare(b.c.name));
     const rt = invRates();
-    invAppend(picked.map(r => {
+    // One group per type (v2026.12.07-0526), made the first time and reused after.
+    picked.forEach(r => {
       const type = invEmpType(r.c.name);
       const price = invDefaultRate(type, d.customerId, invEdit.id);
-      return { id: invNewId(), kind: 'item', desc: `${rt[type].name} - ${invShortName(r.c.name)} - ${invDateLabel(r.j.date)}`,
+      invHoursGroup(type).items.push({ id: invNewId(), kind: 'item', desc: `${rt[type].name} - ${invShortName(r.c.name)} - ${invDateLabel(r.j.date)}`,
         qty: r.c.hours, price: price === undefined ? null : price, markup: null, um: 'hr',
-        hrs: { jobId: r.j.id, ci: r.ci, name: r.c.name, date: r.j.date, type } };
-    }));
+        hrs: { jobId: r.j.id, ci: r.ci, name: r.c.name, date: r.j.date, type } });
+    });
+    renderInvLines();
+    invChanged();
   };
 }
 
@@ -7956,6 +8045,15 @@ function invOpenPaste() {
     obj.hrs.type = nt;
     const p = invDefaultRate(nt, invEdit.data.customerId, invEdit.id);
     if (p !== null && p !== undefined) obj.price = p;
+    // In an hours group: over to the group for its new type (v2026.12.07-0526); an hours group
+    // left empty by the move goes.
+    const d = invEdit.data;
+    const from = d.lines.find(l => l.kind === 'group' && l.hrsGroup && (l.items || []).includes(obj));
+    if (from && from.hrsGroup !== nt) {
+      from.items.splice(from.items.indexOf(obj), 1);
+      invHoursGroup(nt).items.push(obj);
+      if (!from.items.length) d.lines.splice(d.lines.indexOf(from), 1);
+    }
     renderInvLines();
     invChanged();
   });
@@ -7985,7 +8083,21 @@ function invPrintModel(d) {
   const rows = [];
   const hrsRows = new Map();
   (d.lines || []).forEach(l => {
-    if (l.kind === 'group') { rows.push({ qty: '', desc: l.desc || 'Group', um: '', unit: '', amount: invMoney2(invGroupTotal(l)) }); return; }
+    if (l.kind === 'group') {
+      // A group of hours of one type (v2026.12.07-0526) prints like an hours line: its hours, hr, the
+      // rate (the total over the hours, so a typed total or a markup shows through).
+      const its = l.items || [];
+      const t0 = its.length && its[0].hrs ? its[0].hrs.type : null;
+      if (t0 && its.every(it => it.hrs && it.hrs.type === t0)) {
+        const q = its.reduce((n, it) => n + invVal(it.qty), 0);
+        const tot = invGroupTotal(l);
+        rows.push({ qty: String(invRound(q)), desc: l.desc || (rates[t0] || { name: 'Labour' }).name, um: its[0].um || 'hr',
+          unit: q ? invMoney2(tot / q) : '', amount: invMoney2(tot) });
+        return;
+      }
+      rows.push({ qty: '', desc: l.desc || 'Group', um: '', unit: '', amount: invMoney2(invGroupTotal(l)) });
+      return;
+    }
     if (l.hrs) {
       const unit = invItemUnitSell(l);
       const key = `${l.hrs.type}|${invRound(unit)}`;
