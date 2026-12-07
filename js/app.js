@@ -1,5 +1,6 @@
 // app.js — bootstraps auth, wires UI, and re-renders on Firestore cache updates.
 import { Storage } from "./storage.js";
+import { invoicePdf } from "./pdf.js";   // v2026.12.07-0415
 import {
   auth, googleProvider, signInWithPopup, signOut, onAuthStateChanged,
   sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink,
@@ -20,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0415', 'Invoices (stage 1): Invoices tab; pick a customer and number (earlier ones listed); items and groups with qty, price and markup; group totals add up or can be typed (flagged when off); drag to reorder; GST 5%; Create PDF'],
   ['v2026.12.07-0350', 'Fix: the app could hang on the loading screen once Firebase’s leftover save entries filled the browser’s storage — finished ones are now cleared on startup'],
   ['v2026.12.05-0014', 'Settings: Keep note zoom and Keep calendar zoom — open at the zoom you left them at instead of normal size'],
   ['v2026.12.05-0009', 'Note and month calendar zoom: a short pause at normal size while pinching'],
@@ -119,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.01-2326', 'Hours history: every change to someone’s hours on a job is kept with when and by whom — long-press the hours on the Hours sheet or in the job editor to see it'],
   ['v2026.10.01-2321', 'The .iif file is named after the date range and the time you exported, in local time'],
   ['v2026.10.01-2313', 'Hours › Who is a checklist with Everyone and Nobody at the top; jobs with nobody on them no longer appear on the hours sheet'],
-  ['v2026.10.01-2308', 'The calendar’s ⋯ menu has Hours, when the Hours feature is on'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -5450,6 +5451,7 @@ const moreMenus = [
   ['customers-more-btn', 'customers-more-dropdown'],
   ['home-more-btn', 'home-more-dropdown'],   // v2026.10.01-1904: Refresh, Layout
   ['customer-more-btn', 'customer-more-dropdown'],
+  ['invoice-more-btn', 'invoice-more-dropdown'],   // v2026.12.07-0415
   ['orphan-more-btn', 'orphan-more-dropdown'],   // v2026.09.21-2331 (sort)
 ].map(([btnId, dropId]) => ({
   btn: document.getElementById(btnId),
@@ -5988,6 +5990,7 @@ function renderCrumbs(containerId, crumbs) {
       else if (go === 'customer' && btn.dataset.id) showCustomerNotes(btn.dataset.id);
       else if (go === 'section' && btn.dataset.id) showSection(btn.dataset.id);
       else if (go === 'calendar') showCalendar();
+      else if (go === 'invoices') showInvoices();
     });
   });
 }
@@ -6084,7 +6087,7 @@ function hideAllScreens() {
   // reappear over whatever screen you came back to.
   ['cal-more-dropdown', 'calday-more-dropdown', 'hours-more-dropdown',
    'customers-more-dropdown', 'customer-more-dropdown',
-   'orphan-more-dropdown'].forEach(id => {
+   'orphan-more-dropdown', 'invoice-more-dropdown'].forEach(id => {
     const d = document.getElementById(id);
     if (d) d.hidden = true;
   });
@@ -6108,6 +6111,9 @@ function hideAllScreens() {
   if (calendarDayView) calendarDayView.classList.remove('active');
   const myhV = document.getElementById('myhours-view');
   if (myhV) myhV.classList.remove('active');
+  // Invoices (v2026.12.07-0415): leaving the editor saves it (and drops a new one never started).
+  invLeave();
+  ['invoices-view', 'invoice-view'].forEach(id => { const v = document.getElementById(id); if (v) v.classList.remove('active'); });
   const jm = document.getElementById('job-modal');
   if (jm) jm.hidden = true;
   editorView.classList.remove('active');
@@ -7098,6 +7104,559 @@ function renderHomeSearchResults(term) {
   });
 }
 
+// ---------- INVOICES (v2026.12.07-0415, stage 1) ----------
+// An invoice is ONE document: number, date, customer, and its lines in order. A line is
+// an item { kind:'item', desc, qty, price, markup } or a group { kind:'group', desc,
+// markup, total, items:[items] }. Price is per unit; markup is a percent on top. A
+// group's total is its items' amounts plus the group's own markup, unless a total has
+// been typed — then that is used, and flagged while it no longer matches. The
+// customer's copy (the PDF) shows a group as one line. GST 5% on the subtotal.
+// Admins edit; bookkeepers look. Customers get a safe copy in a later stage.
+// `var` throughout: hideAllScreens can run (showBoot) before this part of the file has.
+var invEdit = null;        // { id, data, isNew, dirty } — the open invoice, a working copy
+var invSaveTimer = null;
+var invDrag = null;
+var invDragEndedAt = 0;
+var invSearch = '';
+const INV_GST_RATE = 0.05;
+const invRound = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const invVal = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const invMoney = (n) => invRound(n).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' });
+const invNewId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function invItemUnitSell(it) { return invVal(it.price) * (1 + invVal(it.markup) / 100); }
+function invItemAmount(it) { return invRound(invVal(it.qty) * invItemUnitSell(it)); }
+function invGroupAuto(g) {
+  return invRound((g.items || []).reduce((t, it) => t + invItemAmount(it), 0) * (1 + invVal(g.markup) / 100));
+}
+function invGroupHasTotal(g) { return g.total !== null && g.total !== undefined && g.total !== ''; }
+function invGroupTotal(g) { return invGroupHasTotal(g) ? invRound(g.total) : invGroupAuto(g); }
+function invGroupOff(g) { return invGroupHasTotal(g) && Math.abs(invRound(g.total) - invGroupAuto(g)) >= 0.005; }
+function invLineAmount(l) { return l.kind === 'group' ? invGroupTotal(l) : invItemAmount(l); }
+function invTotals(inv) {
+  const subtotal = invRound((inv.lines || []).reduce((t, l) => t + invLineAmount(l), 0));
+  const gst = invRound(subtotal * INV_GST_RATE);
+  return { subtotal, gst, total: invRound(subtotal + gst) };
+}
+function invDateLabel(s) {
+  const d = parseYmd(s);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}
+// Next number: one past the highest number used so far (digits only), else 1001.
+function invNextNumber() {
+  const nums = Storage.listInvoices()
+    .map(i => parseInt(String(i.number || '').replace(/\D+/g, ''), 10))
+    .filter(Number.isFinite);
+  return String(nums.length ? Math.max(...nums) + 1 : 1001);
+}
+function invCanEdit() { return isAdminRole(); }
+function invBlankItem() { return { id: invNewId(), kind: 'item', desc: '', qty: 1, price: null, markup: null }; }
+function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', markup: null, total: null, items: [] }; }
+
+// ---- the list ----
+function showInvoices() {
+  const view = document.getElementById('invoices-view');
+  if (!view || !canViewAllRole()) { goHome(); return; }
+  hideAllScreens();
+  view.classList.add('active');
+  renderCrumbs('crumbs-invoices', [{ label: 'Home', go: 'home' }, { label: 'Invoices' }]);
+  const fab = document.getElementById('invoices-fab');
+  if (fab) fab.style.display = invCanEdit() ? '' : 'none';
+  renderInvoicesList();
+  window.scrollTo(0, 0);
+  if (!handlingPopstate) history.pushState({ screen: 'invoices' }, '');
+}
+function renderInvoicesList() {
+  const box = document.getElementById('invoices-list');
+  if (!box) return;
+  const q = invSearch.trim().toLowerCase();
+  const list = Storage.listInvoices().filter(i =>
+    !q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q));
+  if (!list.length) {
+    box.innerHTML = `<p class="empty-state">${q ? 'No invoices match.'
+      : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
+    return;
+  }
+  box.innerHTML = list.map(i => `<article class="note-card inv-card" data-inv="${escapeHtml(i.id)}">
+      <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invMoney(invTotals(i).total))}</span></div>
+      <div class="inv-card-sub">${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
+    </article>`).join('');
+  box.querySelectorAll('.inv-card').forEach(c => c.addEventListener('click', () => openInvoice(c.dataset.inv)));
+}
+function newInvoice() {
+  if (!invCanEdit()) return;
+  const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: '', customerName: '', lines: [] };
+  Storage.saveInvoice(inv);
+  openInvoice(inv.id, true);
+}
+
+// ---- the editor ----
+function openInvoice(id, isNew = false) {
+  const view = document.getElementById('invoice-view');
+  const src = Storage.getInvoice(id);
+  if (!view || !src || !canViewAllRole()) { showInvoices(); return; }
+  hideAllScreens();   // leaves (and saves) any other open invoice first
+  invEdit = { id, data: JSON.parse(JSON.stringify(src)), isNew, dirty: false };
+  if (!Array.isArray(invEdit.data.lines)) invEdit.data.lines = [];
+  view.classList.add('active');
+  renderInvoiceEditor();
+  window.scrollTo(0, 0);
+  if (!handlingPopstate) history.pushState({ screen: 'invoice', id }, '');
+}
+// Called on every screen change (hideAllScreens). A brand-new invoice left with no
+// customer and no lines was never really started, so it goes without asking.
+function invLeave() {
+  if (!invEdit) return;
+  invFlush();
+  const d = invEdit.data;
+  if (invEdit.isNew && invCanEdit() && !d.customerId && !(d.lines || []).length) Storage.deleteInvoice(invEdit.id);
+  invEdit = null;
+}
+function invChanged() {
+  if (!invEdit || !invCanEdit()) return;
+  invEdit.dirty = true;
+  refreshInvComputed();
+  clearTimeout(invSaveTimer);
+  invSaveTimer = setTimeout(invFlush, 600);
+}
+function invFlush() {
+  clearTimeout(invSaveTimer);
+  invSaveTimer = null;
+  if (!invEdit || !invEdit.dirty || !invCanEdit()) return;
+  invEdit.dirty = false;
+  Storage.saveInvoice(JSON.parse(JSON.stringify(invEdit.data)));
+}
+window.addEventListener('pagehide', () => invFlush());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') invFlush(); });
+
+// Paths: "3" is the fourth line; "3.1" the second item of the group that is line 3.
+function invGet(path) {
+  if (!invEdit) return null;
+  const [i, j] = String(path).split('.').map(Number);
+  const l = invEdit.data.lines[i];
+  if (!l) return null;
+  return j === undefined || Number.isNaN(j) ? l : (l.items || [])[j] || null;
+}
+function invFindContainer(d, obj) {
+  if (d.lines.includes(obj)) return d.lines;
+  for (const l of d.lines) if (l.kind === 'group' && l.items.includes(obj)) return l.items;
+  return null;
+}
+
+function renderInvoiceEditor() {
+  if (!invEdit) return;
+  const d = invEdit.data;
+  const ro = !invCanEdit();
+  renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
+    { label: `INV ${d.number || '—'}` }]);
+  const moreWrap = document.getElementById('invoice-more-btn');
+  if (moreWrap) moreWrap.closest('.editor-more-wrap').hidden = ro;
+  const dis = ro ? 'disabled' : '';
+  document.getElementById('inv-fields').innerHTML = `
+    <div class="inv-field">
+      <span class="inv-label">Customer</span>
+      <button type="button" id="inv-cust-btn" class="secondary inv-cust-btn" ${dis}>${escapeHtml(d.customerName || 'Choose a customer…')}</button>
+      <div id="inv-cust-pick" hidden>
+        <input id="inv-cust-search" class="inv-input" type="search" placeholder="Search customers…" autocomplete="off" />
+        <div id="inv-cust-results" class="inv-cust-results"></div>
+      </div>
+    </div>
+    <div class="inv-field-row">
+      <label class="inv-field"><span class="inv-label">Invoice #</span>
+        <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(d.number || '')}" ${dis} /></label>
+      <label class="inv-field"><span class="inv-label">Date</span>
+        <input id="inv-date" class="inv-input" type="date" value="${escapeHtml(d.date || '')}" ${dis} /></label>
+    </div>
+    <p id="inv-number-warn" class="inv-warn" hidden></p>
+    <div id="inv-prev" class="inv-prev"></div>`;
+  const custBtn = document.getElementById('inv-cust-btn');
+  const pick = document.getElementById('inv-cust-pick');
+  const search = document.getElementById('inv-cust-search');
+  custBtn.addEventListener('click', () => {
+    pick.hidden = !pick.hidden;
+    if (!pick.hidden) { search.value = ''; renderInvCustResults(''); search.focus(); }
+  });
+  search.addEventListener('input', () => renderInvCustResults(search.value));
+  const num = document.getElementById('inv-number');
+  num.addEventListener('input', () => {
+    d.number = num.value.trim();
+    renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
+      { label: `INV ${d.number || '—'}` }]);
+    renderInvPrev();
+    invChanged();
+  });
+  const date = document.getElementById('inv-date');
+  date.addEventListener('change', () => { d.date = date.value; invChanged(); });
+  document.getElementById('inv-add-row').hidden = ro;
+  renderInvPrev();
+  renderInvLines();
+  refreshInvComputed();
+}
+function renderInvCustResults(term) {
+  const box = document.getElementById('inv-cust-results');
+  if (!box || !invEdit) return;
+  const q = term.trim().toLowerCase();
+  const all = Storage.listCustomers()
+    .map(c => ({ id: c.id, name: customerCrumbLabel(c.id) }))
+    .filter(c => !q || c.name.toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 40);
+  box.innerHTML = all.length
+    ? all.map(c => `<button type="button" data-cust="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('')
+    : '<p class="muted setting-hint" style="padding:8px 12px;margin:0;">No customers match.</p>';
+  box.querySelectorAll('[data-cust]').forEach(b => b.addEventListener('click', () => {
+    invEdit.data.customerId = b.dataset.cust;
+    invEdit.data.customerName = customerCrumbLabel(b.dataset.cust);
+    document.getElementById('inv-cust-btn').textContent = invEdit.data.customerName;
+    document.getElementById('inv-cust-pick').hidden = true;
+    invChanged();
+  }));
+}
+// Earlier invoices under the number, newest first, and a warning on a number in use.
+function renderInvPrev() {
+  if (!invEdit) return;
+  const d = invEdit.data;
+  const others = Storage.listInvoices().filter(i => i.id !== invEdit.id);
+  const warn = document.getElementById('inv-number-warn');
+  const dupe = d.number ? others.find(i => String(i.number) === String(d.number)) : null;
+  warn.hidden = !dupe;
+  if (dupe) warn.textContent = `INV ${dupe.number} is already used (${dupe.customerName || 'no customer'}, ${invDateLabel(dupe.date)}).`;
+  const box = document.getElementById('inv-prev');
+  if (!others.length) { box.innerHTML = ''; return; }
+  const showAll = box.dataset.all === '1';
+  const rows = (showAll ? others : others.slice(0, 5)).map(i =>
+    `<div class="inv-prev-row"><span>${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invDateLabel(i.date))}</span><span>${escapeHtml(i.customerName || '')}</span></div>`).join('');
+  box.innerHTML = `<div class="inv-label">Earlier invoices</div>${rows}`
+    + (others.length > 5 ? `<button type="button" class="inv-link" id="inv-prev-more">${showAll ? 'Show fewer' : `Show all ${others.length}`}</button>` : '');
+  const more = document.getElementById('inv-prev-more');
+  if (more) more.addEventListener('click', () => { box.dataset.all = showAll ? '' : '1'; renderInvPrev(); });
+}
+
+function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : escapeHtml(String(v)); }
+function invItemHtml(it, path, ro) {
+  const dis = ro ? 'disabled' : '';
+  return `<div class="inv-line inv-item" data-path="${path}">
+    ${ro ? '' : '<span class="inv-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
+    <div class="inv-item-body">
+      <input class="inv-input inv-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
+      <div class="inv-nums">
+        <label>Qty<input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
+        <label>Price<input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
+        <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
+        <span class="inv-amount" data-amount></span>
+      </div>
+    </div>
+    ${ro ? '' : '<button type="button" class="inv-del" aria-label="Delete line">✕</button>'}
+  </div>`;
+}
+function invGroupHtml(g, path, ro) {
+  const dis = ro ? 'disabled' : '';
+  return `<div class="inv-group" data-path="${path}">
+    <div class="inv-line inv-group-head" data-path="${path}">
+      ${ro ? '' : '<span class="inv-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
+      <div class="inv-item-body">
+        <input class="inv-input inv-desc inv-group-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
+        <div class="inv-nums">
+          <label>Markup %<input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>
+          <label class="inv-total-label">Total<input class="inv-input" data-f="total" inputmode="decimal" value="${invNumStr(g.total)}" ${dis} /></label>
+        </div>
+        <p class="inv-warn" data-off hidden></p>
+      </div>
+      ${ro ? '' : '<button type="button" class="inv-del" aria-label="Delete group">✕</button>'}
+    </div>
+    <div class="inv-group-items">${(g.items || []).map((it, j) => invItemHtml(it, `${path}.${j}`, ro)).join('')}</div>
+    ${ro ? '' : `<button type="button" class="inv-link inv-add-sub" data-addto="${path}">+ Item in this group</button>`}
+  </div>`;
+}
+function renderInvLines() {
+  const box = document.getElementById('inv-lines');
+  if (!box || !invEdit) return;
+  const ro = !invCanEdit();
+  const lines = invEdit.data.lines;
+  box.innerHTML = lines.length
+    ? lines.map((l, i) => l.kind === 'group' ? invGroupHtml(l, String(i), ro) : invItemHtml(l, String(i), ro)).join('')
+    : `<p class="empty-state">${ro ? 'No lines.' : 'No lines yet — add an item or a group below.'}</p>`;
+}
+// Amounts, group totals, the out-of-sync note and the totals, from the model — without
+// redrawing the inputs, so typing is never interrupted.
+function refreshInvComputed() {
+  if (!invEdit) return;
+  document.querySelectorAll('#inv-lines .inv-item').forEach(row => {
+    const it = invGet(row.dataset.path);
+    const a = row.querySelector('[data-amount]');
+    if (it && a) a.textContent = invMoney(invItemAmount(it));
+  });
+  document.querySelectorAll('#inv-lines .inv-group').forEach(el => {
+    const g = invGet(el.dataset.path);
+    if (!g) return;
+    const tot = el.querySelector('.inv-group-head [data-f="total"]');
+    if (tot) tot.placeholder = invMoney(invGroupAuto(g));
+    const warn = el.querySelector('[data-off]');
+    if (!warn) return;
+    const off = invGroupOff(g);
+    warn.hidden = !off;
+    if (off) warn.innerHTML = `Items add up to ${escapeHtml(invMoney(invGroupAuto(g)))}`
+      + (invCanEdit() ? ' — <button type="button" class="inv-link inv-sync-fix">use that</button>' : '');
+  });
+  const t = invTotals(invEdit.data);
+  const box = document.getElementById('inv-totals');
+  if (box) box.innerHTML = `<div><span>Subtotal</span><span>${invMoney(t.subtotal)}</span></div>
+    <div><span>GST 5%</span><span>${invMoney(t.gst)}</span></div>
+    <div class="inv-grand"><span>Total</span><span>${invMoney(t.total)}</span></div>`;
+}
+function invAddLine(group) {
+  if (!invEdit || !invCanEdit()) return;
+  const it = invBlankItem();
+  if (group) group.items.push(it); else invEdit.data.lines.push(it);
+  renderInvLines();
+  invChanged();
+  const d = invEdit.data;
+  const i = group ? d.lines.indexOf(group) : d.lines.length - 1;
+  const path = group ? `${i}.${group.items.length - 1}` : String(i);
+  const inp = document.querySelector(`#inv-lines [data-path="${path}"] .inv-desc`);
+  if (inp) inp.focus();
+}
+function invAddGroup() {
+  if (!invEdit || !invCanEdit()) return;
+  invEdit.data.lines.push(invBlankGroup());
+  renderInvLines();
+  invChanged();
+  const inp = document.querySelector(`#inv-lines .inv-group[data-path="${invEdit.data.lines.length - 1}"] .inv-group-desc`);
+  if (inp) inp.focus();
+}
+// No question: gone at once, and the bubble puts it back where it was — even if the
+// invoice has been left by then (the stored copy is changed instead).
+function invDeleteLine(path) {
+  if (!invEdit || !invCanEdit()) return;
+  const d = invEdit.data;
+  const obj = invGet(path);
+  const cont = obj && invFindContainer(d, obj);
+  if (!cont) return;
+  const idx = cont.indexOf(obj);
+  const groupId = cont === d.lines ? null : d.lines.find(l => l.kind === 'group' && l.items === cont).id;
+  cont.splice(idx, 1);
+  renderInvLines();
+  invChanged();
+  const invId = invEdit.id;
+  const kept = JSON.parse(JSON.stringify(obj));
+  showActionToast(`${obj.kind === 'group' ? 'Group' : 'Line'} deleted — tap to undo`, () => {
+    const editing = invEdit && invEdit.id === invId;
+    const data = editing ? invEdit.data : JSON.parse(JSON.stringify(Storage.getInvoice(invId) || null));
+    if (!data) return;
+    const into = groupId ? (data.lines.find(l => l.id === groupId) || {}).items : data.lines;
+    if (!into) return;
+    into.splice(Math.min(idx, into.length), 0, kept);
+    if (editing) { renderInvLines(); invChanged(); } else Storage.saveInvoice(data);
+  });
+}
+
+// ---- drag to reorder ----
+// Hold a line (anywhere but its boxes) or press its ⠿, and move it. An item can go
+// between any two lines, into a group or out of one; a group moves among the
+// top-level lines. While dragging, the page doesn't scroll under the finger
+// (touchmove is cancelled), but nears the top or bottom edge to scroll on purpose.
+document.addEventListener('touchmove', (e) => { if (invDrag && e.cancelable) e.preventDefault(); }, { passive: false });
+function invSlots() {
+  const box = document.getElementById('inv-lines');
+  const d = invEdit.data;
+  const slots = [];
+  const tops = [...box.children].filter(c => c.matches('.inv-item, .inv-group'));
+  tops.forEach((el, i) => {
+    slots.push({ y: el.getBoundingClientRect().top - 4, cont: d.lines, index: i, inGroup: false });
+    if (invDrag.isGroup || !el.classList.contains('inv-group')) return;
+    const g = d.lines[i];
+    slots.push({ y: el.querySelector('.inv-group-head').getBoundingClientRect().bottom, cont: g.items, index: 0, inGroup: true });
+    el.querySelectorAll(':scope > .inv-group-items > .inv-item').forEach((it, j) =>
+      slots.push({ y: it.getBoundingClientRect().bottom, cont: g.items, index: j + 1, inGroup: true }));
+  });
+  if (tops.length) slots.push({ y: tops[tops.length - 1].getBoundingClientRect().bottom + 4, cont: d.lines, index: d.lines.length, inGroup: false });
+  return slots;
+}
+function invDragTo(y) {
+  const slots = invSlots();
+  let best = null;
+  for (const s of slots) if (!best || Math.abs(s.y - y) < Math.abs(best.y - y)) best = s;
+  invDrag.slot = best;
+  const box = document.getElementById('inv-lines');
+  if (!best) { invDrag.mark.hidden = true; return; }
+  invDrag.mark.hidden = false;
+  invDrag.mark.style.top = (best.y - box.getBoundingClientRect().top - 1) + 'px';
+  invDrag.mark.style.left = best.inGroup ? '28px' : '0';
+}
+function invStartDrag(row, x, y, pointerId) {
+  const isGroup = row.classList.contains('inv-group-head');
+  const obj = invGet(row.dataset.path);
+  if (!obj) return;
+  const el = isGroup ? row.closest('.inv-group') : row;
+  el.classList.add('inv-dragging');
+  const mark = document.createElement('div');
+  mark.className = 'inv-drop-mark';
+  document.getElementById('inv-lines').appendChild(mark);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+  invDrag = { obj, isGroup, el, mark, slot: null, pointerId };
+  const onMove = (ev) => {
+    if (!invDrag || ev.pointerId !== pointerId) return;
+    if (ev.clientY < 70) window.scrollBy(0, -12);
+    else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 12);
+    invDragTo(ev.clientY);
+  };
+  const onUp = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
+    invEndDrag(ev.type === 'pointerup');
+  };
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
+  invDragTo(y);
+}
+function invEndDrag(drop) {
+  const dr = invDrag;
+  invDrag = null;
+  invDragEndedAt = Date.now();
+  if (!dr) return;
+  dr.el.classList.remove('inv-dragging');
+  dr.mark.remove();
+  if (!drop || !dr.slot || !invEdit) return;
+  const d = invEdit.data;
+  const from = invFindContainer(d, dr.obj);
+  if (!from) return;
+  const k = from.indexOf(dr.obj);
+  let idx = dr.slot.index;
+  if (from === dr.slot.cont && k < idx) idx--;
+  if (from === dr.slot.cont && k === idx) return;
+  from.splice(k, 1);
+  dr.slot.cont.splice(idx, 0, dr.obj);
+  renderInvLines();
+  invChanged();
+}
+
+// Wired once — the boxes inside are redrawn, the containers stay.
+(() => {
+  const lines = document.getElementById('inv-lines');
+  if (!lines) return;
+  lines.addEventListener('input', (e) => {
+    const inp = e.target.closest('[data-f]');
+    if (!inp || !invEdit || !invCanEdit()) return;
+    const obj = invGet(inp.closest('[data-path]').dataset.path);
+    if (!obj) return;
+    const f = inp.dataset.f;
+    if (f === 'desc') obj.desc = inp.value;
+    else {
+      const raw = inp.value.trim().replace(/[$,\s%]/g, '');
+      if (raw === '') obj[f] = null;
+      else if (Number.isFinite(Number(raw))) obj[f] = Number(raw);
+      else return;   // half-typed ("-") — keep the last good value
+    }
+    invChanged();
+  });
+  lines.addEventListener('click', (e) => {
+    if (Date.now() - invDragEndedAt < 350) { e.stopPropagation(); e.preventDefault(); return; }
+    if (!invEdit || !invCanEdit()) return;
+    const del = e.target.closest('.inv-del');
+    if (del) { invDeleteLine(del.closest('[data-path]').dataset.path); return; }
+    const add = e.target.closest('.inv-add-sub');
+    if (add) { invAddLine(invGet(add.dataset.addto)); return; }
+    const fix = e.target.closest('.inv-sync-fix');
+    if (fix) {
+      const gEl = fix.closest('.inv-group');
+      const g = invGet(gEl.dataset.path);
+      if (!g) return;
+      g.total = null;
+      const tot = gEl.querySelector('.inv-group-head [data-f="total"]');
+      if (tot) tot.value = '';
+      invChanged();
+    }
+  }, true);
+  lines.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  lines.addEventListener('pointerdown', (e) => {
+    if (!invEdit || !invCanEdit() || invDrag || (e.button && e.button > 0)) return;
+    const row = e.target.closest('.inv-line');
+    if (!row) return;
+    const onGrip = !!e.target.closest('.inv-grip');
+    if (!onGrip && e.target.closest('input, button, label')) return;
+    const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+    if (onGrip) { e.preventDefault(); invStartDrag(row, sx, sy, pid); return; }
+    const done = () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', done);
+      document.removeEventListener('pointercancel', done);
+    };
+    const move = (ev) => { if (ev.pointerId === pid && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) done(); };
+    const timer = setTimeout(() => { done(); invStartDrag(row, sx, sy, pid); }, 450);
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', done);
+    document.addEventListener('pointercancel', done);
+  });
+  const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+  on('inv-add-item', 'click', () => invAddLine(null));
+  on('inv-add-group', 'click', () => invAddGroup());
+  on('invoices-fab', 'click', () => newInvoice());
+  on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
+  on('inv-pdf-btn', 'click', () => invCreatePdf());
+  on('inv-delete-btn', 'click', () => {
+    if (!invEdit || !invCanEdit()) return;
+    invFlush();
+    const kept = JSON.parse(JSON.stringify(Storage.getInvoice(invEdit.id) || invEdit.data));
+    invEdit = null;   // so leaving neither saves nor tidies it
+    Storage.deleteInvoice(kept.id);
+    showInvoices();
+    showActionToast(`INV ${kept.number || ''} deleted — tap to undo`, () => {
+      Storage.restoreInvoice(kept);
+      const v = document.getElementById('invoices-view');
+      if (v && v.classList.contains('active')) renderInvoicesList();
+    });
+  });
+})();
+
+// ---- Create PDF ----
+// The customer's copy: a group is one line with its total; markup and costs never
+// show. A new file every time — the name carries the date and time to the second.
+async function invCreatePdf() {
+  if (!invEdit) return;
+  invFlush();
+  const d = invEdit.data;
+  const rows = (d.lines || []).map(l => l.kind === 'group'
+    ? { desc: l.desc || 'Group', qty: '', unit: '', amount: invMoney(invGroupTotal(l)) }
+    : { desc: l.desc || '', qty: String(invRound(l.qty)), unit: invMoney(invItemUnitSell(l)), amount: invMoney(invItemAmount(l)) });
+  const t = invTotals(d);
+  const billTo = [];
+  if (d.customerId) {
+    billTo.push(customerCrumbLabel(d.customerId));
+    const def = Storage.getDefaultNoteForCustomer(d.customerId);
+    const addrs = def ? extractContacts(def.body || '').addresses : [];
+    if (addrs.length) billTo.push(...String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean));
+  } else if (d.customerName) billTo.push(d.customerName);
+  const bytes = invoicePdf({
+    company: Storage.getOrgName() || '', number: d.number || '', date: invDateLabel(d.date),
+    billTo, rows, subtotal: invMoney(t.subtotal), gstLabel: 'GST 5%', gst: invMoney(t.gst), total: invMoney(t.total),
+  });
+  const now = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const stamp = `${ymd(now)} ${p2(now.getHours())}${p2(now.getMinutes())}${p2(now.getSeconds())}`;
+  const cust = (d.customerName || '').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 40);
+  const name = `INV-${(d.number || 'draft').replace(/[\\/:*?"<>|]+/g, '')}${cust ? ' ' + cust : ''} ${stamp}.pdf`;
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  // Phones: the share sheet (save to Files, mail it, …). Computers: a download.
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  showActionToast(`Saved ${name}`, null, 3500);
+}
+
 // ---------- list rendering ----------
 // Home toolbar (v2026.10.01-1646): the destinations the big cards used to carry, as a
 // row of buttons under the title. Same role rules as the cards had.
@@ -7112,11 +7671,12 @@ function renderHomeNav() {
   if (ready && canViewAllRole() && isFeatureOn('customers')) items.push(['customers', 'Customers']);
   if (ready && isFeatureOn('calendar')) items.push(['calendar', 'Calendar']);
   if (ready && !isCustomerRole() && Storage.canViewPriceTable() && isFeatureOn('price')) items.push(['price', 'Price Table']);
+  if (ready && canViewAllRole()) items.push(['invoices', 'Invoices']);   // v2026.12.07-0415
   // A customer allowed to see their hours (v2026.10.03-2042)
   if (ready && isCustomerRole() && Storage.getMyCustAccess().canSeeHours) items.push(['myhours', 'My hours']);
   // Short labels for a crowded line (v2026.10.02-1913) — fitNavLabels swaps
   // them in only where the long ones would be cut off.
-  const SHORT = { home: '<svg class="nav-house" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M6 10v9h12v-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', customers: 'Cust.', calendar: 'Cal.', price: 'Prices', myhours: 'Hours' };
+  const SHORT = { home: '<svg class="nav-house" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M6 10v9h12v-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>', customers: 'Cust.', calendar: 'Cal.', price: 'Prices', myhours: 'Hours', invoices: 'Inv.' };
   const html = items.map(([k, label]) =>
     `<button type="button" class="home-nav-btn" data-nav="${k}" title="${label}" aria-label="${label}"><span class="nav-long">${label}</span><span class="nav-short">${SHORT[k] || label}</span></button>`).join('');
   // Same row on every screen (v2026.10.01-1710).
@@ -7130,7 +7690,8 @@ function renderHomeNav() {
 function getScreenNavs() {
   if (getScreenNavs.cache) return getScreenNavs.cache;
   const ids = ['customers-view', 'customer-notes-view', 'calendar-view', 'calendar-day-view',
-    'price-view', 'hours-view', 'section-view', 'orphan-view', 'settings-view', 'editor-view', 'myhours-view'];
+    'price-view', 'hours-view', 'section-view', 'orphan-view', 'settings-view', 'editor-view', 'myhours-view',
+    'invoices-view', 'invoice-view'];
   getScreenNavs.cache = ids.map(id => {
     const header = document.querySelector(`#${id} > header`);
     if (!header) return null;
@@ -7149,7 +7710,7 @@ function getScreenNavs() {
     // v2026.10.02-2217: the nav bar has the top line to itself. Each screen's own
     // buttons move down onto its search/tools row (Back at its left end).
     // Screens without one keep a slim row for Back.
-    const MERGE = ['customers-view', 'calendar-view', 'calendar-day-view', 'price-view', 'hours-view', 'settings-view'];
+    const MERGE = ['customers-view', 'calendar-view', 'calendar-day-view', 'price-view', 'hours-view', 'settings-view', 'invoices-view'];
     if (MERGE.includes(id)) {
       const top = header.querySelector(':scope > .customers-header-top');
       const tools = header.querySelector(':scope > .customers-header-bottom');
@@ -7185,6 +7746,7 @@ function getScreenNavs() {
       else if (b.dataset.nav === 'calendar') { if (dayToGrid) showCalendar(); else openCalendar(); }
       else if (b.dataset.nav === 'price') showPriceTable();
       else if (b.dataset.nav === 'myhours') showMyHours();
+      else if (b.dataset.nav === 'invoices') showInvoices();
     });
     return n;
   }).filter(Boolean);
@@ -7204,7 +7766,7 @@ function markActiveNav() {
   const active = {
     'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
     'calendar-view': 'calendar', 'calendar-day-view': 'calendar', 'price-view': 'price',
-    'myhours-view': 'myhours',
+    'myhours-view': 'myhours', 'invoices-view': 'invoices', 'invoice-view': 'invoices',
   };
   const cur = document.querySelector('.screen.active');
   const key = cur ? active[cur.id] : null;
@@ -7226,6 +7788,7 @@ document.querySelectorAll('.screen').forEach(sec => {
     else if (b.dataset.nav === 'calendar') openCalendar();
     else if (b.dataset.nav === 'price') showPriceTable();
     else if (b.dataset.nav === 'myhours') showMyHours();
+    else if (b.dataset.nav === 'invoices') showInvoices();
   });
 })();
 
@@ -9219,6 +9782,8 @@ window.addEventListener('popstate', (e) => {
   if (screen === 'price') { showPriceTable(); handlingPopstate = false; return; }
   if (screen === 'hours') { showHoursView(); handlingPopstate = false; return; }
   if (screen === 'myhours') { showMyHours(); handlingPopstate = false; return; }
+  if (screen === 'invoices') { showInvoices(); handlingPopstate = false; return; }
+  if (screen === 'invoice') { openInvoice(e.state.id); handlingPopstate = false; return; }
   if (screen === 'calendar') { showCalendar(); handlingPopstate = false; return; }
   if (screen === 'calendar-day') { showCalendarDay(e.state.date); handlingPopstate = false; return; }
   if (screen === 'section') { showSection(e.state.key); handlingPopstate = false; return; }
@@ -11466,6 +12031,10 @@ function rerenderCurrent() {
     }
     return;
   }
+  // Invoices (v2026.12.07-0415): the list follows changes; the open editor is never redrawn under you.
+  const invL = document.getElementById('invoices-view'), invE = document.getElementById('invoice-view');
+  if (invE && invE.classList.contains('active')) return;
+  if (invL && invL.classList.contains('active')) { renderInvoicesList(); return; }
   if (listView.classList.contains('active')) renderNotesList();
   else if (customersView.classList.contains('active')) renderCustomersList();
   else if (customerNotesView.classList.contains('active') && activeCustomerId) {

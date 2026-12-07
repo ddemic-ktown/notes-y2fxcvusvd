@@ -231,6 +231,14 @@ service cloud.firestore {
         allow create, update, delete: if isAdmin();
       }
 
+      // ---- Invoices (v2026.12.07-0415) ----
+      // One doc per invoice. Admin writes; admin and bookkeeper read. Customers will
+      // read a safe copy of their own (a later stage), never these.
+      match /invoices/{invId} {
+        allow read: if isAdmin() || isBookkeeper();
+        allow write: if isAdmin();
+      }
+
       // ---- Price table ----
       // priceMeta/config holds the vendor columns and the share list.
       // Each row (item) is its own doc in priceItems, so a price edit rewrites

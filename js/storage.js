@@ -24,6 +24,7 @@ const _cache = {
   priceConfig: { vendors: [], sharedWith: [] },
   priceItems: [],
   jobs: [],
+  invoices: [],   // v2026.12.07-0415
   // Hours actually worked, one doc per person per line. Fetched on demand for
   // the range the Hours screen is showing rather than kept on a live listener:
   // it serves exactly one screen, which you open deliberately.
@@ -97,6 +98,7 @@ function priceConfigDoc(){ return doc(db, `orgs/${_orgId}/priceMeta/config`); }
 function priceItemsCol() { return collection(db, `orgs/${_orgId}/priceItems`); }
 function jobsCol()       { return collection(db, `orgs/${_orgId}/jobs`); }
 function timelogsCol()   { return collection(db, `orgs/${_orgId}/timelogs`); }
+function invoicesCol()   { return collection(db, `orgs/${_orgId}/invoices`); }   // v2026.12.07-0415
 // ---- Privacy pass (v2026.10.03-2042) ----
 // settings/private: admin + bookkeeper only. settings/preferences stays
 // readable by every member, so nothing a customer or employee shouldn't see
@@ -423,6 +425,14 @@ function attachListeners() {
   // Price table: admins and bookkeepers always; employees only when the table
   // has been shared with them — see attachPriceListeners (v2026.10.03-2042).
   attachPriceListeners();
+  // Invoices (v2026.12.07-0415): admins and bookkeepers only, like the rules. Customers will get a
+  // safe copy of their own in a later stage.
+  if (isStaffRole()) {
+    _unsubs.push(liveSnapshot('invoices', invoicesCol(), (snap) => {
+      _cache.invoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      emit();
+    }, (err) => { console.warn('invoices listener', err); _cache.invoices = []; emit(); }));
+  } else _cache.invoices = [];
   // Calendar jobs. Admin/bookkeeper see everything; an employee's query must be
   // scoped to their own uid to match the rules (same reasoning as notes —
   // Firestore rejects an unscoped listener when the rule depends on a
@@ -739,6 +749,7 @@ export const Storage = {
     _cache.priceItems = []; _priceItemsWanted = false;
     _cache.jobs = [];
     _cache.timelogs = [];
+    _cache.invoices = [];
 
     const { orgId, role } = await resolveOrg(userId, userEmail);
     _orgId = orgId;
@@ -819,7 +830,41 @@ export const Storage = {
     _cache.priceItems = []; _priceItemsWanted = false;
     _cache.jobs = [];
     _cache.timelogs = [];
+    _cache.invoices = [];
     emit();
+  },
+
+  // ---------- Invoices (v2026.12.07-0415) ----------
+  // One document per invoice, lines and all (see the INVOICES section in app.js).
+  // Newest number first.
+  listInvoices() {
+    const n = (i) => { const v = parseInt(String(i.number || '').replace(/\D+/g, ''), 10); return Number.isFinite(v) ? v : -1; };
+    return _cache.invoices.slice().sort((a, b) => n(b) - n(a) || String(b.date || '').localeCompare(String(a.date || '')));
+  },
+  getInvoice(id) { return _cache.invoices.find(i => i.id === id) || null; },
+  saveInvoice(inv) {
+    if (!inv || !inv.id) return null;
+    const now = nowIso();
+    const i = _cache.invoices.findIndex(x => x.id === inv.id);
+    const created = inv.created || (i !== -1 && _cache.invoices[i].created) || now;
+    const next = { ...inv, created, updated: now };
+    if (i === -1) _cache.invoices.push(next); else _cache.invoices[i] = next;
+    emit();
+    tracked(setDoc(doc(invoicesCol(), next.id), stripId(next))).catch(err => console.warn('saveInvoice', err));
+    return next;
+  },
+  deleteInvoice(id) {
+    _cache.invoices = _cache.invoices.filter(x => x.id !== id);
+    emit();
+    tracked(deleteDoc(doc(invoicesCol(), id))).catch(err => console.warn('deleteInvoice', err));
+  },
+  // Undo of a delete: the same id and every field, created/updated included.
+  restoreInvoice(inv) {
+    if (!inv || !inv.id || _cache.invoices.some(x => x.id === inv.id)) return;
+    const copy = JSON.parse(JSON.stringify(inv));
+    _cache.invoices.push(copy);
+    emit();
+    tracked(setDoc(doc(invoicesCol(), copy.id), stripId(copy))).catch(err => console.warn('restoreInvoice', err));
   },
 
   // ---------- Notes ----------
@@ -2730,6 +2775,7 @@ const PREVIEW_BLOCKED = [
   'applyRestore', 'seedSampleData', 'removeSampleData', 'setSettingLocal', 'writeSettings', 'setSetting',
   'assignUsersToNote', 'dismissGettingStarted', 'updateMemberRole', 'removeMember',
   'inviteUser', 'inviteNewOrg', 'cancelInvite', 'importCustomers',
+  'saveInvoice', 'deleteInvoice', 'restoreInvoice',
 ];
 PREVIEW_BLOCKED.forEach(name => {
   const fn = Storage[name];

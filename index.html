@@ -676,6 +676,51 @@
        charts look and behave identically: sticky headers, zoom, one cell open
        at a time, the editor stacked inside the cell. Only what's genuinely
        different gets its own class — see .iif-* in styles.css. -->
+  <!-- INVOICES (v2026.12.07-0415): the list. Admin and bookkeeper. -->
+  <section id="invoices-view" class="screen">
+    <header class="app-header customers-header">
+      <div class="customers-header-top">
+        <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
+        <nav class="crumbs" id="crumbs-invoices" aria-label="Breadcrumb"></nav>
+      </div>
+      <div class="customers-header-bottom">
+        <div class="search-wrap" style="flex:1;">
+          <input id="invoices-search" class="search-input" type="search" placeholder="Search invoices…" autocomplete="off" />
+        </div>
+      </div>
+    </header>
+    <main class="inv-main">
+      <div id="invoices-list"></div>
+    </main>
+    <button id="invoices-fab" class="fab" aria-label="New invoice">+</button>
+  </section>
+
+  <!-- INVOICE EDITOR (v2026.12.07-0415). Saves as you type. -->
+  <section id="invoice-view" class="screen">
+    <header class="app-header customers-header">
+      <div class="customers-header-top">
+        <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
+        <nav class="crumbs" id="crumbs-invoice" aria-label="Breadcrumb"></nav>
+        <button id="inv-pdf-btn" class="icon-btn date-btn" type="button">Create PDF</button>
+        <div class="editor-more-wrap">
+          <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
+          <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
+            <button id="inv-delete-btn" class="editor-more-item editor-more-danger" type="button">Delete invoice</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <main class="inv-main">
+      <div id="inv-fields" class="inv-fields"></div>
+      <div id="inv-lines" class="inv-lines"></div>
+      <div id="inv-add-row" class="inv-add-row">
+        <button id="inv-add-item" class="secondary" type="button">+ Item</button>
+        <button id="inv-add-group" class="secondary" type="button">+ Group</button>
+      </div>
+      <div id="inv-totals" class="inv-totals"></div>
+    </main>
+  </section>
+
   <section id="hours-view" class="screen">
     <header class="app-header customers-header">
       <div class="customers-header-top">
