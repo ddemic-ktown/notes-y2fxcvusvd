@@ -18,6 +18,27 @@ const firebaseConfig = {
   appId: "1:985348478275:web:1f91fd3ae65971546dcbf6",
 };
 
+// LEFTOVER SAVE ENTRIES (v2026.12.07-0350). With several tabs allowed, Firestore keeps one
+// localStorage entry per save so the tabs can tell each other how it went, and is
+// meant to delete it afterwards. Some are never deleted (a tab closed mid-save, a
+// computer put to sleep); on one Mac they built up past 31,000 until localStorage was
+// full, Firestore's own bookkeeping write failed, and the app hung on the loading
+// screen. So before Firestore starts, drop the entries already marked finished —
+// acknowledged or rejected. Pending ones are left alone: those saves still have to sync.
+try {
+  const PREFIX = 'firestore_mutations_';
+  const done = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(PREFIX)) continue;
+    let state = '';
+    try { state = (JSON.parse(localStorage.getItem(k)) || {}).state || ''; } catch (e) {}
+    if (state === 'acknowledged' || state === 'rejected') done.push(k);
+  }
+  done.forEach(k => localStorage.removeItem(k));
+  if (done.length) console.info(`Removed ${done.length} finished Firestore save entries from localStorage`);
+} catch (e) { /* storage blocked: nothing to tidy */ }
+
 const app = initializeApp(firebaseConfig);
 
 let db;

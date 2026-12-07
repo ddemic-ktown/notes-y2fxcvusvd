@@ -20,6 +20,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.07-0350', 'Fix: the app could hang on the loading screen once Firebase’s leftover save entries filled the browser’s storage — finished ones are now cleared on startup'],
   ['v2026.12.05-0014', 'Settings: Keep note zoom and Keep calendar zoom — open at the zoom you left them at instead of normal size'],
   ['v2026.12.05-0009', 'Note and month calendar zoom: a short pause at normal size while pinching'],
   ['v2026.12.05-0006', 'Month calendar keeps its layout when zoomed out, like the note; zoomed out, a pinch zooms around your fingers instead of the middle'],
@@ -119,7 +120,6 @@ const CHANGELOG = [
   ['v2026.10.01-2321', 'The .iif file is named after the date range and the time you exported, in local time'],
   ['v2026.10.01-2313', 'Hours › Who is a checklist with Everyone and Nobody at the top; jobs with nobody on them no longer appear on the hours sheet'],
   ['v2026.10.01-2308', 'The calendar’s ⋯ menu has Hours, when the Hours feature is on'],
-  ['v2026.10.01-2305', 'Shared pills show the person’s name — from the linked employee or customer, or a customer whose notes contain their email — instead of their email'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
