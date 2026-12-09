@@ -711,6 +711,8 @@
         </div>
       </div>
     </header>
+    <!-- v2026.12.09-1345: magnify wrapper — the invoice zooms, the toolbar doesn't. -->
+    <div id="invoice-zoom-pan" class="zoom-pan"><div class="zoom-sizer">
     <main class="inv-main">
       <div id="inv-fields" class="inv-fields"></div>
       <div id="inv-lines" class="inv-lines"></div>
@@ -723,6 +725,7 @@
       </div>
       <div id="inv-totals" class="inv-totals"></div>
     </main>
+    </div></div>
   </section>
 
   <section id="hours-view" class="screen">
@@ -1042,6 +1045,13 @@
           <span>
             Keep calendar zoom
             <em class="setting-check-hint">The month calendar opens at the zoom you left it at, instead of normal size. This device only.</em>
+          </span>
+        </label>
+        <label class="setting-check">
+          <input id="setting-keep-inv-zoom" type="checkbox" />
+          <span>
+            Keep invoice zoom
+            <em class="setting-check-hint">Invoices open at the zoom you left them at, instead of normal size. This device only.</em>
           </span>
         </label>
       </div>

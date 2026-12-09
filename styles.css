@@ -3749,3 +3749,39 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 #notes-list .note-card { -webkit-touch-callout: none; }
 .nav-icon-btn { display: inline-flex; align-items: center; justify-content: center; }
 .nav-icon-btn .nav-icon { display: block; }
+
+/* v2026.12.09-1345: the search bar's arrival pulse — white on the dark theme, a strong dark blue on
+   the light one (white would vanish there). */
+@keyframes search-flash-dark {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.85); border-color: #ffffff; }
+}
+@keyframes search-flash-light {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(30, 58, 138, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(30, 58, 138, 0.7); border-color: #1e3a8a; }
+}
+body.dark-mode .search-flash .search-input { animation-name: search-flash-dark; }
+body:not(.dark-mode) .search-flash .search-input { animation-name: search-flash-light; }
+
+/* v2026.12.09-1345: the invoice editor is pinned to the visible screen like the note editor, so its
+   header stays put and the body (in #invoice-zoom-pan) is what scrolls and zooms. */
+#invoice-view.active {
+  position: fixed; inset: 0; z-index: 100; background: var(--bg);
+  display: flex; flex-direction: column;
+  height: 100vh; height: 100dvh; height: var(--app-vh, 100dvh);
+  min-height: 0; max-height: var(--app-vh, 100dvh); overflow: hidden;
+}
+#invoice-view .app-header { flex-shrink: 0; }
+#invoice-view { touch-action: pan-x pan-y; }
+#invoice-zoom-pan { overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+#invoice-zoom-pan.magnified { overflow: auto; }
+#invoice-zoom-pan > .zoom-sizer { flex: none; display: block; }
+/* Line colours by kind: labour and material. */
+:root { --inv-labour: #0d9488; --inv-material: #d97706; }
+body.dark-mode { --inv-labour: #2dd4bf; --inv-material: #fbbf24; }
+.inv-line.inv-k-labour { border-color: var(--inv-labour); border-left: 4px solid var(--inv-labour); }
+.inv-line.inv-k-material { border-color: var(--inv-material); border-left: 4px solid var(--inv-material); }
+.inv-group:has(> .inv-k-labour) { border-color: var(--inv-labour); }
+.inv-table .inv-line.inv-k-labour { border: 0; border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--inv-labour); }
+.inv-table .inv-line.inv-k-material { border: 0; border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--inv-material); }
+.inv-table .inv-group:has(> .inv-k-labour) { border-left-color: var(--inv-labour); }

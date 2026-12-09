@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-1345', 'Invoice editor zooms like a picture (toolbar stays put; Keep invoice zoom in Settings); labour and material lines have their own colour outline; search bar flashes white; selecting text in a note no longer ticks boxes; Copy customer has an undo bubble'],
   ['v2026.12.07-0808', 'Pin notes to Home (hold a note, or the note ⋯ menu): pinned notes stay at the top of their section; the top bar is all icons; day view hour tallies lose the Hours heading'],
   ['v2026.12.07-0533', 'Invoice table view now scrolls sideways on phones (the screen no longer stretches past the edge); no gap beside the pinned description'],
   ['v2026.12.07-0526', 'Invoices: hold an invoice in the list for Create PDF, Duplicate and Delete; Add hours sorts hours into a group per type (and Clear all ticks); an hours group prints as one line with its hours and rate; table view scrolls sideways on Android'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-0725', 'Day view: a 📍 on each job with an address opens directions; the version number sits at the top of Settings'],
   ['v2026.10.02-2217', 'The nav bar has the top line to itself on every screen; each screen’s own buttons moved down beside its search'],
   ['v2026.10.02-2126', 'A Home button starts the nav bar on every screen, and the calendar’s Today and Week/Month moved into its ⋯ menu'],
-  ['v2026.10.02-1936', 'A customer’s screen has a 📍 Navigate button for each address, opening Apple Maps on iPhone and Google Maps elsewhere'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6714,7 +6714,7 @@ function showSettings() {
   if (moveCheckedInput) moveCheckedInput.checked = getMoveCheckedToBottom();
   const collapseSearchInput = document.getElementById('setting-collapse-search');
   if (collapseSearchInput) collapseSearchInput.checked = getCollapseSearch();
-  [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom']].forEach(([id, key]) => {
+  [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom'], ['setting-keep-inv-zoom', 'na-keep-inv-zoom']].forEach(([id, key]) => {
     const box = document.getElementById(id);
     if (box) box.checked = localStorage.getItem(key) === '1';
   });
@@ -7335,7 +7335,9 @@ function openInvoice(id, isNew = false) {
   if (!Array.isArray(invEdit.data.lines)) invEdit.data.lines = [];
   view.classList.add('active');
   renderInvoiceEditor();
-  window.scrollTo(0, 0);
+  const pan = document.getElementById('invoice-zoom-pan');
+  if (pan) pan.scrollTop = 0;
+  requestAnimationFrame(() => { if (invMagnify) invMagnify.restore(); });   // Keep invoice zoom (v2026.12.09-1345)
   if (!handlingPopstate) history.pushState({ screen: 'invoice', id }, '');
 }
 // Called on every screen change (hideAllScreens). A brand-new invoice left with no
@@ -7492,7 +7494,8 @@ function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : 
 // label text sits in .inv-lab, which table view hides in favour of a header row.
 function invItemHtml(it, path, ro) {
   const dis = ro ? 'disabled' : '';
-  return `<div class="inv-line inv-item" data-path="${path}">
+  const kind = it.hrs ? ' inv-k-labour' : (it.src === 'material' ? ' inv-k-material' : '');   // v2026.12.09-1345
+  return `<div class="inv-line inv-item${kind}" data-path="${path}">
     ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
       <input class="inv-input inv-desc c-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
@@ -7512,7 +7515,7 @@ function invItemHtml(it, path, ro) {
 function invGroupHtml(g, path, ro) {
   const dis = ro ? 'disabled' : '';
   return `<div class="inv-group" data-path="${path}">
-    <div class="inv-line inv-group-head" data-path="${path}">
+    <div class="inv-line inv-group-head${g.hrsGroup || ((g.items || []).length && (g.items || []).every(it => it.hrs)) ? ' inv-k-labour' : ''}" data-path="${path}">
       ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
       <div class="inv-item-body">
         <input class="inv-input inv-desc inv-group-desc c-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
@@ -7671,8 +7674,10 @@ function invStartDrag(row, x, y, pointerId) {
   invDrag = { obj, isGroup, el, mark, slot: null, pointerId };
   const onMove = (ev) => {
     if (!invDrag || ev.pointerId !== pointerId) return;
-    if (ev.clientY < 70) window.scrollBy(0, -12);
-    else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 12);
+    // The invoice scrolls in its own pane now (v2026.12.09-1345).
+    const sp = document.getElementById('invoice-zoom-pan') || document.scrollingElement;
+    if (ev.clientY < 70) sp.scrollBy(0, -12);
+    else if (ev.clientY > window.innerHeight - 70) sp.scrollBy(0, 12);
     invDragTo(ev.clientY);
   };
   const onUp = (ev) => {
@@ -8030,7 +8035,7 @@ async function invOpenMaterial() {
   draw();
   invPickOk = () => {
     const items = Storage.listPriceItems().filter(i => chosen.has(i.id));
-    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null, um: 'ea' })));
+    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null, um: 'ea', src: 'material' })));
   };
 }
 
@@ -8050,7 +8055,7 @@ function invOpenPaste() {
       const hit = invMatchPriceItem(p.name);
       const price = hit ? invBestPrice(hit) : null;
       if (price !== null) priced++;
-      return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null, um: 'ea' };
+      return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null, um: 'ea', src: 'material' };
     });
     invAppend(lines);
     showActionToast(`Added ${lines.length} line${lines.length === 1 ? '' : 's'}${priced ? ` — ${priced} priced from the price table` : ''}`, null, 3500);
@@ -8938,7 +8943,11 @@ function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
 // (v2026.12.05-0014) keepKey: with its Settings box ticked (localStorage keepKey = '1'), the zoom
 // is saved when a pinch ends and put back by restore() when the screen opens again —
 // at the top, centred. Unticked, every visit opens at normal size.
-function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '' } = {}) {
+// fluid (v2026.12.09-1345): for an area that scrolls ITSELF up and down and keeps growing (the
+// invoice): the content keeps its natural height, the pan scrolls both ways, the point
+// under the fingers stays put in both directions, and a ResizeObserver keeps the scroll
+// room right as lines are added while zoomed.
+function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '', fluid = false } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
   if (!content) return;
@@ -8947,13 +8956,40 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     nz = Math.max(min, Math.min(max, nz));
     if (Math.abs(nz - 1) < 0.02) {
       if (z === 1) return;
+      const keepY = fluid ? (pan.scrollTop + fy) / z - fy : null;
       z = 1; base = null; tx = 0;
       pan.classList.remove('magnified', 'shrunk');
       content.style.width = content.style.height = content.style.transform = '';
       sizer.style.width = sizer.style.height = '';
+      if (keepY !== null) pan.scrollTop = Math.max(0, keepY);
       return;
     }
     if (!base) base = { w: pan.clientWidth, h: pan.clientHeight };
+    if (fluid) {
+      const otx = z < 1 ? tx : 0;
+      const px = (pan.scrollLeft + fx - otx) / z, py = (pan.scrollTop + fy) / z;
+      z = nz;
+      content.style.width = base.w + 'px';
+      content.style.height = '';
+      const h = content.offsetHeight;   // layout height — transforms don't change it
+      if (z < 1) {
+        tx = keepWidth ? Math.max(0, Math.min(base.w * (1 - z), fx - px * z)) : 0;
+        pan.classList.remove('magnified'); pan.classList.add('shrunk');
+        content.style.transform = `translate(${tx}px, 0) scale(${z})`;
+        sizer.style.width = base.w + 'px';
+        sizer.style.height = (h * z) + 'px';
+        pan.scrollLeft = 0;
+      } else {
+        tx = 0;
+        pan.classList.remove('shrunk'); pan.classList.add('magnified');
+        content.style.transform = `scale(${z})`;
+        sizer.style.width = (base.w * z) + 'px';
+        sizer.style.height = (h * z) + 'px';
+        pan.scrollLeft = px * z - fx;
+      }
+      pan.scrollTop = py * z - fy;
+      return;
+    }
     if (nz < 1) {
       const oz = z < 1 ? z : 1, otx = z < 1 ? tx : 0;
       const sc = scroller ? scroller() : null;
@@ -9022,6 +9058,9 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     if (cp || Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
   }, true);
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
+  if (fluid && window.ResizeObserver) new ResizeObserver(() => {
+    if (z !== 1) sizer.style.height = (content.offsetHeight * z) + 'px';
+  }).observe(content);
   return {
     restore() {
       if (!keeping()) return;
@@ -9035,7 +9074,9 @@ var calMagnify = setupMagnify(document.getElementById('cal-zoom-pan'),
   { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll'), keepKey: 'na-keep-cal-zoom' });
 var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
   { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom' });
-[['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom']].forEach(([id, key]) => {
+var invMagnify = setupMagnify(document.getElementById('invoice-zoom-pan'),   // v2026.12.09-1345
+  { keepWidth: true, fluid: true, keepKey: 'na-keep-inv-zoom' });
+[['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom'], ['setting-keep-inv-zoom', 'na-keep-inv-zoom']].forEach(([id, key]) => {
   const box = document.getElementById(id);
   if (!box) return;
   box.addEventListener('change', () => {
@@ -9529,6 +9570,22 @@ if (customerCopyBtn) customerCopyBtn.addEventListener('click', () => {
   pendingNewRecord = { kind: 'customer', id: customer.id, noteId: defaultNote.id, origin: 'customers' };
   updateCancelBtn();
   focusNewTitle();
+  // The way back (v2026.12.09-1345): the copy goes completely — not to Trash — and you land on the
+  // customer you copied from.
+  const copyId = customer.id, noteId = defaultNote.id;
+  showActionToast('Customer copied — tap to undo', async () => {
+    if (currentId === noteId) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      pendingNewRecord = null;
+      currentId = null; currentType = null; currentIsDefault = false;
+      resetUndo();
+      clearCompiledState();
+    }
+    Storage.deleteCustomer(copyId);
+    await Storage.purgeFromTrash('customer', copyId);
+    refreshTrashUi();
+    if (Storage.getCustomer(fromId)) showCustomerNotes(fromId); else showCustomers();
+  });
 });
 const customerDeleteBtn = document.getElementById('customer-delete-btn');
 if (customerDeleteBtn) customerDeleteBtn.addEventListener('click', async () => {
@@ -9766,6 +9823,14 @@ bodyInput.addEventListener('input', () => {
 let bodyWasFocusedBeforeTap = false;
 bodyInput.addEventListener('pointerdown', () => {
   bodyWasFocusedBeforeTap = document.activeElement === bodyInput;
+  bodyHadSelection = bodyInput.selectionStart !== bodyInput.selectionEnd;   // v2026.12.09-1345
+});
+// SELECTING TEXT NEVER TICKS A BOX (v2026.12.09-1345): a tap while text was selected, or just after a
+// selection changed (dragging its handles), only moves the caret.
+let bodyHadSelection = false;
+let bodySelChangedAt = 0;
+document.addEventListener('selectionchange', () => {
+  if (document.activeElement === bodyInput && bodyInput.selectionStart !== bodyInput.selectionEnd) bodySelChangedAt = Date.now();
 });
 
 // The readonly trick: a readonly textarea can still be tapped (caret moves)
@@ -9823,7 +9888,9 @@ bodyInput.addEventListener('click', () => {
   if (lineEnd === -1) lineEnd = value.length;
   const lineHasText = lineStart >= 0 && value.substring(lineStart + 2, lineEnd).trim() !== '';
   let replacement = null;
-  if (col >= 0 && col <= 2 && lineHasText) {
+  const selecting = bodyHadSelection || bodyInput.selectionStart !== bodyInput.selectionEnd || Date.now() - bodySelChangedAt < 700;
+  bodyHadSelection = false;
+  if (col >= 0 && col <= 2 && lineHasText && !selecting) {
     if (head === '☐ ') replacement = '☑ ';
     else if (head === '☑ ') replacement = '☐ ';
   }
@@ -11267,7 +11334,7 @@ function flashActiveSearch(screen) {
   });
 }
 document.addEventListener('animationend', (e) => {
-  if (e.animationName !== 'search-flash') return;
+  if (!/^search-flash/.test(e.animationName)) return;   // -dark / -light (v2026.12.09-1345)
   const wrap = e.target.closest('.search-flash');
   if (wrap) wrap.classList.remove('search-flash');
 });
@@ -15319,8 +15386,8 @@ function tutorialSteps(part) {
         'Jobs: Default job length is how long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. It is for the whole company.'),
       step(() => { const el = document.getElementById('theme-cycle-btn'); return el ? el.closest('.setting-row') : null; },
         CAL_SWIPE_DORMANT
-          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, two editing options, and whether notes and the month calendar keep their zoom or open at normal size. These are for this device only.'
-          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, two editing options, and whether notes and the month calendar keep their zoom or open at normal size. These are for this device only.'),
+          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, two editing options, and whether notes, the month calendar and invoices keep their zoom or open at normal size. These are for this device only.'
+          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, two editing options, and whether notes, the month calendar and invoices keep their zoom or open at normal size. These are for this device only.'),
       step(row('backup-btn'),
         'Downloads everything — including jobs and hours — as one file you can keep. Worth doing before anything drastic. Photos and documents are NOT in it; those live on the device. Restore from backup adds back anything that has gone missing, and never changes or deletes what is already here.'),
       step(() => document.getElementById('trash-open-btn'),
