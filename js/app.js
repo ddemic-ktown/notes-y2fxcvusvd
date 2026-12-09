@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-1429', 'Invoice table view is full size — the whole page scrolls sideways and zooms out to show the whole sheet — with a row-number column'],
   ['v2026.12.09-1345', 'Invoice editor zooms like a picture (toolbar stays put; Keep invoice zoom in Settings); labour and material lines have their own colour outline; search bar flashes white; selecting text in a note no longer ticks boxes; Copy customer has an undo bubble'],
   ['v2026.12.07-0808', 'Pin notes to Home (hold a note, or the note ⋯ menu): pinned notes stay at the top of their section; the top bar is all icons; day view hour tallies lose the Hours heading'],
   ['v2026.12.07-0533', 'Invoice table view now scrolls sideways on phones (the screen no longer stretches past the edge); no gap beside the pinned description'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-0905', 'Price import: choose a file, accepts a one-price-per-row list (Item,Vendor,Price,Date), skips entries already in the table, counts each new item once'],
   ['v2026.10.03-0725', 'Day view: a 📍 on each job with an address opens directions; the version number sits at the top of Settings'],
   ['v2026.10.02-2217', 'The nav bar has the top line to itself on every screen; each screen’s own buttons moved down beside its search'],
-  ['v2026.10.02-2126', 'A Home button starts the nav bar on every screen, and the calendar’s Today and Week/Month moved into its ⋯ menu'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8957,34 +8957,35 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     if (Math.abs(nz - 1) < 0.02) {
       if (z === 1) return;
       const keepY = fluid ? (pan.scrollTop + fy) / z - fy : null;
+      const keepX = fluid ? (pan.scrollLeft + fx - tx) / z - fx : null;
       z = 1; base = null; tx = 0;
       pan.classList.remove('magnified', 'shrunk');
       content.style.width = content.style.height = content.style.transform = '';
       sizer.style.width = sizer.style.height = '';
-      if (keepY !== null) pan.scrollTop = Math.max(0, keepY);
+      if (keepY !== null) { pan.scrollTop = Math.max(0, keepY); pan.scrollLeft = Math.max(0, keepX); }
       return;
     }
     if (!base) base = { w: pan.clientWidth, h: pan.clientHeight };
     if (fluid) {
-      const otx = z < 1 ? tx : 0;
-      const px = (pan.scrollLeft + fx - otx) / z, py = (pan.scrollTop + fy) / z;
+      // v2026.12.09-1429: the content can be wider than the screen (invoice table view), so both
+      // directions scroll; when the scaled page is narrower than the screen it is shifted
+      // to keep the point under the fingers put.
+      const px = (pan.scrollLeft + fx - tx) / z, py = (pan.scrollTop + fy) / z;
       z = nz;
-      content.style.width = base.w + 'px';
+      content.style.width = base.w + 'px';   // a min-width (table view) can make it wider
       content.style.height = '';
-      const h = content.offsetHeight;   // layout height — transforms don't change it
-      if (z < 1) {
-        tx = keepWidth ? Math.max(0, Math.min(base.w * (1 - z), fx - px * z)) : 0;
-        pan.classList.remove('magnified'); pan.classList.add('shrunk');
-        content.style.transform = `translate(${tx}px, 0) scale(${z})`;
+      const h = content.offsetHeight, sw = content.offsetWidth * z;   // layout size — transforms don't change it
+      pan.classList.toggle('shrunk', z < 1); pan.classList.toggle('magnified', z > 1);
+      sizer.style.height = (h * z) + 'px';
+      if (sw <= base.w) {
+        tx = keepWidth ? Math.max(0, Math.min(base.w - sw, fx - px * z)) : 0;
         sizer.style.width = base.w + 'px';
-        sizer.style.height = (h * z) + 'px';
+        content.style.transform = `translate(${tx}px, 0) scale(${z})`;
         pan.scrollLeft = 0;
       } else {
         tx = 0;
-        pan.classList.remove('shrunk'); pan.classList.add('magnified');
+        sizer.style.width = sw + 'px';
         content.style.transform = `scale(${z})`;
-        sizer.style.width = (base.w * z) + 'px';
-        sizer.style.height = (h * z) + 'px';
         pan.scrollLeft = px * z - fx;
       }
       pan.scrollTop = py * z - fy;
@@ -9059,7 +9060,9 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
   }, true);
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
   if (fluid && window.ResizeObserver) new ResizeObserver(() => {
-    if (z !== 1) sizer.style.height = (content.offsetHeight * z) + 'px';
+    if (z === 1 || !base) return;
+    sizer.style.height = (content.offsetHeight * z) + 'px';
+    if (!tx) sizer.style.width = Math.max(base.w, content.offsetWidth * z) + 'px';
   }).observe(content);
   return {
     restore() {

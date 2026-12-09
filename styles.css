@@ -3785,3 +3785,38 @@ body.dark-mode { --inv-labour: #2dd4bf; --inv-material: #fbbf24; }
 .inv-table .inv-line.inv-k-labour { border: 0; border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--inv-labour); }
 .inv-table .inv-line.inv-k-material { border: 0; border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--inv-material); }
 .inv-table .inv-group:has(> .inv-k-labour) { border-left-color: var(--inv-labour); }
+
+/* v2026.12.09-1429: TABLE VIEW IS FULL SIZE. The whole invoice lays out at the sheet's width and the
+   page itself scrolls sideways (and pinches out to show the whole sheet), instead of
+   the sheet being a phone-wide box. So nothing is pinned to the left any more.
+   A row-number column comes first (a CSS counter, in on-screen order). */
+#invoice-view:has(.inv-lines.inv-table) .inv-main { max-width: none; min-width: 820px; }
+#invoice-zoom-pan { overflow-x: auto; }
+.inv-lines.inv-table { overflow: visible; counter-reset: invrow; }
+.inv-table .inv-thead, .inv-table .inv-line {
+  min-width: 0;
+  grid-template-columns: 26px 20px minmax(200px, 1fr) 104px 64px 76px 52px 70px 92px 28px;
+}
+.inv-table .inv-group { min-width: 0; }
+.inv-table .inv-line::before {
+  counter-increment: invrow; content: counter(invrow);
+  grid-column: 1; grid-row: 1; align-self: center;
+  font-size: 11px; color: var(--ink-soft); text-align: right; padding-right: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.inv-table .inv-thead::before { content: '#'; grid-column: 1; text-align: right; padding-right: 2px; }
+.inv-table .c-grip { grid-column: 2; }
+.inv-table .c-desc { grid-column: 3; }
+.inv-table .c-type, .inv-table .c-type select { grid-column: 4; }
+.inv-table .c-qty, .inv-table .c-qty input { grid-column: 5; }
+.inv-table .c-price, .inv-table .c-price input { grid-column: 6; }
+.inv-table .c-um, .inv-table .c-um input { grid-column: 7; }
+.inv-table .c-mk, .inv-table .c-mk input { grid-column: 8; }
+.inv-table .c-amt, .inv-table .c-amt input { grid-column: 9; }
+.inv-table .c-del { grid-column: 10; }
+.inv-table .c-warn { grid-column: 3 / 11; }
+.inv-table .c-grip, .inv-table .inv-thead .c-grip, .inv-table .c-desc,
+.inv-table .inv-add-sub { position: static; }
+.inv-table .inv-line .c-desc, .inv-table .inv-group-head .c-desc,
+.inv-table .inv-thead .c-desc, .inv-table .inv-group-items .c-desc { box-shadow: none; }
+.inv-table .inv-add-sub { margin-left: 50px; }
