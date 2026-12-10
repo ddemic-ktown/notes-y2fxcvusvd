@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-1707', 'Invoice group markup fills into its lines instead of stacking; a line whose markup you type is outlined and keeps it; erase it to rejoin the group'],
   ['v2026.12.09-1630', 'Invoice groups outlined all round; rows tinted by kind, each labour type its own shade; colour key in the invoice ⋯ menu; long-press menus no longer select text'],
   ['v2026.12.09-1607', 'Day view ⋯ can hide the daily hour totals; price table search says when it only searches the filter; invoice drag line lands right when zoomed; Add to phone calendar'],
   ['v2026.12.09-1429', 'Invoice table view is full size — the whole page scrolls sideways and zooms out to show the whole sheet — with a row-number column'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1004', 'Price history fills the whole screen on phones; computers keep the bottom sheet'],
   ['v2026.10.03-0945', 'Price table ⋯ → Reset table (admin): offers a full-history backup, then deletes every item and vendor'],
   ['v2026.10.03-0927', 'Price export asks Latest prices or Full history; the history file lists every entry with its date and imports straight back in'],
-  ['v2026.10.03-0905', 'Price import: choose a file, accepts a one-price-per-row list (Item,Vendor,Price,Date), skips entries already in the table, counts each new item once'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7174,7 +7174,10 @@ function renderHomeSearchResults(term) {
 // An invoice is ONE document: number, date, customer, and its lines in order. A line is
 // an item { kind:'item', desc, qty, price, markup } or a group { kind:'group', desc,
 // markup, total, items:[items] }. Price is per unit; markup is a percent on top. A
-// group's total is its items' amounts plus the group's own markup, unless a total has
+// group's markup (v2026.12.09-1707) is FILLED INTO its lines rather than added on top: a line whose
+// markup was typed by hand (mkOwn) keeps it; erasing it rejoins the group. Groups from
+// before that (no mkV: 2) still stack until the invoice is opened and converted. A
+// group's total is its items' amounts (plus a legacy group markup), unless a total has
 // been typed — then that is used, and flagged while it no longer matches. The
 // customer's copy (the PDF) shows a group as one line. GST 5% on the subtotal.
 // Admins edit; bookkeepers look. Customers get a safe copy in a later stage.
@@ -7192,7 +7195,7 @@ const invNewId = () => Date.now().toString(36) + Math.random().toString(36).slic
 function invItemUnitSell(it) { return invVal(it.price) * (1 + invVal(it.markup) / 100); }
 function invItemAmount(it) { return invRound(invVal(it.qty) * invItemUnitSell(it)); }
 function invGroupAuto(g) {
-  return invRound((g.items || []).reduce((t, it) => t + invItemAmount(it), 0) * (1 + invVal(g.markup) / 100));
+  return invRound((g.items || []).reduce((t, it) => t + invItemAmount(it), 0) * (1 + (g.mkV === 2 ? 0 : invVal(g.markup)) / 100));
 }
 function invGroupHasTotal(g) { return g.total !== null && g.total !== undefined && g.total !== ''; }
 function invGroupTotal(g) { return invGroupHasTotal(g) ? invRound(g.total) : invGroupAuto(g); }
@@ -7220,7 +7223,24 @@ function invNextNumber() {
 }
 function invCanEdit() { return isAdminRole(); }
 function invBlankItem() { return { id: invNewId(), kind: 'item', desc: '', qty: 1, price: null, markup: null }; }
-function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', markup: null, total: null, items: [] }; }
+function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', markup: null, total: null, items: [], mkV: 2 }; }
+// GROUP MARKUP FILLS IN (v2026.12.09-1707).
+const invHasVal = (v) => v !== null && v !== undefined && v !== '';
+// A line arriving in a group takes the group's markup, unless its own was typed.
+function invJoinGroup(g, it) { if (g && it && !it.mkOwn && invHasVal(g.markup)) it.markup = g.markup; }
+// The group's markup typed: every line still following it gets it (blank clears them).
+function invGroupFill(g) { (g.items || []).forEach(it => { if (!it.mkOwn) it.markup = invHasVal(g.markup) ? g.markup : null; }); }
+// Older invoices: markups already on lines were typed, so they're the lines' own; the rest
+// take the group's; the group stops stacking. True when anything changed.
+function invMigrateMarkup(data) {
+  let changed = false;
+  (data.lines || []).forEach(g => {
+    if (g.kind !== 'group' || g.mkV === 2) return;
+    (g.items || []).forEach(it => { if (invHasVal(it.markup)) it.mkOwn = true; else invJoinGroup(g, it); });
+    g.mkV = 2; changed = true;
+  });
+  return changed;
+}
 
 // ---- the list ----
 function showInvoices() {
@@ -7352,8 +7372,10 @@ function openInvoice(id, isNew = false) {
   hideAllScreens();   // leaves (and saves) any other open invoice first
   invEdit = { id, data: JSON.parse(JSON.stringify(src)), isNew, dirty: false };
   if (!Array.isArray(invEdit.data.lines)) invEdit.data.lines = [];
+  const converted = invMigrateMarkup(invEdit.data);   // v2026.12.09-1707
   view.classList.add('active');
   renderInvoiceEditor();
+  if (converted) invChanged();
   const pan = document.getElementById('invoice-zoom-pan');
   if (pan) pan.scrollTop = 0;
   requestAnimationFrame(() => { if (invMagnify) invMagnify.restore(); });   // Keep invoice zoom (v2026.12.09-1345)
@@ -7524,7 +7546,7 @@ function invItemHtml(it, path, ro) {
         <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
         <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
         <label class="inv-um c-um"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
-        <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
+        <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
         <span class="inv-amount c-amt" data-amount></span>
       </div>
     </div>
@@ -7611,10 +7633,27 @@ function refreshInvComputed() {
     <div><span>GST 5%</span><span>${invMoney(t.gst)}</span></div>
     <div class="inv-grand"><span>Total</span><span>${invMoney(t.total)}</span></div>`;
 }
+// A markup typed (v2026.12.09-1707): on a group, it fills into the lines following it (their boxes
+// updated in place, so typing isn't interrupted); on a line in a group, the line keeps it.
+function invMarkupTyped(obj, inp) {
+  const row = inp.closest('[data-path]');
+  const path = String(row.dataset.path);
+  if (obj.kind === 'group') {
+    invGroupFill(obj);
+    const gEl = row.closest('.inv-group');
+    if (gEl) gEl.querySelectorAll(':scope > .inv-group-items > .inv-item').forEach(r => {
+      const it = invGet(r.dataset.path), box = r.querySelector('[data-f="markup"]');
+      if (it && box && !it.mkOwn) box.value = invNumStr(it.markup);
+    });
+  } else if (path.includes('.') && invHasVal(obj.markup)) {
+    obj.mkOwn = true;
+    inp.classList.add('inv-mk-own');
+  }
+}
 function invAddLine(group) {
   if (!invEdit || !invCanEdit()) return;
   const it = invBlankItem();
-  if (group) group.items.push(it); else invEdit.data.lines.push(it);
+  if (group) { invJoinGroup(group, it); group.items.push(it); } else invEdit.data.lines.push(it);
   renderInvLines();
   invChanged();
   const d = invEdit.data;
@@ -7743,6 +7782,7 @@ function invEndDrag(drop) {
   if (from === dr.slot.cont && k === idx) return;
   from.splice(k, 1);
   dr.slot.cont.splice(idx, 0, dr.obj);
+  if (dr.slot.inGroup && dr.obj.kind === 'item') invJoinGroup(d.lines.find(l => l.items === dr.slot.cont), dr.obj);
   renderInvLines();
   invChanged();
 }
@@ -7765,6 +7805,25 @@ function invEndDrag(drop) {
       else if (Number.isFinite(Number(raw))) obj[f] = Number(raw);
       else return;   // half-typed ("-") — keep the last good value
     }
+    if (f === 'markup') invMarkupTyped(obj, inp);   // v2026.12.09-1707
+    invChanged();
+  });
+  // Erasing a line's own markup and leaving the box rejoins the group (v2026.12.09-1707).
+  lines.addEventListener('focusout', (e) => {
+    const inp = e.target.closest('[data-f="markup"]');
+    if (!inp || !invEdit || !invCanEdit() || inp.value.trim() !== '') return;
+    const row = inp.closest('.inv-item');
+    if (!row) return;
+    const it = invGet(row.dataset.path);
+    if (!it || !it.mkOwn) return;
+    it.mkOwn = false;
+    const path = String(row.dataset.path);
+    if (path.includes('.')) {
+      const g = invGet(path.split('.')[0]);
+      it.markup = g && invHasVal(g.markup) ? g.markup : null;
+    }
+    inp.value = invNumStr(it.markup);
+    inp.classList.remove('inv-mk-own');
     invChanged();
   });
   lines.addEventListener('click', (e) => {
@@ -7979,7 +8038,7 @@ function invHoursGroup(type) {
   const lines = invEdit.data.lines;
   let g = lines.find(l => l.kind === 'group' && l.hrsGroup === type);
   if (g) return g;
-  g = { id: invNewId(), kind: 'group', desc: invRates()[type].name, markup: null, total: null, items: [], hrsGroup: type };
+  g = { id: invNewId(), kind: 'group', desc: invRates()[type].name, markup: null, total: null, items: [], hrsGroup: type, mkV: 2 };
   const order = INV_RATE_TYPES.map(t => t.key);
   const after = lines.map((l, i) => (l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) < order.indexOf(type)) ? i : -1)
     .filter(i => i >= 0).pop();
@@ -8037,6 +8096,8 @@ async function invOpenHours() {
       invHoursGroup(type).items.push({ id: invNewId(), kind: 'item', desc: `${rt[type].name} - ${invShortName(r.c.name)} - ${invDateLabel(r.j.date)}`,
         qty: r.c.hours, price: price === undefined ? null : price, markup: null, um: 'hr',
         hrs: { jobId: r.j.id, ci: r.ci, name: r.c.name, date: r.j.date, type } });
+      const hg = invHoursGroup(type);
+      invJoinGroup(hg, hg.items[hg.items.length - 1]);
     });
     renderInvLines();
     invChanged();
@@ -8136,6 +8197,7 @@ function invOpenPaste() {
     if (from && from.hrsGroup !== nt) {
       from.items.splice(from.items.indexOf(obj), 1);
       invHoursGroup(nt).items.push(obj);
+      invJoinGroup(invHoursGroup(nt), obj);
       if (!from.items.length) d.lines.splice(d.lines.indexOf(from), 1);
     }
     renderInvLines();

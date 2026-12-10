@@ -3855,3 +3855,8 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 .inv-swatch { display: inline-block; width: 18px; height: 14px; border-radius: 3px; flex: none;
   border: 1px solid var(--k); border-left-width: 4px; background: color-mix(in srgb, var(--k) 15%, var(--surface)); }
 .inv-swatch-group { border: 2px solid var(--accent); background: transparent; }
+
+/* v2026.12.09-1707: a line's own markup (not the group's) is outlined like a box being typed in. */
+.inv-input.inv-mk-own { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.inv-swatch-own { border: 1px solid var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--surface); width: 14px; height: 10px; margin: 0 2px; }
+.inv-key-row { white-space: normal; }
