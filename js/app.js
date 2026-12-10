@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-2220', 'Invoice groups: corner handle to take in or let go of lines, fold arrow to collapse; hours lines show Type, Name and Date separately; table view rows on two lines (switch in ⋯)'],
   ['v2026.12.09-1707', 'Invoice group markup fills into its lines instead of stacking; a line whose markup you type is outlined and keeps it; erase it to rejoin the group'],
   ['v2026.12.09-1630', 'Invoice groups outlined all round; rows tinted by kind, each labour type its own shade; colour key in the invoice ⋯ menu; long-press menus no longer select text'],
   ['v2026.12.09-1607', 'Day view ⋯ can hide the daily hour totals; price table search says when it only searches the filter; invoice drag line lands right when zoomed; Add to phone calendar'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1010', 'Price table: the button that applies your ticks now reads Apply filter'],
   ['v2026.10.03-1004', 'Price history fills the whole screen on phones; computers keep the bottom sheet'],
   ['v2026.10.03-0945', 'Price table ⋯ → Reset table (admin): offers a full-history backup, then deletes every item and vendor'],
-  ['v2026.10.03-0927', 'Price export asks Latest prices or Full history; the history file lists every entry with its date and imports straight back in'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7535,14 +7535,22 @@ function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : 
 // label text sits in .inv-lab, which table view hides in favour of a header row.
 function invItemHtml(it, path, ro) {
   const dis = ro ? 'disabled' : '';
-  const kind = it.hrs ? ` inv-k-labour inv-t-${it.hrs.type || 'journeyman'}` : (it.src === 'material' ? ' inv-k-material' : '');   // shade per labour type (v2026.12.09-1630)   // v2026.12.09-1345
-  return `<div class="inv-line inv-item${kind}" data-path="${path}">
+  const kind = it.hrs ? ` inv-k-labour inv-t-${it.hrs.type || 'journeyman'}` : (it.src === 'material' ? ' inv-k-material' : '');   // shade per labour type (v2026.12.09-1630)
+  // Hours lines (v2026.12.09-2220): Type, Name and Date as three fields instead of one long
+  // description. Name and Date come from the calendar and can't be changed here.
+  const top = it.hrs
+    ? `<div class="inv-hrs">
+        <label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+          `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>
+        <label class="c-name"><span class="inv-lab">Name</span><span class="inv-input inv-ro">${escapeHtml(it.hrs.name || '')}</span></label>
+        <label class="c-date"><span class="inv-lab">Date</span><span class="inv-input inv-ro">${escapeHtml(invDateLabel(it.hrs.date))}</span></label>
+      </div>`
+    : `<input class="inv-input inv-desc c-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />`;
+  return `<div class="inv-line inv-item${kind}${it.hrs ? ' inv-hrs-line' : ''}" data-path="${path}">
     ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
-      <input class="inv-input inv-desc c-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />
+      ${top}
       <div class="inv-nums">
-        ${it.hrs ? `<label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
-          `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>` : ''}
         <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
         <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
         <label class="inv-um c-um"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
@@ -7566,11 +7574,17 @@ function invGroupKind(g) {
 function invGroupHtml(g, path, ro) {
   const dis = ro ? 'disabled' : '';
   const gk = invGroupKind(g);
-  return `<div class="inv-group${gk}" data-path="${path}">
+  // v2026.12.09-2220: a fold arrow (collapse / expand, kept on the group) and, for editors, a
+  // corner handle that takes in or lets go of the lines below.
+  return `<div class="inv-group${gk}${g.collapsed ? ' inv-collapsed' : ''}" data-path="${path}">
     <div class="inv-line inv-group-head${gk}" data-path="${path}">
       ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
       <div class="inv-item-body">
-        <input class="inv-input inv-desc inv-group-desc c-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
+        <span class="inv-gdesc c-desc">
+          <button type="button" class="inv-fold" aria-label="${g.collapsed ? 'Expand group' : 'Collapse group'}">${g.collapsed ? '▸' : '▾'}</button>
+          <input class="inv-input inv-desc inv-group-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
+          ${g.collapsed ? `<span class="inv-fold-count">${(g.items || []).length}</span>` : ''}
+        </span>
         <div class="inv-nums">
           <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>
           <label class="inv-total-label c-amt"><span class="inv-lab">Total</span><input class="inv-input" data-f="total" inputmode="decimal" value="${invNumStr(g.total)}" ${dis} /></label>
@@ -7580,17 +7594,27 @@ function invGroupHtml(g, path, ro) {
       ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete group">✕</button>'}
     </div>
     <div class="inv-group-items">${(g.items || []).map((it, j) => invItemHtml(it, `${path}.${j}`, ro)).join('')}</div>
-    ${ro ? '' : `<button type="button" class="inv-link inv-add-sub" data-addto="${path}">+ Item in this group</button>`}
+    ${ro ? '' : `<button type="button" class="inv-link inv-add-sub" data-addto="${path}">+ Item in this group</button>
+    <span class="inv-resize" title="Drag to take in or let go of lines" aria-hidden="true">◢</span>`}
   </div>`;
 }
 // TABLE VIEW (v2026.12.07-0516): the same rows laid out as a grid (CSS, .inv-table) under a header
 // row. Chosen in the ⋯ menu and remembered on this device.
 function invTableView() { try { return localStorage.getItem('na-inv-view') === 'table'; } catch (e) { return false; } }
+// Two-line rows in table view (v2026.12.09-2220), or one long line — this device.
+function invTwoRows() { try { return localStorage.getItem('na-inv-rows') !== 'one'; } catch (e) { return true; } }
 function invApplyView() {
   const box = document.getElementById('inv-lines');
-  if (box) box.classList.toggle('inv-table', invTableView());
+  const table = invTableView(), two = invTwoRows();
+  if (box) {
+    box.classList.toggle('inv-table', table);
+    box.classList.toggle('inv-two', table && two);
+    box.classList.toggle('inv-one', table && !two);
+  }
   const t = document.getElementById('inv-view-toggle');
-  if (t) t.textContent = invTableView() ? 'Card view' : 'Table view';
+  if (t) t.textContent = table ? 'Card view' : 'Table view';
+  const r = document.getElementById('inv-rows-toggle');
+  if (r) { r.hidden = !table; r.textContent = two ? 'One-line rows' : 'Two-line rows'; }
 }
 function renderInvLines() {
   const box = document.getElementById('inv-lines');
@@ -7599,7 +7623,7 @@ function renderInvLines() {
   const lines = invEdit.data.lines;
   invApplyView();
   const head = invTableView() && lines.length
-    ? `<div class="inv-thead"><span class="c-grip"></span><span class="c-desc">Description</span><span class="c-type">Type</span>
+    ? `<div class="inv-thead"><span class="c-grip"></span><span class="c-desc">Description</span><span class="c-name">Name</span><span class="c-date">Date</span><span class="c-type">Type</span>
         <span class="c-qty">Qty</span><span class="c-price">Price</span><span class="c-um">U/M</span><span class="c-mk">Markup %</span>
         <span class="c-amt">Amount</span><span class="c-del"></span></div>` : '';
   box.innerHTML = lines.length
@@ -7709,7 +7733,7 @@ function invSlots() {
   const tops = [...box.children].filter(c => c.matches('.inv-item, .inv-group'));
   tops.forEach((el, i) => {
     slots.push({ y: el.getBoundingClientRect().top - 4, cont: d.lines, index: i, inGroup: false });
-    if (invDrag.isGroup || !el.classList.contains('inv-group')) return;
+    if (invDrag.isGroup || !el.classList.contains('inv-group') || el.classList.contains('inv-collapsed')) return;
     const g = d.lines[i];
     slots.push({ y: el.querySelector('.inv-group-head').getBoundingClientRect().bottom, cont: g.items, index: 0, inGroup: true });
     el.querySelectorAll(':scope > .inv-group-items > .inv-item').forEach((it, j) =>
@@ -7764,6 +7788,96 @@ function invStartDrag(row, x, y, pointerId) {
   document.addEventListener('pointerup', onUp);
   document.addEventListener('pointercancel', onUp);
   invDragTo(y);
+}
+// GROUP CORNER HANDLE (v2026.12.09-2220). Drag it down: the lines it passes over join the group,
+// even out of another group (that group's heading is passed by and moves below, kept even
+// if empty). Drag it up: lines left below the edge become single lines under the group.
+// The insides of a folded group are never taken.
+function invStartResize(groupEl, pointerId) {
+  const g = groupEl && invGet(groupEl.dataset.path);
+  const box = document.getElementById('inv-lines');
+  if (!g || !box) return;
+  const rows = [...box.querySelectorAll('.inv-group-head, .inv-item')].map(el => ({
+    el, obj: invGet(el.dataset.path), head: el.classList.contains('inv-group-head'), hidden: el.getClientRects().length === 0 }));
+  const h = rows.findIndex(r => r.head && r.obj === g);
+  if (h < 0) return;
+  const member = new Set(g.items || []);
+  const mark = document.createElement('div');
+  mark.className = 'inv-drop-mark';
+  box.appendChild(mark);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
+  invDrag = { resize: true };   // keeps the line drag and the card hold out of the way
+  let k = h;
+  rows.forEach((r, i) => { if (i > h && member.has(r.obj)) k = i; });
+  const show = () => {
+    const r = box.getBoundingClientRect();
+    const scale = box.offsetHeight ? r.height / box.offsetHeight : 1;
+    mark.style.top = ((rows[k].el.getBoundingClientRect().bottom - r.top) / (scale || 1) + 1) + 'px';
+    mark.style.left = '0';
+    rows.forEach((row, i) => {
+      const covered = i > h && i <= k && !row.hidden && !row.head;
+      row.el.classList.toggle('inv-resize-in', covered && !member.has(row.obj));
+      row.el.classList.toggle('inv-resize-out', !covered && member.has(row.obj));
+    });
+  };
+  const pick = (y) => {
+    let n = h;
+    rows.forEach((row, i) => {
+      if (i <= h || row.hidden) return;
+      const rc = row.el.getBoundingClientRect();
+      if (rc.top + rc.height / 2 < y) n = i;
+    });
+    return n;
+  };
+  const onMove = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    const sp = document.getElementById('invoice-zoom-pan') || document.scrollingElement;
+    if (ev.clientY < 70) sp.scrollBy(0, -12);
+    else if (ev.clientY > window.innerHeight - 70) sp.scrollBy(0, 12);
+    k = pick(ev.clientY);
+    show();
+  };
+  const onUp = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onUp);
+    invDrag = null;
+    invDragEndedAt = Date.now();
+    mark.remove();
+    rows.forEach(row => row.el.classList.remove('inv-resize-in', 'inv-resize-out'));
+    if (ev.type === 'pointerup') invApplyResize(g, rows, h, k);
+  };
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onUp);
+  show();
+}
+function invApplyResize(g, rows, h, k) {
+  if (!invEdit) return;
+  const d = invEdit.data;
+  const covered = new Set(), heads = [], items = [];
+  rows.forEach((r, i) => {
+    if (i <= h || i > k || r.hidden) return;
+    if (r.head) heads.push(r.obj); else { covered.add(r.obj); items.push(r.obj); }
+  });
+  const was = g.items || [];
+  if (!heads.length && items.length === was.length && items.every((it, i) => it === was[i])) return;
+  const released = was.filter(it => !covered.has(it));
+  d.lines.forEach(l => { if (l.kind === 'group' && l !== g) l.items = (l.items || []).filter(it => !covered.has(it)); });
+  const out = [];
+  d.lines.forEach(l => {
+    if (l === g) { out.push(g, ...released, ...heads); return; }
+    if (heads.includes(l)) return;
+    if (l.kind === 'group' || !covered.has(l)) out.push(l);
+  });
+  const before = new Set(was);
+  g.items = items;
+  items.forEach(it => { if (!before.has(it)) invJoinGroup(g, it); });
+  d.lines.splice(0, d.lines.length, ...out);
+  renderInvLines();
+  invChanged();
 }
 function invEndDrag(drop) {
   const dr = invDrag;
@@ -7845,6 +7959,25 @@ function invEndDrag(drop) {
     }
   }, true);
   lines.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  // Fold arrow (v2026.12.09-2220) — anyone looking can fold; editors' choice is kept on the group.
+  lines.addEventListener('click', (e) => {
+    const f = e.target.closest('.inv-fold');
+    if (!f || !invEdit) return;
+    e.preventDefault();
+    const g = invGet(f.closest('.inv-group').dataset.path);
+    if (!g) return;
+    g.collapsed = !g.collapsed;
+    renderInvLines();
+    refreshInvComputed();
+    invChanged();
+  });
+  // Corner handle (v2026.12.09-2220).
+  lines.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.inv-resize');
+    if (!h || !invEdit || !invCanEdit() || invDrag || (e.button && e.button > 0)) return;
+    e.preventDefault();
+    invStartResize(h.closest('.inv-group'), e.pointerId);
+  });
   lines.addEventListener('pointerdown', (e) => {
     if (!invEdit || !invCanEdit() || invDrag || (e.button && e.button > 0)) return;
     const row = e.target.closest('.inv-line');
@@ -7871,6 +8004,13 @@ function invEndDrag(drop) {
   on('invoices-fab', 'click', () => newInvoice());
   on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
   on('inv-pdf-btn', 'click', () => invCreatePdf());
+  on('inv-rows-toggle', 'click', () => {   // v2026.12.09-2220
+    try { localStorage.setItem('na-inv-rows', invTwoRows() ? 'one' : 'two'); } catch (e) {}
+    const dd = document.getElementById('invoice-more-dropdown');
+    if (dd) dd.hidden = true;
+    renderInvLines();
+    refreshInvComputed();
+  });
   on('inv-view-toggle', 'click', () => {
     try { localStorage.setItem('na-inv-view', invTableView() ? 'cards' : 'table'); } catch (e) {}
     renderInvLines();

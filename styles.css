@@ -3860,3 +3860,69 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 .inv-input.inv-mk-own { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .inv-swatch-own { border: 1px solid var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--surface); width: 14px; height: 10px; margin: 0 2px; }
 .inv-key-row { white-space: normal; }
+
+/* v2026.12.09-2220: hours lines — Type, Name, Date (card view: side by side). */
+.inv-hrs { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
+.inv-hrs label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--ink-soft); }
+.inv-hrs .c-type { width: 130px; }
+.inv-hrs .c-name { flex: 1; min-width: 110px; }
+.inv-hrs .c-date { width: 130px; }
+.inv-ro { display: block; background: transparent; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-style: dashed; }
+/* Group fold arrow and corner handle */
+.inv-gdesc { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+.inv-gdesc .inv-input { flex: 1; min-width: 0; }
+.inv-fold { border: 0; background: none; color: var(--ink-soft); font-size: 15px; padding: 4px 6px; cursor: pointer; flex: none; line-height: 1; }
+.inv-fold-count { flex: none; font-size: 12px; color: var(--ink-soft); background: var(--line); border-radius: 10px; padding: 1px 7px; }
+.inv-group.inv-collapsed > .inv-group-items, .inv-group.inv-collapsed > .inv-add-sub, .inv-group.inv-collapsed > .inv-resize { display: none; }
+#invoice-view .inv-group { position: relative; }
+.inv-resize { position: absolute; right: 1px; bottom: 0; width: 26px; height: 24px; display: flex; align-items: flex-end; justify-content: flex-end;
+  padding: 0 3px 2px 0; color: var(--k, var(--accent)); font-size: 15px; line-height: 1; cursor: ns-resize; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; z-index: 4; }
+.inv-resize-in { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.inv-resize-out { opacity: 0.4; }
+
+/* TABLE VIEW, one line (inv-one) or two (inv-two). */
+.inv-table .inv-hrs, .inv-table .inv-hrs label { display: contents; }
+.inv-table .inv-gdesc { flex: none; }
+.inv-table .inv-line::before, .inv-table .inv-thead::before { grid-row: 1; }
+.inv-table .c-grip { grid-row: 1; }
+/* one line: # grip desc name date type qty price U/M markup amount ✕ */
+#invoice-view:has(.inv-lines.inv-one) .inv-main { min-width: 1040px; }
+.inv-table.inv-one .inv-thead, .inv-table.inv-one .inv-line {
+  grid-template-columns: 26px 20px minmax(180px, 1fr) 130px 104px 110px 64px 76px 52px 70px 92px 28px; }
+.inv-table.inv-one .c-desc { grid-column: 3; }
+.inv-table.inv-one .c-name, .inv-table.inv-one .c-name > .inv-input { grid-column: 4; }
+.inv-table.inv-one .c-date, .inv-table.inv-one .c-date > .inv-input { grid-column: 5; }
+.inv-table.inv-one .c-type, .inv-table.inv-one .c-type > .inv-input { grid-column: 6; }
+.inv-table.inv-one .c-qty, .inv-table.inv-one .c-qty > .inv-input { grid-column: 7; }
+.inv-table.inv-one .c-price, .inv-table.inv-one .c-price > .inv-input { grid-column: 8; }
+.inv-table.inv-one .c-um, .inv-table.inv-one .c-um > .inv-input { grid-column: 9; }
+.inv-table.inv-one .c-mk, .inv-table.inv-one .c-mk > .inv-input { grid-column: 10; }
+.inv-table.inv-one .c-amt, .inv-table.inv-one .c-amt > .inv-input { grid-column: 11; }
+.inv-table.inv-one .c-del { grid-column: 12; }
+.inv-table.inv-one .c-warn { grid-column: 3 / 13; }
+.inv-table.inv-one .inv-group-head .c-desc { grid-column: 3 / 6; }
+/* two lines: top = description (or name + date), bottom = the numbers */
+#invoice-view:has(.inv-lines.inv-two) .inv-main { min-width: 620px; }
+.inv-table.inv-two .inv-thead, .inv-table.inv-two .inv-line {
+  grid-template-columns: 26px 20px 110px 64px 76px 52px 70px 92px 28px; row-gap: 3px; }
+.inv-table.inv-two .inv-line { padding: 4px; border-bottom: 1px solid var(--line); }
+.inv-table.inv-two .inv-item { border-bottom-color: color-mix(in srgb, var(--ink-soft) 35%, transparent); }
+.inv-table.inv-two .c-desc { grid-column: 3 / 9; grid-row: 1; }
+.inv-table.inv-two .c-name, .inv-table.inv-two .c-name > .inv-input { grid-column: 3 / 6; grid-row: 1; }
+.inv-table.inv-two .c-date, .inv-table.inv-two .c-date > .inv-input { grid-column: 6 / 9; grid-row: 1; }
+.inv-table.inv-two .c-del { grid-column: 9; grid-row: 1; }
+.inv-table.inv-two .c-type, .inv-table.inv-two .c-type > .inv-input { grid-column: 3; grid-row: 2; }
+.inv-table.inv-two .c-qty, .inv-table.inv-two .c-qty > .inv-input { grid-column: 4; grid-row: 2; }
+.inv-table.inv-two .c-price, .inv-table.inv-two .c-price > .inv-input { grid-column: 5; grid-row: 2; }
+.inv-table.inv-two .c-um, .inv-table.inv-two .c-um > .inv-input { grid-column: 6; grid-row: 2; }
+.inv-table.inv-two .c-mk, .inv-table.inv-two .c-mk > .inv-input { grid-column: 7; grid-row: 2; }
+.inv-table.inv-two .c-amt, .inv-table.inv-two .c-amt > .inv-input { grid-column: 8; grid-row: 2; }
+.inv-table.inv-two .inv-thead .c-name, .inv-table.inv-two .inv-thead .c-date { display: none; }
+.inv-table.inv-two .inv-thead .c-desc::after { content: ' — or Name · Date'; font-weight: 400; text-transform: none; }
+/* a group heading stays one line: name, markup, total, ✕ */
+.inv-table.inv-two .inv-group-head .c-desc { grid-column: 3 / 7; }
+.inv-table.inv-two .inv-group-head .c-mk, .inv-table.inv-two .inv-group-head .c-mk > .inv-input { grid-column: 7; grid-row: 1; }
+.inv-table.inv-two .inv-group-head .c-amt, .inv-table.inv-two .inv-group-head .c-amt > .inv-input { grid-column: 8; grid-row: 1; }
+.inv-table.inv-two .c-warn { grid-column: 3 / 10; grid-row: 2; }
+.inv-table .inv-group-items .c-name > .inv-input { margin-left: 14px; width: calc(100% - 14px); }
