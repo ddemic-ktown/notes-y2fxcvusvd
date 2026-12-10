@@ -3820,3 +3820,38 @@ body.dark-mode { --inv-labour: #2dd4bf; --inv-material: #fbbf24; }
 .inv-table .inv-line .c-desc, .inv-table .inv-group-head .c-desc,
 .inv-table .inv-thead .c-desc, .inv-table .inv-group-items .c-desc { box-shadow: none; }
 .inv-table .inv-add-sub { margin-left: 50px; }
+
+/* v2026.12.09-1630: long-press menus — their titles can't be selected. */
+.modal-header, .modal-title { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* v2026.12.09-1630: INVOICE COLOURS. Each kind sets --k (its colour); rows get a soft tint of it, and
+   a group is outlined all round in its colour (accent when it has no kind). */
+#invoice-view .inv-k-labour, .inv-key .inv-k-labour { --k: #0d9488; }
+#invoice-view .inv-t-apprentice, .inv-key .inv-t-apprentice { --k: #65a30d; }
+#invoice-view .inv-t-service, .inv-key .inv-t-service { --k: #0284c7; }
+#invoice-view .inv-k-material, .inv-key .inv-k-material { --k: #d97706; }
+body.dark-mode #invoice-view .inv-k-labour, body.dark-mode .inv-key .inv-k-labour { --k: #2dd4bf; }
+body.dark-mode #invoice-view .inv-t-apprentice, body.dark-mode .inv-key .inv-t-apprentice { --k: #a3e635; }
+body.dark-mode #invoice-view .inv-t-service, body.dark-mode .inv-key .inv-t-service { --k: #38bdf8; }
+body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-material { --k: #fbbf24; }
+#invoice-view .inv-line.inv-k-labour, #invoice-view .inv-line.inv-k-material {
+  border-color: var(--k); border-left: 4px solid var(--k);
+  background: color-mix(in srgb, var(--k) 12%, var(--surface));
+}
+#invoice-view .inv-group { border: 2px solid var(--k, var(--accent)); border-radius: var(--radius); }
+#invoice-view .inv-group-head.inv-k-labour { border: 0; background: color-mix(in srgb, var(--k) 18%, var(--bg)); border-radius: 6px; }
+#invoice-view .inv-table .inv-group { border: 2px solid var(--k, var(--accent)); border-radius: 8px; margin: 4px 0; overflow: hidden; }
+#invoice-view .inv-table .inv-line.inv-k-labour, #invoice-view .inv-table .inv-line.inv-k-material {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--k);
+  background: color-mix(in srgb, var(--k) 12%, var(--surface));
+}
+#invoice-view .inv-table .inv-group-head.inv-k-labour { background: color-mix(in srgb, var(--k) 20%, var(--bg)); }
+#invoice-view .inv-table .inv-group-head.inv-k-labour .c-desc { background: transparent; }
+/* Colour key in the ⋯ menu */
+.inv-key { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); -webkit-user-select: none; user-select: none; }
+.inv-key-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.inv-key-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.inv-swatch { display: inline-block; width: 18px; height: 14px; border-radius: 3px; flex: none;
+  border: 1px solid var(--k); border-left-width: 4px; background: color-mix(in srgb, var(--k) 15%, var(--surface)); }
+.inv-swatch-group { border: 2px solid var(--accent); background: transparent; }

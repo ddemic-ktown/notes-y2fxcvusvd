@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-1630', 'Invoice groups outlined all round; rows tinted by kind, each labour type its own shade; colour key in the invoice ⋯ menu; long-press menus no longer select text'],
   ['v2026.12.09-1607', 'Day view ⋯ can hide the daily hour totals; price table search says when it only searches the filter; invoice drag line lands right when zoomed; Add to phone calendar'],
   ['v2026.12.09-1429', 'Invoice table view is full size — the whole page scrolls sideways and zooms out to show the whole sheet — with a row-number column'],
   ['v2026.12.09-1345', 'Invoice editor zooms like a picture (toolbar stays put; Keep invoice zoom in Settings); labour and material lines have their own colour outline; search bar flashes white; selecting text in a note no longer ticks boxes; Copy customer has an undo bubble'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-0945', 'Price table ⋯ → Reset table (admin): offers a full-history backup, then deletes every item and vendor'],
   ['v2026.10.03-0927', 'Price export asks Latest prices or Full history; the history file lists every entry with its date and imports straight back in'],
   ['v2026.10.03-0905', 'Price import: choose a file, accepts a one-price-per-row list (Item,Vendor,Price,Date), skips entries already in the table, counts each new item once'],
-  ['v2026.10.03-0725', 'Day view: a 📍 on each job with an address opens directions; the version number sits at the top of Settings'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -820,6 +820,14 @@ function updatePinBtn() {
 }
 // Press and hold a note on Home to pin or unpin it. The tap a hold leaves behind is eaten.
 var pinHoldAt = 0;
+// LONG PRESS LEAVES NOTHING SELECTED (v2026.12.09-1630): the browser's own hold-to-select fires
+// under the finger as a menu opens, so the selection is dropped now, a moment later,
+// and when the finger lifts.
+function clearHoldSelection() {
+  const clr = () => { try { const s = window.getSelection(); if (s && s.rangeCount && !(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName))) s.removeAllRanges(); } catch (e) {} };
+  clr(); setTimeout(clr, 60); setTimeout(clr, 300);
+  ['pointerup', 'touchend'].forEach(t => document.addEventListener(t, () => setTimeout(clr, 0), { once: true, capture: true }));
+}
 function wirePinHold(card) {
   if (!card.dataset.id || card.dataset.kind !== 'note') return;
   let timer = null, sx = 0, sy = 0;
@@ -827,7 +835,7 @@ function wirePinHold(card) {
   card.addEventListener('pointerdown', (e) => {
     if (e.button && e.button > 0) return;
     sx = e.clientX; sy = e.clientY; stop();
-    timer = setTimeout(() => { timer = null; pinHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} toggleNotePin(card.dataset.id); }, 500);
+    timer = setTimeout(() => { timer = null; pinHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} clearHoldSelection(); toggleNotePin(card.dataset.id); }, 500);
   });
   card.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => card.addEventListener(t, stop));
@@ -3404,6 +3412,7 @@ function jobIcs(j) {
 let jobMenuId = null;
 let jobMenuPhones = [];
 function openJobMenu(jobId, opts = {}) {
+  clearHoldSelection();   // v2026.12.09-1630
   const j = Storage.getJob(jobId);
   const menu = document.getElementById('job-menu');
   if (!j || !menu) return;
@@ -4986,6 +4995,7 @@ const priceHistorySub = document.getElementById('price-history-sub');
 const priceHistoryList = document.getElementById('price-history-list');
 
 function openPriceHistory(key) {
+  clearHoldSelection();   // v2026.12.09-1630
   if (!priceHistoryModal || !key) return;
   const [itemId, vendorId] = key.split('|');
   const item = Storage.listPriceItems().find(i => i.id === itemId);
@@ -7268,7 +7278,7 @@ function invWireHold(el, fn) {
     if (e.button && e.button > 0) return;
     sx = e.clientX; sy = e.clientY;
     stop();
-    timer = setTimeout(() => { timer = null; invHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} fn(); }, 500);
+    timer = setTimeout(() => { timer = null; invHoldAt = Date.now(); try { if (navigator.vibrate) navigator.vibrate(10); } catch (err) {} clearHoldSelection(); fn(); }, 500);
   });
   el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 8) stop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, stop));
@@ -7503,7 +7513,7 @@ function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : 
 // label text sits in .inv-lab, which table view hides in favour of a header row.
 function invItemHtml(it, path, ro) {
   const dis = ro ? 'disabled' : '';
-  const kind = it.hrs ? ' inv-k-labour' : (it.src === 'material' ? ' inv-k-material' : '');   // v2026.12.09-1345
+  const kind = it.hrs ? ` inv-k-labour inv-t-${it.hrs.type || 'journeyman'}` : (it.src === 'material' ? ' inv-k-material' : '');   // shade per labour type (v2026.12.09-1630)   // v2026.12.09-1345
   return `<div class="inv-line inv-item${kind}" data-path="${path}">
     ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
@@ -7521,10 +7531,21 @@ function invItemHtml(it, path, ro) {
     ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete line">✕</button>'}
   </div>`;
 }
+// A labour group takes its type's shade: the hours group's type, or the one type all its
+// lines share (v2026.12.09-1630).
+function invGroupKind(g) {
+  const its = g.items || [];
+  const allHrs = its.length && its.every(it => it.hrs);
+  if (!g.hrsGroup && !allHrs) return '';
+  const types = new Set(its.filter(it => it.hrs).map(it => it.hrs.type || 'journeyman'));
+  const t = g.hrsGroup || (types.size === 1 ? [...types][0] : '');
+  return ' inv-k-labour' + (t ? ' inv-t-' + t : '');
+}
 function invGroupHtml(g, path, ro) {
   const dis = ro ? 'disabled' : '';
-  return `<div class="inv-group" data-path="${path}">
-    <div class="inv-line inv-group-head${g.hrsGroup || ((g.items || []).length && (g.items || []).every(it => it.hrs)) ? ' inv-k-labour' : ''}" data-path="${path}">
+  const gk = invGroupKind(g);
+  return `<div class="inv-group${gk}" data-path="${path}">
+    <div class="inv-line inv-group-head${gk}" data-path="${path}">
       ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
       <div class="inv-item-body">
         <input class="inv-input inv-desc inv-group-desc c-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
