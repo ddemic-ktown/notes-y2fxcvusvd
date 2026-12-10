@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.09-1607', 'Day view ⋯ can hide the daily hour totals; price table search says when it only searches the filter; invoice drag line lands right when zoomed; Add to phone calendar'],
   ['v2026.12.09-1429', 'Invoice table view is full size — the whole page scrolls sideways and zooms out to show the whole sheet — with a row-number column'],
   ['v2026.12.09-1345', 'Invoice editor zooms like a picture (toolbar stays put; Keep invoice zoom in Settings); labour and material lines have their own colour outline; search bar flashes white; selecting text in a note no longer ticks boxes; Copy customer has an undo bubble'],
   ['v2026.12.07-0808', 'Pin notes to Home (hold a note, or the note ⋯ menu): pinned notes stay at the top of their section; the top bar is all icons; day view hour tallies lose the Hours heading'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-0927', 'Price export asks Latest prices or Full history; the history file lists every entry with its date and imports straight back in'],
   ['v2026.10.03-0905', 'Price import: choose a file, accepts a one-price-per-row list (Item,Vendor,Price,Date), skips entries already in the table, counts each new item once'],
   ['v2026.10.03-0725', 'Day view: a 📍 on each job with an address opens directions; the version number sits at the top of Settings'],
-  ['v2026.10.02-2217', 'The nav bar has the top line to itself on every screen; each screen’s own buttons moved down beside its search'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2128,9 +2128,15 @@ function showCalendarDay(dateStr) {
 // jobs — their pill, the total, then (billable / not billable). Follows the filter,
 // like the jobs above it. The same hours are already on the job pills for anyone who
 // can see the job; customers don't get it.
+// DAILY HOUR TOTALS can be switched off in the day view's ⋯ menu; remembered on this
+// device (v2026.12.09-1607).
+function dayTotalsOn() { try { return localStorage.getItem('na-day-totals') !== 'off'; } catch (e) { return true; } }
+var lastDayHoursJobs = [];
 function renderDayHours(jobs) {
   const box = document.getElementById('cal-day-hours');
   if (!box) return;
+  lastDayHoursJobs = jobs || [];
+  if (!dayTotalsOn()) { box.hidden = true; box.innerHTML = ''; return; }
   const tot = new Map();
   if (!isCustomerRole()) {
     jobs.filter(j => !j.noWork)
@@ -3434,9 +3440,9 @@ function openJobMenu(jobId, opts = {}) {
   const gcal = document.getElementById('job-menu-gcal');
   const ics = document.getElementById('job-menu-ics');
   const apple = isAppleMobile();
-  // Phones say "Add to calendar"; a computer names Google Calendar.
+  // Phones say "Add to phone calendar"; a computer names Google Calendar. (v2026.12.09-1607)
   gcal.hidden = apple; ics.hidden = !apple;
-  if (!apple) { gcal.href = googleCalendarUrl(j); gcal.textContent = isPhoneWidth() ? 'Add to calendar' : 'Add to Google Calendar'; }
+  if (!apple) { gcal.href = googleCalendarUrl(j); gcal.textContent = isPhoneWidth() ? 'Add to phone calendar' : 'Add to Google Calendar'; }
   const dir = document.getElementById('job-menu-dir');
   dir.hidden = !j.address || j.noWork;
   if (j.address) dir.href = mapsUrl(j.address);
@@ -4529,6 +4535,9 @@ function renderPriceTable() {
   }
   const filterOffBtn = document.getElementById('price-filter-off');
   if (filterOffBtn) filterOffBtn.hidden = priceFilterMode !== 'on';
+  // Say so when the search only looks inside the filter (v2026.12.09-1607).
+  const pSearch = document.getElementById('price-search');
+  if (pSearch) pSearch.placeholder = priceFilterMode === 'on' ? 'Search filtered items only…' : 'Search items…';
   // Hide the ⋯ button when every item inside it is hidden
   const moreWrap = priceMoreBtn ? priceMoreBtn.closest('.editor-more-wrap') : null;
   if (moreWrap) {
@@ -7657,8 +7666,12 @@ function invDragTo(y) {
   const box = document.getElementById('inv-lines');
   if (!best) { invDrag.mark.hidden = true; return; }
   invDrag.mark.hidden = false;
-  invDrag.mark.style.top = (best.y - box.getBoundingClientRect().top - 1) + 'px';
-  invDrag.mark.style.left = best.inGroup ? '28px' : '0';
+  // Slots are screen positions; the line sits in the list's own (possibly zoomed) space,
+  // so the distance is divided by the zoom (v2026.12.09-1607).
+  const r = box.getBoundingClientRect();
+  const scale = box.offsetHeight ? r.height / box.offsetHeight : 1;
+  invDrag.mark.style.top = ((best.y - r.top) / (scale || 1) - 1) + 'px';
+  invDrag.mark.style.left = best.inGroup ? (box.classList.contains('inv-table') ? '50px' : '28px') : '0';
 }
 function invStartDrag(row, x, y, pointerId) {
   const isGroup = row.classList.contains('inv-group-head');
@@ -14491,6 +14504,22 @@ function showMyHours() {
   if (el) el.addEventListener('change', renderMyHours);
 });
 
+// Day view ⋯ › Hide / Show daily hour totals (v2026.12.09-1607).
+(() => {
+  const b = document.getElementById('calday-totals-btn');
+  const more = document.getElementById('calday-more-btn');
+  if (!b || !more) return;
+  more.addEventListener('click', () => {
+    b.hidden = isCustomerRole();
+    b.textContent = dayTotalsOn() ? 'Hide daily hour totals' : 'Show daily hour totals';
+  });
+  b.addEventListener('click', () => {
+    try { localStorage.setItem('na-day-totals', dayTotalsOn() ? 'off' : 'on'); } catch (e) {}
+    const dd = document.getElementById('calday-more-dropdown');
+    if (dd) dd.hidden = true;
+    renderDayHours(lastDayHoursJobs);
+  });
+})();
 // Calendar ⋯ › Hours (v2026.10.01-2308). Visibility is decided as the menu opens, so it
 // always follows the Features switch and the role without extra wiring.
 (() => {
