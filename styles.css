@@ -3930,3 +3930,8 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 /* v2026.12.10-2046: a fold arrow you can see and hit. */
 .inv-fold { font-size: 20px; color: var(--accent); padding: 4px 8px; min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
 .inv-table .inv-fold { font-size: 18px; min-width: 28px; min-height: 28px; padding: 2px 4px; }
+
+/* v2026.12.10-2238: same button, the chevron fills it. */
+.inv-fold { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 3px; }
+.inv-fold svg { width: 100%; height: 100%; display: block; }
+.inv-table .inv-fold { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 2px; }

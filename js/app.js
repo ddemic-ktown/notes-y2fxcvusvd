@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.10-2238', 'Invoice group fold arrow is a big chevron filling its button'],
   ['v2026.12.10-2046', 'Calendar icon shows a month grid or a day page to match the view, and tapping it in the calendar switches between them; bigger invoice group fold arrow'],
   ['v2026.12.09-2220', 'Invoice groups: corner handle to take in or let go of lines, fold arrow to collapse; hours lines show Type, Name and Date separately; table view rows on two lines (switch in ⋯)'],
   ['v2026.12.09-1707', 'Invoice group markup fills into its lines instead of stacking; a line whose markup you type is outlined and keeps it; erase it to rejoin the group'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1029', 'Price table sort cycles Custom → A–Z → Latest; A–Z is view-only like Latest'],
   ['v2026.10.03-1020', 'An update shows Updating to vX… on the loading screen instead of a silent reload'],
   ['v2026.10.03-1010', 'Price table: the button that applies your ticks now reads Apply filter'],
-  ['v2026.10.03-1004', 'Price history fills the whole screen on phones; computers keep the bottom sheet'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7581,7 +7581,7 @@ function invGroupHtml(g, path, ro) {
       ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
       <div class="inv-item-body">
         <span class="inv-gdesc c-desc">
-          <button type="button" class="inv-fold" aria-label="${g.collapsed ? 'Expand group' : 'Collapse group'}">${g.collapsed ? '▸' : '▾'}</button>
+          <button type="button" class="inv-fold" aria-label="${g.collapsed ? 'Expand group' : 'Collapse group'}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="${g.collapsed ? 'M8 4l8 8-8 8' : 'M4 8l8 8 8-8'}"/></svg></button>
           <input class="inv-input inv-desc inv-group-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
           ${g.collapsed ? `<span class="inv-fold-count">${(g.items || []).length}</span>` : ''}
         </span>
