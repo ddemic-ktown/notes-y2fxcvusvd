@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.10-2046', 'Calendar icon shows a month grid or a day page to match the view, and tapping it in the calendar switches between them; bigger invoice group fold arrow'],
   ['v2026.12.09-2220', 'Invoice groups: corner handle to take in or let go of lines, fold arrow to collapse; hours lines show Type, Name and Date separately; table view rows on two lines (switch in ⋯)'],
   ['v2026.12.09-1707', 'Invoice group markup fills into its lines instead of stacking; a line whose markup you type is outlined and keeps it; erase it to rejoin the group'],
   ['v2026.12.09-1630', 'Invoice groups outlined all round; rows tinted by kind, each labour type its own shade; colour key in the invoice ⋯ menu; long-press menus no longer select text'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1020', 'An update shows Updating to vX… on the loading screen instead of a silent reload'],
   ['v2026.10.03-1010', 'Price table: the button that applies your ticks now reads Apply filter'],
   ['v2026.10.03-1004', 'Price history fills the whole screen on phones; computers keep the bottom sheet'],
-  ['v2026.10.03-0945', 'Price table ⋯ → Reset table (admin): offers a full-history backup, then deletes every item and vendor'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8627,6 +8627,17 @@ function getScreenNavs() {
       // Day view highlights Calendar too, but tapping it there goes back to the
       // calendar grid instead of doing nothing (v2026.10.26-0852).
       const dayToGrid = b && b.dataset.nav === 'calendar' && calendarDayView && calendarDayView.classList.contains('active');
+      // …and in month view it opens a day (v2026.12.10-2046): today if it's in the month shown,
+      // else the day last opened if it is, else the 1st.
+      const cvEl = document.getElementById('calendar-view');
+      const gridToDay = b && b.dataset.nav === 'calendar' && cvEl && cvEl.classList.contains('active');
+      if (gridToDay) {
+        const cur = calCursor instanceof Date ? calCursor : new Date();
+        const ym = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`;
+        const today = ymd(new Date());
+        showCalendarDay(today.startsWith(ym) ? today : (calSelectedDate && calSelectedDate.startsWith(ym) ? calSelectedDate : ym + '-01'));
+        return;
+      }
       if (!b || (b.classList.contains('active') && !dayToGrid)) return;
       if (b.dataset.nav !== 'home' && editorView.classList.contains('active')) rememberNoteForBack();
       if (b.dataset.nav === 'home') { if (editorView.classList.contains('active')) commitAndCleanupEditor(); goHome(); return; }
@@ -8649,6 +8660,24 @@ function fitNavLabels() {
   });
 }
 window.addEventListener('resize', () => requestAnimationFrame(fitNavLabels));
+// CALENDAR NAV ICON (v2026.12.10-2046): a month grid in month view, a day page in day view;
+// elsewhere, whichever the calendar would open to (the last view, if recent).
+function calNavKind() {
+  if (calendarDayView && calendarDayView.classList.contains('active')) return 'day';
+  const cv = document.getElementById('calendar-view');
+  if (cv && cv.classList.contains('active')) return 'month';
+  try {
+    const st = JSON.parse(localStorage.getItem('na-cal-memory') || 'null');
+    if (st && st.view === 'day' && Date.now() - (Number(st.at) || 0) < CAL_MEMORY_MS) return 'day';
+  } catch (e) {}
+  return 'month';
+}
+function calNavIcon(kind) {
+  const inner = kind === 'day'
+    ? '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h10M7 17.5h6"/>'
+    : '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 17.5h.01M12 17.5h.01M16.5 17.5h.01"/>';
+  return `<svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
 function markActiveNav() {
   requestAnimationFrame(fitNavLabels);
   const active = {
@@ -8660,6 +8689,10 @@ function markActiveNav() {
   const key = cur ? active[cur.id] : null;
   document.querySelectorAll('.home-nav-btn').forEach(b => {
     b.classList.toggle('active', !!key && b.dataset.nav === key);
+  });
+  const kind = calNavKind();
+  document.querySelectorAll('.home-nav-btn[data-nav="calendar"]').forEach(b => {
+    if (b.dataset.cal !== kind) { b.dataset.cal = kind; b.innerHTML = calNavIcon(kind); }
   });
 }
 // Follow screen changes without touching every show* function.
