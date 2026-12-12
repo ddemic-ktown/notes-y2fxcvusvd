@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0659', 'Invoice: a line with no quantity or price is a memo (no 0s); descriptions continue - and ☐ lists, a tap ticks a box, ☐ Checkbox in description in ⋯, boxes print on the PDF; Invoice visible to customer on the right; room to scroll at any zoom (invoice and note). Shared-with pills show who opened the note last first. Nav buttons outlined inside a section; one ⋯ or + menu at a time, and a tap outside only closes it; pinned notes move with ↑ ↓ in Layout (Done Layout); a second nav tap gives the starting view without an extra Back step'],
   ['v2026.12.12-0011', 'Invoice: Status, History, then Invoice visible to customer'],
   ['v2026.12.12-0006', 'Invoices: Deposit received under the totals, with Balance due on the invoice, PDF, preview and list; Visible to customer sits beside the status and turns on when the invoice is Sent. Back closes the PDF preview, an open ⋯ or + menu, and calendar search results first; Back from a customer opened on Home returns Home'],
   ['v2026.12.11-2320', 'Employees see the job address first on notes (cards and inside the note), the customer’s name under it; invoice status history; Earlier invoices shows while typing the number, highest first'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2013', 'Hours: pick one customer, and switch the totals between By person and By customer (billable, not billable, total; tap for who)'],
   ['v2026.10.03-2008', 'Home + menu has New job — opens the job editor over Home; after saving, a bubble offers the calendar'],
   ['v2026.10.03-1909', 'Deleting a note, customer, price item, supplier, price or file no longer asks — it happens at once with a tap to undo'],
-  ['v2026.10.03-1749', 'Job editor: closing with unsaved changes or deleting no longer asks — a bubble offers tap to go back / tap to undo'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -812,6 +812,44 @@ function toggleNotePin(id) {
   redraw();
   showActionToast(was ? 'Unpinned — tap to undo' : '📌 Pinned to Home — tap to undo', () => { setNotePinned(id, was); redraw(); });
 }
+// ORDER OF PINS (v2026.12.12-0659): in Layout, ↑ ↓ on a pinned note swap it with the next pin shown in its section.
+function movePinnedNote(id, dir, shown) {
+  const i = shown.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= shown.length) return;
+  const a = getPinnedNotes();
+  const ai = a.indexOf(id), aj = a.indexOf(shown[j]);
+  if (ai < 0 || aj < 0) return;
+  [a[ai], a[aj]] = [a[aj], a[ai]];
+  try { localStorage.setItem('na-pinned-notes', JSON.stringify(a)); } catch (e) {}
+  pushUserPrefs();
+}
+function addPinMoveCtrls() {
+  const pins = getPinnedNotes();
+  if (!pins.length || !notesList) return;
+  const groups = { cust: [], gen: [] };
+  notesList.querySelectorAll('.note-card[data-kind="note"][data-id]').forEach(c => {
+    const n = pins.includes(c.dataset.id) ? Storage.getNote(c.dataset.id) : null;
+    if (n) groups[n.customerId ? 'cust' : 'gen'].push(c);
+  });
+  Object.values(groups).forEach(list => {
+    const shown = list.map(c => c.dataset.id);
+    list.forEach((c, i) => {
+      const s = document.createElement('span');
+      s.className = 'pin-ctrls';
+      s.innerHTML = `<button type="button" class="section-ctrl" data-pin-dir="-1" aria-label="Move pinned note up"${i ? '' : ' disabled'}>↑</button>`
+        + `<button type="button" class="section-ctrl" data-pin-dir="1" aria-label="Move pinned note down"${i < list.length - 1 ? '' : ' disabled'}>↓</button>`;
+      s.addEventListener('pointerdown', (e) => e.stopPropagation());   // not a hold-to-pin
+      s.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const b = e.target.closest('[data-pin-dir]');
+        if (!b || b.disabled) return;
+        movePinnedNote(c.dataset.id, Number(b.dataset.pinDir), shown);
+        renderNotesList();
+      });
+      c.appendChild(s);
+    });
+  });
+}
 function pinMark(n) { return isNotePinned(n.id) ? '<span class="pin-mark" title="Pinned to Home" aria-label="Pinned">📌</span>' : ''; }
 function updatePinBtn() {
   const b = document.getElementById('pin-note-btn');
@@ -1065,7 +1103,10 @@ function applyBackPos() {
 // What Back just left (v2026.12.12-0006): a Back that only closes a menu puts that entry back.
 let histTop = history.state, histPrev = null;
 const _pushState = history.pushState.bind(history);
+// A second tap on a nav button redraws its own screen on the SAME Back step (v2026.12.12-0659).
+let navReplaceNext = false;
 history.pushState = (...args) => {
+  if (navReplaceNext) { navReplaceNext = false; history.replaceState(...args); return; }
   const state = args[0];
   histTop = state;
   if (state && state.screen === 'home') appHistoryDepth = 0;
@@ -5615,6 +5656,29 @@ moreMenus.forEach(({ btn, drop }) => {
   });
 });
 
+// ONE MENU AT A TIME (v2026.12.12-0659). With a ⋯ or + menu open, a tap anywhere outside it only closes it:
+// nothing under the tap reacts — another menu's button included — and the next tap works.
+// Capture phase on the document, so it runs before every other handler.
+(() => {
+  const openMenus = () => Array.from(document.querySelectorAll('.editor-more-dropdown, .fab-menu')).filter(m => !m.hidden);
+  let swallowUntil = 0;
+  document.addEventListener('pointerdown', (e) => {
+    const open = openMenus();
+    if (!open.length || open.some(m => m.contains(e.target))) return;
+    open.forEach(m => { m.hidden = true; });
+    swallowUntil = Date.now() + 700;
+    e.stopPropagation();   // no preventDefault: a scroll may start here
+  }, true);
+  const swallow = (e) => {
+    if (Date.now() >= swallowUntil) return;
+    if (e.type === 'click') swallowUntil = 0;
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+  };
+  document.addEventListener('mousedown', swallow, true);   // also keeps a box from taking focus
+  document.addEventListener('click', swallow, true);
+})();
+
 // Every ⋯ dropdown in the app, closed in one call — used on navigation and
 // before a tutorial starts, since an open menu would sit over the very thing
 // the first bubble points at.
@@ -6915,6 +6979,7 @@ function showEditor(record, type, cursorHint) {
   currentId = record.id;
   currentType = type;
   currentIsDefault = !!record.isDefault;
+  if (type === 'note') Storage.markNoteSeen(record.id);   // for the shared-with pills (v2026.12.12-0659)
   { // Employees: the job address at the top (v2026.12.11-2320)
     const al = document.getElementById('editor-addr-line');
     const addr = type === 'note' ? employeeNoteAddress(record) : '';
@@ -7294,6 +7359,9 @@ function invGroupAuto(g) {
 function invGroupHasTotal(g) { return g.total !== null && g.total !== undefined && g.total !== ''; }
 function invGroupTotal(g) { return invGroupHasTotal(g) ? invRound(g.total) : invGroupAuto(g); }
 function invGroupOff(g) { return invGroupHasTotal(g) && Math.abs(invRound(g.total) - invGroupAuto(g)) >= 0.005; }
+// MEMO (v2026.12.12-0659): an item with no quantity or no price is a note on the invoice — description only.
+function invIsMemo(it) { return !!it && it.kind !== 'group' && !it.hrs && !it.blank && (!invVal(it.qty) || !invVal(it.price)); }
+function invNumStr0(v) { return Number(v) === 0 ? '' : invNumStr(v); }
 function invLineAmount(l) { return l.kind === 'group' ? invGroupTotal(l) : invItemAmount(l); }
 function invTotals(inv) {
   const subtotal = invRound((inv.lines || []).reduce((t, l) => t + invLineAmount(l), 0));
@@ -7653,18 +7721,26 @@ function navTo(key) {
   saveNavMemory();   // before the editor is tidied away
   if (editorView.classList.contains('active')) { if (key === 'home' || here) commitAndCleanupEditor(); else rememberNoteForBack(); }
   if (here) {
-    // Second tap: the starting view.
+    // Second tap: the starting view — at the top, search cleared (v2026.12.12-0659). On the section's own
+    // screen it takes no extra Back step; from a screen inside it, it's an ordinary move.
+    const curEl = document.querySelector('.screen.active');
+    const onMain = !!curEl && NAV_MAIN_SCREENS.has(curEl.id);
+    const same = (fn) => { navReplaceNext = onMain; try { fn(); } finally { navReplaceNext = false; } };
+    clearAllSearches();
+    const invQ = document.getElementById('invoices-search');
+    if (invQ && invQ.value) invQ.value = '';
+    resetScrollMemory();
     if (key === 'home') { navMemSet('home', null); goHome(); window.scrollTo(0, 0); }
-    else if (key === 'customers') { navMemSet('customers', null); setTimeout(showCustomers, 0); }
+    else if (key === 'customers') { navMemSet('customers', null); setTimeout(() => { same(showCustomers); window.scrollTo(0, 0); }, 0); }
     else if (key === 'calendar') {
       try { localStorage.removeItem('na-cal-memory'); } catch (e) {}
       calCursor = new Date(); calScrollAnchor = null;
-      showCalendar(); calBackToToday();
+      same(showCalendar); calBackToToday();
     } else if (key === 'price') {
-      showPriceTable();
+      same(showPriceTable);
       if (priceScrollEl) requestAnimationFrame(() => { priceScrollEl.scrollTop = 0; priceScrollEl.scrollLeft = 0; });
-    } else if (key === 'invoices') { forgetInvMemory(); showInvoices(); }
-    else if (key === 'myhours') showMyHours();
+    } else if (key === 'invoices') { forgetInvMemory(); same(showInvoices); window.scrollTo(0, 0); }
+    else if (key === 'myhours') { same(showMyHours); window.scrollTo(0, 0); }
     return;
   }
   const m = navMemGet(key);
@@ -7739,7 +7815,8 @@ function renderInvoiceEditor() {
   renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
     { label: `INV ${d.number || '—'}` }]);
   const delBtn = document.getElementById('inv-delete-btn');
-  if (delBtn) delBtn.hidden = ro;   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
+  if (delBtn) delBtn.hidden = ro;
+  { const cb = document.getElementById('inv-desc-box-btn'); if (cb) cb.hidden = ro; }   // v2026.12.12-0659   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
   const dis = ro ? 'disabled' : '';
   document.getElementById('inv-fields').innerHTML = `
     <div class="inv-field">
@@ -7914,8 +7991,8 @@ function invItemHtml(it, path, ro) {
     <div class="inv-item-body">
       ${top}
       <div class="inv-nums">
-        <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
-        <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
+        <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr0(it.qty)}" ${dis} /></label>
+        <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr0(it.price)}" ${dis} /></label>
         <label class="inv-um c-um${umShow ? ' inv-show' : ''}"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
         <label class="c-mk${mkShow ? ' inv-show' : ''}"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
         <span class="inv-amount c-amt" data-amount></span>
@@ -7924,6 +8001,95 @@ function invItemHtml(it, path, ro) {
     </div>
     ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete line">✕</button>'}
   </div>`;
+}
+// DESCRIPTIONS FOLLOW THE NOTE RULES (v2026.12.12-0659): Enter after "- " or "☐ " starts the next one (an
+// empty one ends the list), a tap on a box ticks it, and ☐ Checkbox in description (⋯) boxes
+// the lines of the last description you were in.
+var invLastDesc = null;   // { path, start, end }
+function invDescAt(path) {
+  const row = document.querySelector(`#inv-lines .inv-item[data-path="${path}"]`);
+  return row ? row.querySelector('textarea.inv-desc') : null;
+}
+function invDescChanged(t) { t.dispatchEvent(new Event('input', { bubbles: true })); }
+(() => {
+  const box = document.getElementById('inv-lines');
+  if (!box) return;
+  const isDesc = (t) => t && t.matches && t.matches('textarea.inv-desc') && !t.disabled;
+  box.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (e.key !== 'Enter' || e.shiftKey || !isDesc(t) || t.selectionStart !== t.selectionEnd) return;
+    const val = t.value, pos = t.selectionStart;
+    const ls = lineStartAt(val, pos);
+    const cur = val.substring(ls, pos);
+    const m = cur.match(/^([-–]\s|☐\s|☑\s)/);
+    if (!m) return;
+    e.preventDefault();
+    if (cur === m[0]) {
+      t.value = val.substring(0, ls) + val.substring(pos);
+      t.setSelectionRange(ls, ls);
+    } else {
+      const ins = '\n' + (m[0].startsWith('☑') ? '☐ ' : m[0]);
+      t.value = val.substring(0, pos) + ins + val.substring(pos);
+      t.setSelectionRange(pos + ins.length, pos + ins.length);
+    }
+    invDescChanged(t);
+  });
+  // A tap on a box must not open the keyboard: read-only for the tap, like a note.
+  let roTimer = null;
+  const unRo = (t) => { clearTimeout(roTimer); if (t) t.readOnly = false; };
+  box.addEventListener('pointerdown', (e) => {
+    const t = e.target;
+    if (!isDesc(t) || e.pointerType === 'mouse' || document.activeElement === t || !/[☐☑]/.test(t.value)) return;
+    t.readOnly = true;
+    clearTimeout(roTimer);
+    roTimer = setTimeout(() => { t.readOnly = false; }, 700);
+  }, { passive: true });
+  box.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!isDesc(t)) return;
+    const wasRo = t.readOnly;
+    const val = t.value, pos = t.selectionStart;
+    let done = false;
+    if (pos != null && pos === t.selectionEnd) {
+      const ls = lineStartAt(val, pos);
+      const head = val.substring(ls, ls + 2);
+      let le = val.indexOf('\n', ls);
+      if (le === -1) le = val.length;
+      if (pos - ls <= 2 && (head === '☐ ' || head === '☑ ') && val.substring(ls + 2, le).trim()) {
+        t.value = val.substring(0, ls) + (head === '☐ ' ? '☑ ' : '☐ ') + val.substring(ls + 2);
+        t.setSelectionRange(pos, pos);
+        invDescChanged(t);
+        done = true;
+      }
+    }
+    unRo(t);
+    if (wasRo && !done) { t.blur(); t.focus(); if (pos != null) t.setSelectionRange(pos, pos); }
+    else if (done && wasRo) t.blur();
+  });
+  box.addEventListener('focusout', (e) => {
+    const t = e.target;
+    if (!isDesc(t)) return;
+    const row = t.closest('[data-path]');
+    if (row) invLastDesc = { path: row.dataset.path, start: t.selectionStart, end: t.selectionEnd };
+  });
+})();
+function invCheckboxInDesc() {
+  const t = invLastDesc && invDescAt(invLastDesc.path);
+  if (!t || t.disabled) { showActionToast('Tap into a description first, then choose this.'); return; }
+  const val = t.value;
+  const s0 = Math.min(invLastDesc.start || 0, val.length), s1 = Math.min(invLastDesc.end || 0, val.length);
+  const ls = lineStartAt(val, s0);
+  let probe = s1;
+  if (s1 > s0 && val[s1 - 1] !== '\n') probe = s1 - 1;
+  let le = val.indexOf('\n', probe);
+  if (le === -1) le = val.length;
+  const re = /^[☐☑] /;
+  const lines = val.substring(ls, le).split('\n');
+  const all = lines.every(l => re.test(l));
+  const block = (all ? lines.map(l => l.replace(re, '')) : lines.map(l => re.test(l) ? l : '☐ ' + l)).join('\n');
+  t.value = val.substring(0, ls) + block + val.substring(le);
+  invLastDesc.start = invLastDesc.end = ls + block.length;
+  invDescChanged(t);
 }
 var invOpenRows = new Set();   // lines tapped open (v2026.12.11-2150) — this visit only
 // A labour group takes its type's shade: the hours group's type, or the one type all its
@@ -8009,7 +8175,7 @@ function refreshInvComputed() {
   document.querySelectorAll('#inv-lines .inv-item').forEach(row => {
     const it = invGet(row.dataset.path);
     const a = row.querySelector('[data-amount]');
-    if (it && a) a.textContent = invMoney(invItemAmount(it));
+    if (it && a) a.textContent = invIsMemo(it) ? '' : invMoney(invItemAmount(it));
   });
   document.querySelectorAll('#inv-lines .inv-group').forEach(el => {
     const g = invGet(el.dataset.path);
@@ -8443,6 +8609,7 @@ function invEndDrag(drop) {
   on('inv-preview-close', 'click', () => invPreviewClose());
   on('inv-preview-pdf', 'click', () => { if (invPreviewCtx) invMakePdf(invPreviewCtx.m); });   // v2026.12.11-2233
   on('inv-preview-email', 'click', () => { if (invPreviewCtx && invPreviewCtx.d) invEmail(invPreviewCtx.d); });
+  on('inv-desc-box-btn', 'click', () => invCheckboxInDesc());   // v2026.12.12-0659
   on('inv-email-btn', 'click', () => {
     const dd = document.getElementById('invoice-more-dropdown');
     if (dd) dd.hidden = true;
@@ -9134,6 +9301,7 @@ function invPrintModel(d) {
       return;
     }
     if (l.blank) { rows.push({ qty: '', desc: '', um: '', unit: '', amount: '' }); return; }   // v2026.12.11-1625
+    if (invIsMemo(l)) { rows.push({ qty: '', desc: l.desc || '', um: '', unit: '', amount: '' }); return; }   // v2026.12.12-0659
     rows.push({ qty: String(invRound(l.qty)), desc: l.desc || '', um: l.um || '', unit: invMoney2(invItemUnitSell(l)), amount: invMoney2(invItemAmount(l)) });
   });
   const clean = rows.map(r => (r.q === undefined ? r : { qty: String(invRound(r.q)), desc: r.desc, um: r.um, unit: invMoney2(r.u), amount: invMoney2(r.a) }));
@@ -9440,6 +9608,8 @@ function calNavIcon(kind) {
     : '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 17.5h.01M12 17.5h.01M16.5 17.5h.01"/>';
   return `<svg class="nav-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
 }
+var NAV_MAIN_SCREENS = new Set(['list-view', 'customers-view', 'calendar-view', 'calendar-day-view',
+  'price-view', 'invoices-view', 'myhours-view']);
 function markActiveNav() {
   requestAnimationFrame(fitNavLabels);
   const active = {
@@ -9448,9 +9618,14 @@ function markActiveNav() {
     'myhours-view': 'myhours', 'invoices-view': 'invoices', 'invoice-view': 'invoices',
   };
   const cur = document.querySelector('.screen.active');
-  const key = cur ? active[cur.id] : null;
+  let key = cur ? active[cur.id] : null;
+  try { key = navSectionNow() || key; } catch (e) {}
+  // Solid on a section's own screen, outlined on a screen inside it (v2026.12.12-0659).
+  const main = !!cur && NAV_MAIN_SCREENS.has(cur.id);
   document.querySelectorAll('.home-nav-btn').forEach(b => {
-    b.classList.toggle('active', !!key && b.dataset.nav === key);
+    const on = !!key && b.dataset.nav === key;
+    b.classList.toggle('active', on && main);
+    b.classList.toggle('active-sub', on && !main);
   });
   const kind = calNavKind();
   document.querySelectorAll('.home-nav-btn[data-nav="calendar"]').forEach(b => {
@@ -9666,6 +9841,7 @@ function renderNotesList() {
   void customersCard; void calendarCard; void priceCard;
   const navRow = '';
   notesList.innerHTML = gettingStartedCardsHtml() + navRow + pinnedBlock + olderHtml + orphanCard;
+  addPinMoveCtrls();
 
   applyLayoutMode();
   wireGettingStartedCards(notesList);
@@ -10017,11 +10193,20 @@ function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
 // invoice): the content keeps its natural height, the pan scrolls both ways, the point
 // under the fingers stays put in both directions, and a ResizeObserver keeps the scroll
 // room right as lines are added while zoomed.
-function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '', fluid = false } = {}) {
+// keepRoom (v2026.12.12-0659): the half screen of room under the last line stays half a screen at any zoom —
+// zoomed out it used to shrink with the page.
+function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '', fluid = false, keepRoom = false } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
   if (!content) return;
   let z = 1, base = null, cp = null, swallowUntil = 0, tx = 0;
+  const roomPx = () => (keepRoom && z < 1 ? (parseFloat(getComputedStyle(content).paddingBottom) || 0) * (1 - z) : 0);
+  const scrollerRoom = () => {
+    const sc = keepRoom && scroller ? scroller() : null;
+    if (!sc) return;
+    sc.style.paddingBottom = '';
+    if (z < 1) sc.style.paddingBottom = ((parseFloat(getComputedStyle(sc).paddingBottom) || 0) / z) + 'px';
+  };
   const apply = (nz, fx, fy) => {
     nz = Math.max(min, Math.min(max, nz));
     if (Math.abs(nz - 1) < 0.02) {
@@ -10032,6 +10217,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
       pan.classList.remove('magnified', 'shrunk');
       content.style.width = content.style.height = content.style.transform = '';
       sizer.style.width = sizer.style.height = '';
+      scrollerRoom();
       if (keepY !== null) { pan.scrollTop = Math.max(0, keepY); pan.scrollLeft = Math.max(0, keepX); }
       return;
     }
@@ -10046,7 +10232,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
       content.style.height = '';
       const h = content.offsetHeight, sw = content.offsetWidth * z;   // layout size — transforms don't change it
       pan.classList.toggle('shrunk', z < 1); pan.classList.toggle('magnified', z > 1);
-      sizer.style.height = (h * z) + 'px';
+      sizer.style.height = (h * z + roomPx()) + 'px';
       if (sw <= base.w) {
         tx = keepWidth ? Math.max(0, Math.min(base.w - sw, fx - px * z)) : 0;
         sizer.style.width = base.w + 'px';
@@ -10072,6 +10258,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
       z = nz;
       pan.classList.remove('magnified');
       pan.classList.add('shrunk');
+      scrollerRoom();
       content.style.width = (keepWidth ? base.w : base.w / z) + 'px';
       content.style.height = (base.h / z) + 'px';
       content.style.transform = `translate(${tx}px, 0) scale(${z})`;
@@ -10087,6 +10274,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     z = nz;
     pan.classList.remove('shrunk');
     pan.classList.add('magnified');
+    scrollerRoom();
     content.style.width = base.w + 'px';
     content.style.height = base.h + 'px';
     content.style.transform = `scale(${z})`;
@@ -10147,7 +10335,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
   if (fluid && window.ResizeObserver) new ResizeObserver(() => {
     if (z === 1 || !base) return;
-    sizer.style.height = (content.offsetHeight * z) + 'px';
+    sizer.style.height = (content.offsetHeight * z + roomPx()) + 'px';
     if (!tx) sizer.style.width = Math.max(base.w, content.offsetWidth * z) + 'px';
   }).observe(content);
   return {
@@ -10164,7 +10352,7 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
 var calMagnify = setupMagnify(document.getElementById('cal-zoom-pan'),
   { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll'), keepKey: 'na-keep-cal-zoom' });
 var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
-  { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom' });
+  { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom', keepRoom: true });
 // FINISHING TYPING (v2026.12.11-2233): in the invoice, a tap on anything that isn't a box
 // closes the keyboard — and that tap does nothing else (no opening a line's boxes).
 (() => {
@@ -10188,7 +10376,7 @@ var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
 var invPreviewMagnify = setupMagnify(document.getElementById('inv-preview-pan'),   // v2026.12.11-1625
   { keepWidth: true, fluid: true, max: 5, min: 0.5 });
 var invMagnify = setupMagnify(document.getElementById('invoice-zoom-pan'),   // v2026.12.09-1345
-  { keepWidth: true, fluid: true, keepKey: 'na-keep-inv-zoom' });
+  { keepWidth: true, fluid: true, keepKey: 'na-keep-inv-zoom', keepRoom: true });
 { const r = document.getElementById('setting-resume-mins');   // v2026.12.11-2308
   if (r) r.addEventListener('change', () => {
     let v = Math.round(parseFloat(r.value));
@@ -10472,7 +10660,7 @@ const layoutBtn = document.getElementById('layout-btn');
 function applyLayoutMode() {
   if (notesList) notesList.classList.toggle('layout-mode', homeLayoutMode);
   if (layoutBtn) {
-    layoutBtn.textContent = homeLayoutMode ? 'Done' : 'Layout';
+    layoutBtn.textContent = homeLayoutMode ? 'Done Layout' : 'Layout';
     layoutBtn.setAttribute('aria-pressed', String(homeLayoutMode));
     layoutBtn.classList.toggle('active', homeLayoutMode);
   }
@@ -13278,6 +13466,7 @@ function sharedNames(note) {
     });
     return hits.length === 1 ? hits[0].id : null;   // ambiguous → no guess
   };
+  const seen = Storage.noteSeenAt(note.id);
   return note.assignedTo.map(uid => Storage.getMember(uid))
     .filter(m => m && (m.role === 'employee' || m.role === 'customer'))
     .map(m => {
@@ -13289,8 +13478,11 @@ function sharedNames(note) {
       }
       if (!name && m.name) name = String(m.name).trim().split(/\s+/)[0];
       if (!name) name = String(m.email || '').split('@')[0] || '?';   // as before
-      return { name, emp };
-    });
+      return { name, emp, uid: m.uid };
+    })
+    // Who opened it last comes first (v2026.12.12-0659); nobody on record keeps the shared order.
+    .map((x, i) => ({ ...x, i, at: seen[x.uid] || '' }))
+    .sort((a, b) => b.at.localeCompare(a.at) || a.i - b.i);
 }
 function sharedPillsInner(note) {
   return sharedNames(note).map(({ name, emp }) =>
@@ -16078,7 +16270,7 @@ function tutorialSteps(part) {
         {
           screen: 'home',
           target: () => document.querySelector('#notes-list .home-pinned'),
-          text: 'Tap any card to open the note. Press and hold a note to pin it to the top of its section — 📌 marks it; hold again to unpin.',
+          text: 'Tap any card to open the note. Press and hold a note to pin it to the top of its section — 📌 marks it; hold again to unpin. In Layout (⋯ menu), the ↑ ↓ arrows on a pinned note change the order of your pins.',
         },
       ],
     };

@@ -4070,3 +4070,9 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-status-line { flex-wrap: wrap; gap: 8px 12px; }
 .inv-share-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
 .inv-share-inline input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
+
+/* v2026.12.12-0659 */
+.inv-share-inline { margin-left: auto; }
+.home-nav-btn.active-sub { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pin-ctrls { display: none; }
+#notes-list.layout-mode .pin-ctrls { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }

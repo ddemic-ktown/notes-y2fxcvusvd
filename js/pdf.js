@@ -328,7 +328,15 @@ export function invoiceDoc(m, look = {}) {
     let y = TABLE_TOP + HEAD_H + 11;
     pageRows.forEach(r => {
       if (r.qty) d.text(C.qty[0] + 4, Y(y), r.qty, 9);
-      r.w.forEach((t, i) => d.text(C.desc[0] + 4, Y(y + i * LH), t, 9));
+      r.w.forEach((t, i) => {
+        // ☐ / ☑ (v2026.12.12-0659): Helvetica has no box, so it's drawn.
+        const bx = /^([☐☑]) /.exec(t);
+        if (!bx) { d.text(C.desc[0] + 4, Y(y + i * LH), t, 9); return; }
+        const x0 = C.desc[0] + 4, yb = Y(y + i * LH) - 1;
+        d.box(x0, yb, 7, 7, 0.6, 0);
+        if (bx[1] === '☑') { d.line(x0 + 1.3, yb + 3.6, x0 + 3, yb + 1.6, 0.9, 0); d.line(x0 + 3, yb + 1.6, x0 + 6, yb + 6, 0.9, 0); }
+        d.text(x0 + 10, Y(y + i * LH), t.slice(2), 9);
+      });
       if (r.um) d.text(C.um[0] + 4, Y(y), r.um, 9);
       if (r.unit) d.textRight(C.rate[1] - 4, Y(y), r.unit, 9);
       if (r.amount) d.textRight(C.amt[1] - 4, Y(y), r.amount, 9);

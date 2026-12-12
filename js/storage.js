@@ -15,7 +15,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const _cache = {
-  notes: [], customers: [], settings: { ...DEFAULT_SETTINGS },
+  notes: [], customers: [], settings: { ...DEFAULT_SETTINGS }, noteSeen: {},
   members: [], invites: [], custAccess: {},
   // Price table: one small config doc (vendor columns + share list) and one
   // doc per ITEM (row). Split by row so a price edit rewrites only that row,
@@ -100,6 +100,7 @@ function priceItemsCol() { return collection(db, `orgs/${_orgId}/priceItems`); }
 function jobsCol()       { return collection(db, `orgs/${_orgId}/jobs`); }
 function timelogsCol()   { return collection(db, `orgs/${_orgId}/timelogs`); }
 function invoicesCol()   { return collection(db, `orgs/${_orgId}/invoices`); }
+function noteSeenCol()   { return collection(db, `orgs/${_orgId}/noteSeen`); }   // v2026.12.12-0659
 function custInvoicesCol() { return collection(db, `orgs/${_orgId}/custInvoices`); }   // v2026.12.07-0450
 function invoiceLookDoc() { return doc(db, `orgs/${_orgId}/settings/invoice`); }      // v2026.12.07-0450
 let _invLook = null;   // settings/invoice, loaded on first use   // v2026.12.07-0415
@@ -437,6 +438,13 @@ function attachListeners() {
       emit();
     }, (err) => { console.warn('invoices listener', err); _cache.invoices = []; emit(); }));
   } else _cache.invoices = [];
+  // When each person last opened a shared note (v2026.12.12-0659) — staff only, like the rules.
+  if (isStaffRole()) {
+    _unsubs.push(liveSnapshot('noteSeen', noteSeenCol(), (snap) => {
+      _cache.noteSeen = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
+      emit();
+    }, (err) => { console.warn('noteSeen listener', err); _cache.noteSeen = {}; }));
+  } else _cache.noteSeen = {};
   // A customer's own invoice copies (v2026.12.07-0450) — only those naming them.
   if (_role === 'customer') {
     _unsubs.push(liveSnapshot('custInvoices', query(custInvoicesCol(), where('customerUids', 'array-contains', _uid)), (snap) => {
@@ -2531,6 +2539,21 @@ export const Storage = {
     });
   },
   getMember(uid) { return _cache.members.find(m => m.uid === uid) || null; },
+  // SEEN (v2026.12.12-0659): { uid: ISO time } for one note. An employee or customer opening a note shared
+  // with them writes only their own time, at most once an hour per note.
+  noteSeenAt(noteId) { return (_cache.noteSeen && _cache.noteSeen[noteId]) || {}; },
+  markNoteSeen(noteId) {
+    if (!noteId || !_orgId || !_uid || pv() || (_role !== 'employee' && _role !== 'customer')) return;
+    const n = _cache.notes.find(x => x.id === noteId);
+    if (!n || !Array.isArray(n.assignedTo) || !n.assignedTo.includes(_uid)) return;
+    let at = {};
+    try { at = JSON.parse(localStorage.getItem('na-seen-at') || '{}') || {}; } catch (e) {}
+    if (Date.now() - (Number(at[noteId]) || 0) < 3600000) return;
+    at[noteId] = Date.now();
+    const keep = Object.entries(at).sort((a, b) => b[1] - a[1]).slice(0, 200);
+    try { localStorage.setItem('na-seen-at', JSON.stringify(Object.fromEntries(keep))); } catch (e) {}
+    setDoc(doc(noteSeenCol(), noteId), { [_uid]: nowIso() }, { merge: true }).catch(err => console.warn('markNoteSeen', err));
+  },
 
   // Which getting-started cards this PERSON has dismissed, kept on their own
   // member doc rather than in org settings. Two admins of a new company each

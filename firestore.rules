@@ -309,6 +309,22 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['body', 'updated', 'deletedAt']);
         // Employees and customers can never delete
       }
+
+      // ---- When each person last opened a shared note (v2026.12.12-0659) ----
+      // noteSeen/{noteId} = { uid: ISO time }. Staff read it (the shared-with pills on Home).
+      // An employee or customer the note is shared with writes ONLY their own key.
+      match /noteSeen/{noteId} {
+        function sharedWithMe() {
+          return request.auth.uid in get(/databases/$(database)/documents/orgs/$(orgId)/notes/$(noteId)).data.get('assignedTo', []);
+        }
+        allow read: if isAdmin() || isBookkeeper();
+        allow create: if (isEmployee() || isCustomer()) && sharedWithMe() &&
+          request.resource.data.keys().hasOnly([request.auth.uid]) &&
+          request.resource.data[request.auth.uid] is string;
+        allow update: if (isEmployee() || isCustomer()) && sharedWithMe() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid]) &&
+          request.resource.data[request.auth.uid] is string;
+      }
     }
   }
 }

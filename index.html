@@ -125,7 +125,7 @@
         </div>
         <!-- Refresh and Layout live in ⋯ (v2026.10.01-1904). Done shows only while
              arranging, so you are never left in Layout mode with no way out. -->
-        <button id="layout-done-btn" class="icon-btn date-btn" type="button" hidden>Done</button>
+        <button id="layout-done-btn" class="icon-btn date-btn" type="button" hidden>Done Layout</button>
         <div class="editor-more-wrap">
           <button id="home-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More home options">⋯</button>
           <div id="home-more-dropdown" class="editor-more-dropdown" hidden>
@@ -709,6 +709,8 @@
           <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
           <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
             <button id="inv-email-btn" class="editor-more-item" type="button">Email invoice</button>
+            <!-- v2026.12.12-0659: boxes the lines of the last description you were typing in -->
+            <button id="inv-desc-box-btn" class="editor-more-item" type="button">☐ Checkbox in description</button>
             <button id="inv-view-toggle" class="editor-more-item" type="button">Table view</button>
             <!-- v2026.12.09-2220: table view only; label set by invApplyView. -->
             <button id="inv-rows-toggle" class="editor-more-item" type="button" hidden>One-line rows</button>
