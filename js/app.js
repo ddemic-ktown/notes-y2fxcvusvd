@@ -1,6 +1,6 @@
 // app.js — bootstraps auth, wires UI, and re-renders on Firestore cache updates.
 import { Storage } from "./storage.js";
-import { invoicePdf } from "./pdf.js";   // v2026.12.07-0415
+import { invoicePdf, invoiceDoc } from "./pdf.js";   // v2026.12.07-0415; invoiceDoc for the preview (v2026.12.11-1625)
 import {
   auth, googleProvider, signInWithPopup, signOut, onAuthStateChanged,
   sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink,
@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-1625', 'Invoices: Preview, Email invoice (Settings → Invoices: subject and message with {name} and {number}), payment instructions on the PDF, + Blank line, long descriptions grow, PDF marked read-only, pasted $ amounts are line totals, city on its own line; price table: the price box scrolls into view and the last row can scroll up to mid-screen'],
   ['v2026.12.10-2238', 'Invoice group fold arrow is a big chevron filling its button'],
   ['v2026.12.10-2046', 'Calendar icon shows a month grid or a day page to match the view, and tapping it in the calendar switches between them; bigger invoice group fold arrow'],
   ['v2026.12.09-2220', 'Invoice groups: corner handle to take in or let go of lines, fold arrow to collapse; hours lines show Type, Name and Date separately; table view rows on two lines (switch in ⋯)'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1039', 'Sample data: No work day, overnight job, hand-typed hours, non-billable and repeated crew lines with notes, hours history, 16 price items across trades; no more dead hour records'],
   ['v2026.10.03-1029', 'Price table sort cycles Custom → A–Z → Latest; A–Z is view-only like Latest'],
   ['v2026.10.03-1020', 'An update shows Updating to vX… on the loading screen instead of a silent reload'],
-  ['v2026.10.03-1010', 'Price table: the button that applies your ticks now reads Apply filter'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -4367,6 +4367,21 @@ function focusOpenPriceCell() {
     const input = cell.querySelector('.price-input');
     // We have already scrolled it into place; don't let iOS scroll it again.
     if (input) input.focus({ preventScroll: true });
+    // …and once the keyboard is up, the box AND its buttons stay above it (v2026.12.11-1625).
+    const ensure = () => {
+      if (!cell.isConnected) return;
+      const cc = cell.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const sb = scroller.getBoundingClientRect();
+      const bottom = Math.min(vv ? vv.offsetTop + vv.height : window.innerHeight, sb.bottom);
+      if (cc.bottom > bottom - 8) scroller.scrollTop += cc.bottom - bottom + 12;
+    };
+    setTimeout(ensure, 350);
+    setTimeout(ensure, 800);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', ensure);
+      setTimeout(() => window.visualViewport.removeEventListener('resize', ensure), 1600);
+    }
   });
 }
 
@@ -7384,6 +7399,7 @@ function openInvoice(id, isNew = false) {
 // Called on every screen change (hideAllScreens). A brand-new invoice left with no
 // customer and no lines was never really started, so it goes without asking.
 function invLeave() {
+  invPreviewClose();   // v2026.12.11-1625
   invPickClose();
   invCloseCardMenu();
   if (!invEdit) return;
@@ -7535,6 +7551,12 @@ function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : 
 // label text sits in .inv-lab, which table view hides in favour of a header row.
 function invItemHtml(it, path, ro) {
   const dis = ro ? 'disabled' : '';
+  // A BLANK LINE (v2026.12.11-1625): an empty row on the PDF, for spacing.
+  if (it.blank) return `<div class="inv-line inv-item inv-blank" data-path="${path}">
+    ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
+    <span class="inv-blank-label c-desc">Blank line</span>
+    ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete line">✕</button>'}
+  </div>`;
   const kind = it.hrs ? ` inv-k-labour inv-t-${it.hrs.type || 'journeyman'}` : (it.src === 'material' ? ' inv-k-material' : '');   // shade per labour type (v2026.12.09-1630)
   // Hours lines (v2026.12.09-2220): Type, Name and Date as three fields instead of one long
   // description. Name and Date come from the calendar and can't be changed here.
@@ -7545,7 +7567,7 @@ function invItemHtml(it, path, ro) {
         <label class="c-name"><span class="inv-lab">Name</span><span class="inv-input inv-ro">${escapeHtml(it.hrs.name || '')}</span></label>
         <label class="c-date"><span class="inv-lab">Date</span><span class="inv-input inv-ro">${escapeHtml(invDateLabel(it.hrs.date))}</span></label>
       </div>`
-    : `<input class="inv-input inv-desc c-desc" data-f="desc" placeholder="Description" value="${escapeHtml(it.desc || '')}" ${dis} />`;
+    : `<textarea class="inv-input inv-desc c-desc" data-f="desc" rows="1" placeholder="Description" ${dis}>${escapeHtml(it.desc || '')}</textarea>`;   // grows with its text (v2026.12.11-1625)
   return `<div class="inv-line inv-item${kind}${it.hrs ? ' inv-hrs-line' : ''}" data-path="${path}">
     ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
@@ -7629,6 +7651,13 @@ function renderInvLines() {
   box.innerHTML = lines.length
     ? head + lines.map((l, i) => l.kind === 'group' ? invGroupHtml(l, String(i), ro) : invItemHtml(l, String(i), ro)).join('')
     : `<p class="empty-state">${ro ? 'No lines.' : 'No lines yet — add an item or a group below.'}</p>`;
+  requestAnimationFrame(() => box.querySelectorAll('textarea.inv-desc').forEach(invGrow));
+}
+// A description box as tall as its text (v2026.12.11-1625).
+function invGrow(el) {
+  if (!el || !el.isConnected) return;
+  el.style.height = 'auto';
+  el.style.height = (el.scrollHeight + 2) + 'px';
 }
 // Amounts, group totals, the out-of-sync note and the totals, from the model — without
 // redrawing the inputs, so typing is never interrupted.
@@ -7685,6 +7714,12 @@ function invAddLine(group) {
   const path = group ? `${i}.${group.items.length - 1}` : String(i);
   const inp = document.querySelector(`#inv-lines [data-path="${path}"] .inv-desc`);
   if (inp) inp.focus();
+}
+function invAddBlank() {   // v2026.12.11-1625
+  if (!invEdit || !invCanEdit()) return;
+  invEdit.data.lines.push({ id: invNewId(), kind: 'item', blank: true, desc: '', qty: null, price: null, markup: null });
+  renderInvLines();
+  invChanged();
 }
 function invAddGroup() {
   if (!invEdit || !invCanEdit()) return;
@@ -7906,6 +7941,7 @@ function invEndDrag(drop) {
   const lines = document.getElementById('inv-lines');
   if (!lines) return;
   lines.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('textarea.inv-desc')) invGrow(e.target);   // v2026.12.11-1625
     const inp = e.target.closest('[data-f]');
     if (!inp || !invEdit || !invCanEdit()) return;
     const obj = invGet(inp.closest('[data-path]').dataset.path);
@@ -7983,7 +8019,7 @@ function invEndDrag(drop) {
     const row = e.target.closest('.inv-line');
     if (!row) return;
     const onGrip = !!e.target.closest('.inv-grip');
-    if (!onGrip && e.target.closest('input, button, label')) return;
+    if (!onGrip && e.target.closest('input, textarea, select, button, label')) return;
     const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
     if (onGrip) { e.preventDefault(); invStartDrag(row, sx, sy, pid); return; }
     const done = () => {
@@ -8001,6 +8037,15 @@ function invEndDrag(drop) {
   const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
   on('inv-add-item', 'click', () => invAddLine(null));
   on('inv-add-group', 'click', () => invAddGroup());
+  on('inv-add-blank', 'click', () => invAddBlank());   // v2026.12.11-1625
+  on('inv-preview-btn', 'click', () => invPreview());
+  on('inv-preview-close', 'click', () => invPreviewClose());
+  on('inv-preview-pdf', 'click', () => invCreatePdf());
+  on('inv-email-btn', 'click', () => {
+    const dd = document.getElementById('invoice-more-dropdown');
+    if (dd) dd.hidden = true;
+    invEmail();
+  });
   on('invoices-fab', 'click', () => newInvoice());
   on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
   on('inv-pdf-btn', 'click', () => invCreatePdf());
@@ -8027,6 +8072,98 @@ function invEndDrag(drop) {
 })();
 
 // ---- Create PDF ---- (v2026.12.07-0450: from the print model, in the company's own layout)
+// EMAIL INVOICE (v2026.12.11-1625). A phone can't attach a file AND fill in the To line, so:
+// phone — the share sheet with the PDF and the message, the customer's email copied
+// to paste in To; computer — the PDF downloads and the mail app opens with To,
+// Subject and Message filled in.
+async function invEmail() {
+  if (!invEdit) return;
+  invFlush();
+  const d = invEdit.data;
+  const raw = await Storage.loadInvoiceLook();
+  const look = await invLoadLook();
+  const who = d.customerId ? customerCrumbLabel(d.customerId) : (d.customerName || '');
+  const fill = (t) => String(t || '').replace(/\{name\}/gi, who).replace(/\{number\}/gi, String(d.number || ''));
+  const subject = fill(raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
+  const body = fill(raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
+  const to = invCustomerEmail(d);
+  const { file, name } = invPdfFile(invPrintModel(d), look);
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
+    let copied = false;
+    if (to) { try { await navigator.clipboard.writeText(to); copied = true; } catch (e) {} }
+    try { await navigator.share({ files: [file], title: subject, text: body }); }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+    showActionToast(copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note'), null, 5000);
+    return;
+  }
+  invDownload(file, name);
+  const a = document.createElement('a');
+  a.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showActionToast(`Downloaded ${name} — attach it to the email`, null, 5000);
+}
+// PREVIEW (v2026.12.11-1625): the invoice drawn from the same layout as the PDF, in the app.
+async function invPreview() {
+  if (!invEdit) return;
+  invFlush();
+  const look = await invLoadLook();
+  const doc = invoiceDoc(invPrintModel(invEdit.data), look);
+  const urls = [];
+  const imgs = await Promise.all(doc.images.map(im => new Promise(res => {
+    const u = URL.createObjectURL(new Blob([im.bytes], { type: 'image/jpeg' }));
+    urls.push(u);
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => res(null);
+    i.src = u;
+  })));
+  const box = document.getElementById('inv-preview-pages');
+  const ov = document.getElementById('inv-preview');
+  if (!box || !ov) return;
+  box.innerHTML = '';
+  const S = 2.5, H = 792;
+  const g = (v) => { const n = Math.round((v || 0) * 255); return `rgb(${n},${n},${n})`; };
+  doc.drawPages.forEach(cmds => {
+    const c = document.createElement('canvas');
+    c.width = 612 * S; c.height = H * S;
+    c.className = 'inv-preview-page';
+    const ctx = c.getContext('2d');
+    ctx.scale(S, S);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 612, H);
+    cmds.forEach(o => {
+      if (o.k === 't') {
+        ctx.font = `${o.bold ? 'bold ' : ''}${o.size}px Helvetica, Arial, sans-serif`;
+        ctx.fillStyle = g(o.gray);
+        ctx.fillText(o.s, o.x, H - o.y);
+      } else if (o.k === 'l') {
+        ctx.strokeStyle = g(o.gray); ctx.lineWidth = o.width;
+        ctx.beginPath(); ctx.moveTo(o.x1, H - o.y1); ctx.lineTo(o.x2, H - o.y2); ctx.stroke();
+      } else if (o.k === 'r') {
+        ctx.fillStyle = g(o.gray); ctx.fillRect(o.x, H - o.y - o.h, o.w, o.h);
+      } else if (o.k === 'b') {
+        ctx.strokeStyle = g(o.gray); ctx.lineWidth = o.width; ctx.strokeRect(o.x, H - o.y - o.h, o.w, o.h);
+      } else if (o.k === 'i') {
+        const im = imgs[Number(String(o.name).slice(2)) - 1];
+        if (im) ctx.drawImage(im, o.x, H - o.y - o.h, o.w, o.h);
+      }
+    });
+    box.appendChild(c);
+  });
+  urls.forEach(u => URL.revokeObjectURL(u));
+  ov.hidden = false;
+  const pan = document.getElementById('inv-preview-pan');
+  if (pan) pan.scrollTop = 0;
+}
+function invPreviewClose() {
+  const ov = document.getElementById('inv-preview');
+  if (ov) ov.hidden = true;
+  const box = document.getElementById('inv-preview-pages');
+  if (box) box.innerHTML = '';
+}
 async function invCreatePdf() {
   if (!invEdit) return;
   invFlush();
@@ -8135,13 +8272,21 @@ function invMatchPriceItem(name) {
 }
 // "3x 15A breaker", "15A breaker x3", "3 15A breaker"; anything else is one of it.
 function invParseLine(line) {
-  const s = String(line || '').replace(/^\s*(?:[-•*·]|\d+[.)])\s+/, '').trim();
+  let s = String(line || '').replace(/^\s*(?:[-•*·]|\d+[.)])\s+/, '').trim();
   if (!s) return null;
+  // A "$12.50" anywhere is the line's TOTAL (v2026.12.11-1625); the price each is worked out.
+  let total = null;
+  const tm = s.match(/\$\s*(\d[\d,]*(?:\.\d+)?)/);
+  if (tm) {
+    total = Number(tm[1].replace(/,/g, ''));
+    s = (s.slice(0, tm.index) + ' ' + s.slice(tm.index + tm[0].length)).replace(/\s+/g, ' ').replace(/\s*[-–—@:=,]\s*$/, '').replace(/^\s*[-–—@:=,]\s*/, '').trim();
+    if (!s) return null;
+  }
   let m;
-  if ((m = s.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s+(.+)$/i))) return { qty: Number(m[1]), name: m[2].trim() };
-  if ((m = s.match(/^(.+?)\s+[x×*]\s*(\d+(?:\.\d+)?)$/i))) return { qty: Number(m[2]), name: m[1].trim() };
-  if ((m = s.match(/^(\d+(?:\.\d+)?)\s+(.+)$/))) return { qty: Number(m[1]), name: m[2].trim() };
-  return { qty: 1, name: s };
+  if ((m = s.match(/^(\d+(?:\.\d+)?)\s*[x×*]\s+(.+)$/i))) return { qty: Number(m[1]), name: m[2].trim(), total };
+  if ((m = s.match(/^(.+?)\s+[x×*]\s*(\d+(?:\.\d+)?)$/i))) return { qty: Number(m[2]), name: m[1].trim(), total };
+  if ((m = s.match(/^(\d+(?:\.\d+)?)\s+(.+)$/))) return { qty: Number(m[1]), name: m[2].trim(), total };
+  return { qty: 1, name: s, total };
 }
 
 // ---- the picker sheet (hours / material / paste) ----
@@ -8277,7 +8422,7 @@ async function invOpenMaterial() {
 function invOpenPaste() {
   if (!invEdit || !invCanEdit()) return;
   invPickOpen('Paste a list', 'Add',
-    '<p class="muted setting-hint">One item per line — “3x 15A breaker”, “15A breaker x3” or “3 15A breaker”. A name that matches the price table gets its price.</p>'
+    '<p class="muted setting-hint">One item per line — “3x 15A breaker”, “15A breaker x3” or “3 15A breaker”. A “$” amount is the line’s total (“5x wire nuts $12.50” is 5 at $2.50); otherwise a name that matches the price table gets its price.</p>'
     + '<textarea id="inv-paste-text" class="inv-input inv-paste" rows="8"></textarea>', null);
   const ta = document.getElementById('inv-paste-text');
   if (ta) ta.focus();
@@ -8287,9 +8432,13 @@ function invOpenPaste() {
     await Storage.ensurePriceItems();
     let priced = 0;
     const lines = parsed.map(p => {
-      const hit = invMatchPriceItem(p.name);
-      const price = hit ? invBestPrice(hit) : null;
-      if (price !== null) priced++;
+      let price = null;
+      if (p.total !== null && p.total !== undefined && p.qty) price = Math.round(p.total / p.qty * 10000) / 10000;   // v2026.12.11-1625
+      else {
+        const hit = invMatchPriceItem(p.name);
+        price = hit ? invBestPrice(hit) : null;
+        if (price !== null) priced++;
+      }
       return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null, um: 'ea', src: 'material' };
     });
     invAppend(lines);
@@ -8360,7 +8509,16 @@ function invBillTo(d) {
     out.push(customerCrumbLabel(d.customerId));
     const def = Storage.getDefaultNoteForCustomer(d.customerId);
     const addrs = def ? extractContacts(def.body || '').addresses : [];
-    if (addrs.length) out.push(...String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean));
+    if (addrs.length) {
+      let ls = String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean);
+      // One line "street, city, province postal" → street, then the rest under it (v2026.12.11-1625).
+      if (ls.length === 1 && ls[0].includes(',')) {
+        const parts = ls[0].split(',');
+        const cut = parts.length >= 3 ? parts.length - 2 : 1;
+        ls = [parts.slice(0, cut).join(',').trim(), parts.slice(cut).join(',').trim()].filter(Boolean);
+      }
+      out.push(...ls);
+    }
   } else if (d.customerName) out.push(d.customerName);
   return out;
 }
@@ -8393,6 +8551,7 @@ function invPrintModel(d) {
       r.a += invItemAmount(l);
       return;
     }
+    if (l.blank) { rows.push({ qty: '', desc: '', um: '', unit: '', amount: '' }); return; }   // v2026.12.11-1625
     rows.push({ qty: String(invRound(l.qty)), desc: l.desc || '', um: l.um || '', unit: invMoney2(invItemUnitSell(l)), amount: invMoney2(invItemAmount(l)) });
   });
   const clean = rows.map(r => (r.q === undefined ? r : { qty: String(invRound(r.q)), desc: r.desc, um: r.um, unit: invMoney2(r.u), amount: invMoney2(r.a) }));
@@ -8415,7 +8574,8 @@ function invSyncCustCopy(d) {
 }
 async function invLoadLook() {
   const raw = await Storage.loadInvoiceLook();
-  const look = { address: raw.address || '', website: raw.website || '', contacts: Array.isArray(raw.contacts) ? raw.contacts : [], gstNo: raw.gstNo || '', logo: null };
+  const look = { address: raw.address || '', website: raw.website || '', contacts: Array.isArray(raw.contacts) ? raw.contacts : [], gstNo: raw.gstNo || '', logo: null,
+    payment: raw.payment === undefined ? invDefaultPayment(raw) : raw.payment };   // v2026.12.11-1625
   if (raw.logo && /^data:image\/jpeg;base64,/.test(raw.logo) && raw.logoW && raw.logoH) {
     try {
       const bin = atob(raw.logo.split(',')[1]);
@@ -8428,8 +8588,21 @@ async function invLoadLook() {
 }
 // One PDF from a print model — the admin's invoice or a customer's copy. A new file
 // every time: the name carries the date and time to the second.
-async function invMakePdf(m) {
-  const look = await invLoadLook();
+// PAYMENT, EMAIL (v2026.12.11-1625). Until edited in Settings, the payment line names the
+// first email in the contact blocks (the office one, usually second).
+function invDefaultPayment(raw) {
+  const cs = Array.isArray(raw && raw.contacts) ? raw.contacts : [];
+  const em = [cs[1], cs[0]].map(t => (String(t || '').match(EMAIL_FIND_RE) || [])[0]).find(Boolean);
+  return `Payment by cheque mailed to the address above, or by e-Transfer${em ? ' to ' + em : ''}.`;
+}
+const INV_EMAIL_SUBJECT = 'Invoice {number}';
+const INV_EMAIL_BODY = 'Hi {name},\n\nPlease find invoice {number} attached.\n\nThank you!';
+function invCustomerEmail(d) {
+  if (!d || !d.customerId) return '';
+  const def = Storage.getDefaultNoteForCustomer(d.customerId);
+  return def ? (extractContacts(def.body || '').emails[0] || '') : '';
+}
+function invPdfFile(m, look) {
   const bytes = invoicePdf(m, look);
   const now = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
@@ -8437,7 +8610,21 @@ async function invMakePdf(m) {
   const bad = /[\\/:*?"<>|]+/g;
   const cust = String(m.customerName || '').replace(bad, '').trim().slice(0, 40);
   const name = `INV-${(m.number || 'draft').replace(bad, '')}${cust ? ' ' + cust : ''} ${stamp}.pdf`;
-  const file = new File([bytes], name, { type: 'application/pdf' });
+  return { file: new File([bytes], name, { type: 'application/pdf' }), name };
+}
+function invDownload(file, name) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function invMakePdf(m) {
+  const look = await invLoadLook();
+  const { file, name } = invPdfFile(m, look);
   // Phones: the share sheet (save to Files, mail it, …). Computers: a download.
   const touch = window.matchMedia('(pointer: coarse)').matches;
   if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -8467,6 +8654,9 @@ async function renderInvLookSettings() {
   set('inv-look-contact1', (raw.contacts || [])[0]);
   set('inv-look-contact2', (raw.contacts || [])[1]);
   set('inv-look-gst', raw.gstNo);
+  set('inv-look-payment', raw.payment === undefined ? invDefaultPayment(raw) : raw.payment);   // v2026.12.11-1625
+  set('inv-email-subject', raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
+  set('inv-email-body', raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
   const img = document.getElementById('inv-logo-img');
   const rm = document.getElementById('inv-logo-remove');
   if (img) { img.hidden = !raw.logo; if (raw.logo) img.src = raw.logo; }
@@ -8477,6 +8667,7 @@ function invSaveLookText() {
   Storage.saveInvoiceLook({
     address: v('inv-look-address').trim(), website: v('inv-look-website').trim(),
     contacts: [v('inv-look-contact1').trim(), v('inv-look-contact2').trim()], gstNo: v('inv-look-gst').trim(),
+    payment: v('inv-look-payment').trim(), emailSubject: v('inv-email-subject').trim(), emailBody: v('inv-email-body'),
   });
 }
 // A logo becomes a JPEG on white, at most 900 px wide — small enough for the settings
@@ -8509,7 +8700,8 @@ function invLogoFromFile(file) {
     start.value = v;
     Storage.setSetting('invStartNumber', v);
   });
-  ['inv-look-address', 'inv-look-website', 'inv-look-contact1', 'inv-look-contact2', 'inv-look-gst'].forEach(id => {
+  ['inv-look-address', 'inv-look-website', 'inv-look-contact1', 'inv-look-contact2', 'inv-look-gst',
+    'inv-look-payment', 'inv-email-subject', 'inv-email-body'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => { clearTimeout(invLookTimer); invLookTimer = setTimeout(invSaveLookText, 700); });
   });
@@ -9346,6 +9538,8 @@ var calMagnify = setupMagnify(document.getElementById('cal-zoom-pan'),
   { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll'), keepKey: 'na-keep-cal-zoom' });
 var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
   { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom' });
+var invPreviewMagnify = setupMagnify(document.getElementById('inv-preview-pan'),   // v2026.12.11-1625
+  { keepWidth: true, fluid: true, max: 5, min: 0.5 });
 var invMagnify = setupMagnify(document.getElementById('invoice-zoom-pan'),   // v2026.12.09-1345
   { keepWidth: true, fluid: true, keepKey: 'na-keep-inv-zoom' });
 [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom'], ['setting-keep-inv-zoom', 'na-keep-inv-zoom']].forEach(([id, key]) => {

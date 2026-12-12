@@ -65,12 +65,94 @@ export function wrapText(str, size, maxW, bold = false) {
   return out.length ? out : [''];
 }
 
+// READ-ONLY FLAG (v2026.12.11-1625): every PDF is written with the Standard security handler
+// (40-bit RC4, revision 2): an empty password to open it, a random one to change it, and
+// permissions of print and copy only — no editing, no annotations. Viewers that honour
+// permissions (Acrobat and most others) won't edit it; a few apps ignore the flag.
+function md5(bytes) {
+  const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+  const K = [];
+  for (let i = 0; i < 64; i++) K.push(Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0);
+  const n = bytes.length;
+  const padLen = (((n + 8) >> 6) + 1) * 64;
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[n] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(padLen - 8, (n * 8) >>> 0, true);
+  dv.setUint32(padLen - 4, Math.floor(n / 536870912) >>> 0, true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  for (let off = 0; off < padLen; off += 64) {
+    const M = [];
+    for (let j = 0; j < 16; j++) M.push(dv.getUint32(off + j * 4, true));
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + M[g]) >>> 0;
+      A = D; D = C; C = B;
+      B = (B + ((F << S[i]) | (F >>> (32 - S[i])))) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  const out = new Uint8Array(16);
+  const ov = new DataView(out.buffer);
+  [a0, b0, c0, d0].forEach((v, i) => ov.setUint32(i * 4, v, true));
+  return out;
+}
+function rc4(key, data) {
+  const S = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) S[i] = i;
+  for (let i = 0, j = 0; i < 256; i++) {
+    j = (j + S[i] + key[i % key.length]) & 255;
+    const t = S[i]; S[i] = S[j]; S[j] = t;
+  }
+  const out = new Uint8Array(data.length);
+  for (let k = 0, i = 0, j = 0; k < data.length; k++) {
+    i = (i + 1) & 255;
+    j = (j + S[i]) & 255;
+    const t = S[i]; S[i] = S[j]; S[j] = t;
+    out[k] = data[k] ^ S[(S[i] + S[j]) & 255];
+  }
+  return out;
+}
+const PDF_PAD = new Uint8Array([0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+  0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A]);
+const PDF_PERMS = -44;   // print + copy; no modify, no annotations
+const cat = (...arrs) => { const n = arrs.reduce((t, a) => t + a.length, 0); const o = new Uint8Array(n); let at = 0; arrs.forEach(a => { o.set(a, at); at += a.length; }); return o; };
+const hex = (b) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+function rand16() {
+  const b = new Uint8Array(16);
+  if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  return b;
+}
+function pdfSecurity() {
+  const id = rand16();
+  const owner = md5(rand16()).slice(0, 5);          // padded random owner password, hashed (Alg. 3)
+  const O = rc4(owner, PDF_PAD);
+  const p = new Uint8Array(4);
+  new DataView(p.buffer).setInt32(0, PDF_PERMS, true);
+  const key = md5(cat(PDF_PAD, O, p, id)).slice(0, 5);   // Alg. 2, empty user password
+  const U = rc4(key, PDF_PAD);                            // Alg. 4
+  return {
+    id, dict: `<< /Filter /Standard /V 1 /R 2 /O <${hex(O)}> /U <${hex(U)}> /P ${PDF_PERMS} >>`,
+    objKey: (num) => md5(cat(key, new Uint8Array([num & 255, (num >> 8) & 255, (num >> 16) & 255, 0, 0]))).slice(0, 10),
+  };
+}
+
 const f2 = (n) => (Math.round(n * 100) / 100).toString();
 export class PdfDoc {
-  constructor() { this.pages = []; this.images = []; this.newPage(); }
-  newPage() { this.ops = []; this.pages.push(this.ops); }
+  // drawPages (v2026.12.11-1625): the same drawing as plain commands, for the in-app preview.
+  constructor() { this.pages = []; this.images = []; this.drawPages = []; this.newPage(); }
+  newPage() { this.ops = []; this.pages.push(this.ops); this.cmds = []; this.drawPages.push(this.cmds); }
   text(x, y, str, size = 10, bold = false, gray = 0) {
     this.ops.push(`BT /${bold ? 'F2' : 'F1'} ${size} Tf ${gray} g ${f2(x)} ${f2(y)} Td (${esc(str)}) Tj ET`);
+    this.cmds.push({ k: 't', x, y, s: String(str == null ? '' : str), size, bold, gray });
   }
   textRight(xRight, y, str, size = 10, bold = false, gray = 0) {
     this.text(xRight - textWidth(str, size, bold), y, str, size, bold, gray);
@@ -80,12 +162,15 @@ export class PdfDoc {
   }
   line(x1, y1, x2, y2, width = 0.5, gray = 0) {
     this.ops.push(`${gray} G ${width} w ${f2(x1)} ${f2(y1)} m ${f2(x2)} ${f2(y2)} l S`);
+    this.cmds.push({ k: 'l', x1, y1, x2, y2, width, gray });
   }
   rect(x, y, w, h, gray = 0.93) {
     this.ops.push(`${gray} g ${f2(x)} ${f2(y)} ${f2(w)} ${f2(h)} re f`);
+    this.cmds.push({ k: 'r', x, y, w, h, gray });
   }
   box(x, y, w, h, width = 0.6, gray = 0.45) {
     this.ops.push(`${gray} G ${width} w ${f2(x)} ${f2(y)} ${f2(w)} ${f2(h)} re S`);
+    this.cmds.push({ k: 'b', x, y, w, h, width, gray });
   }
   // A JPEG, embedded as-is (DCTDecode). Returns the name to draw it with.
   addJpeg(bytes, w, h) {
@@ -94,10 +179,12 @@ export class PdfDoc {
   }
   image(name, x, y, w, h) {
     this.ops.push(`q ${f2(w)} 0 0 ${f2(h)} ${f2(x)} ${f2(y)} cm /${name} Do Q`);
+    this.cmds.push({ k: 'i', name, x, y, w, h });
   }
   // The whole file, as bytes. Text parts are pure ASCII (esc() writes the rest as
   // octal), so their lengths are byte counts; images go in as raw bytes.
-  output() {
+  output({ lock = true } = {}) {
+    const enc = new TextEncoder();
     const objs = [
       { s: '<< /Type /Catalog /Pages 2 0 R >>' },
       { s: '' },
@@ -112,13 +199,14 @@ export class PdfDoc {
     const kids = [];
     this.pages.forEach(ops => {
       const content = ops.join('\n');
-      objs.push({ s: `<< /Length ${content.length} >>\nstream\n${content}\nendstream` });
+      objs.push({ s: `<< /Length ${content.length} >>`, bin: enc.encode(content) });
       const contentNum = objs.length;
       objs.push({ s: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobj} >> /Contents ${contentNum} 0 R >>` });
       kids.push(objs.length);
     });
     objs[1].s = `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`;
-    const enc = new TextEncoder();
+    const sec = lock ? pdfSecurity() : null;
+    if (sec) objs.push({ s: sec.dict });
     const parts = [];
     let len = 0;
     const put = (p) => { const b = typeof p === 'string' ? enc.encode(p) : p; parts.push(b); len += b.length; };
@@ -127,12 +215,13 @@ export class PdfDoc {
     objs.forEach((o, i) => {
       offsets.push(len);
       put(`${i + 1} 0 obj\n`);
-      if (o.bin) { put(o.s + '\nstream\n'); put(o.bin); put('\nendstream'); } else put(o.s);
+      if (o.bin) { put(o.s + '\nstream\n'); put(sec ? rc4(sec.objKey(i + 1), o.bin) : o.bin); put('\nendstream'); } else put(o.s);
       put('\nendobj\n');
     });
     const xref = len;
     put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
-    put(`trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    const trail = sec ? ` /Encrypt ${objs.length} 0 R /ID [<${hex(sec.id)}> <${hex(sec.id)}>]` : '';
+    put(`trailer\n<< /Size ${objs.length + 1} /Root 1 0 R${trail} >>\nstartxref\n${xref}\n%%EOF\n`);
     const out = new Uint8Array(len);
     let at = 0;
     parts.forEach(p => { out.set(p, at); at += p.length; });
@@ -148,7 +237,9 @@ export class PdfDoc {
 // m: { number, date, po, project, billTo: [lines], rows: [{ qty, desc, um, unit, amount }]
 //      (strings), subtotal, gstLabel, gst, total }
 // look: { logo: { bytes, w, h } | null, address, website, contacts: [text, text], gstNo }
-export function invoicePdf(m, look = {}) {
+export function invoicePdf(m, look = {}) { return invoiceDoc(m, look).output(); }
+// The drawn invoice, before it becomes a file (v2026.12.11-1625): the PDF and the preview share it.
+export function invoiceDoc(m, look = {}) {
   const d = new PdfDoc();
   const Y = (top) => 792 - top;
   const L = 14, R = 598;
@@ -256,10 +347,14 @@ export function invoicePdf(m, look = {}) {
     d.textRight(R - 8, Y(680), m.gst || '', 10);
     d.text(426, Y(718), 'Total', 16, true);
     d.textRight(R - 8, Y(718), m.total || '', 10);
+    // How to pay (v2026.12.11-1625), in the empty left part of the totals box.
+    const pay = [];
+    lines(look.payment).forEach(t => pay.push(...wrapText(t, 9.5, 414 - L - 22)));
+    pay.slice(0, 7).forEach((t, i) => d.text(L + 10, Y(640 + i * 13), t, 9.5));
     if (look.gstNo) {
       d.text(35, Y(754), 'GST/HST No.', 9);
       d.text(123, Y(754), look.gstNo, 9);
     }
   });
-  return d.output();
+  return d;
 }

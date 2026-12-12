@@ -703,10 +703,12 @@
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <nav class="crumbs" id="crumbs-invoice" aria-label="Breadcrumb"></nav>
+        <button id="inv-preview-btn" class="icon-btn date-btn" type="button">Preview</button>
         <button id="inv-pdf-btn" class="icon-btn date-btn" type="button">Create PDF</button>
         <div class="editor-more-wrap">
           <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
           <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
+            <button id="inv-email-btn" class="editor-more-item" type="button">Email invoice</button>
             <button id="inv-view-toggle" class="editor-more-item" type="button">Table view</button>
             <!-- v2026.12.09-2220: table view only; label set by invApplyView. -->
             <button id="inv-rows-toggle" class="editor-more-item" type="button" hidden>One-line rows</button>
@@ -733,6 +735,7 @@
       <div id="inv-add-row" class="inv-add-row">
         <button id="inv-add-item" class="secondary" type="button">+ Item</button>
         <button id="inv-add-group" class="secondary" type="button">+ Group</button>
+        <button id="inv-add-blank" class="secondary" type="button">+ Blank line</button>
         <button id="inv-add-hours" class="secondary" type="button">+ Hours</button>
         <button id="inv-add-material" class="secondary" type="button">+ Material</button>
         <button id="inv-add-paste" class="secondary" type="button">Paste list</button>
@@ -1003,6 +1006,15 @@
           <textarea id="inv-look-contact2" class="inv-input" rows="4"></textarea></label>
         <label class="inv-field"><span class="inv-label">GST/HST No.</span>
           <input id="inv-look-gst" class="inv-input" autocomplete="off" /></label>
+        <!-- v2026.12.11-1625 -->
+        <label class="inv-field"><span class="inv-label">Payment instructions (under the totals)</span>
+          <textarea id="inv-look-payment" class="inv-input" rows="3"></textarea></label>
+        <span class="inv-label inv-set-gap">Email invoice</span>
+        <p class="setting-check-hint">{name} becomes the customer’s name and {number} the invoice number. The customer’s email comes from their default note.</p>
+        <label class="inv-field"><span class="inv-label">Subject</span>
+          <input id="inv-email-subject" class="inv-input" autocomplete="off" /></label>
+        <label class="inv-field"><span class="inv-label">Message</span>
+          <textarea id="inv-email-body" class="inv-input" rows="5"></textarea></label>
       </div>
       <div class="setting-row setting-list-row">
         <h3 class="setting-list-title">Appearance &amp; editing</h3>
@@ -1242,6 +1254,15 @@
        v2026.08.27 — it was in the way while entering a price, and the colours
        only need explaining once. -->
   <!-- Invoice hold menu (v2026.12.07-0526). -->
+  <!-- v2026.12.11-1625: invoice preview, drawn in the app from the PDF layout. -->
+  <div id="inv-preview" class="inv-preview" hidden>
+    <div class="inv-preview-bar">
+      <span class="inv-preview-title">Preview</span>
+      <button id="inv-preview-pdf" class="icon-btn date-btn" type="button">Create PDF</button>
+      <button id="inv-preview-close" class="icon-btn" type="button" aria-label="Close preview">✕</button>
+    </div>
+    <div id="inv-preview-pan" class="zoom-pan"><div class="zoom-sizer"><div id="inv-preview-pages" class="inv-preview-pages"></div></div></div>
+  </div>
   <div id="inv-card-modal" class="modal-overlay" hidden>
     <div class="modal-panel">
       <div class="modal-header">
