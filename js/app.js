@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0704', 'Plain screen titles instead of breadcrumb trails; a customer’s note is titled with the customer’s name'],
   ['v2026.12.12-0659', 'Invoice: a line with no quantity or price is a memo (no 0s); descriptions continue - and ☐ lists, a tap ticks a box, ☐ Checkbox in description in ⋯, boxes print on the PDF; Invoice visible to customer on the right; room to scroll at any zoom (invoice and note). Shared-with pills show who opened the note last first. Nav buttons outlined inside a section; one ⋯ or + menu at a time, and a tap outside only closes it; pinned notes move with ↑ ↓ in Layout (Done Layout); a second nav tap gives the starting view without an extra Back step'],
   ['v2026.12.12-0011', 'Invoice: Status, History, then Invoice visible to customer'],
   ['v2026.12.12-0006', 'Invoices: Deposit received under the totals, with Balance due on the invoice, PDF, preview and list; Visible to customer sits beside the status and turns on when the invoice is Sent. Back closes the PDF preview, an open ⋯ or + menu, and calendar search results first; Back from a customer opened on Home returns Home'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2017', 'Customer ⋯ → See hours opens the Hours chart for that customer, from their first recorded hours to today'],
   ['v2026.10.03-2013', 'Hours: pick one customer, and switch the totals between By person and By customer (billable, not billable, total; tap for who)'],
   ['v2026.10.03-2008', 'Home + menu has New job — opens the job editor over Home; after saving, a bubble offers the calendar'],
-  ['v2026.10.03-1909', 'Deleting a note, customer, price item, supplier, price or file no longer asks — it happens at once with a tap to undo'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6185,12 +6185,9 @@ if (priceImportModal) priceImportModal.addEventListener('click', (e) => { if (e.
 function renderCrumbs(containerId, crumbs) {
   const el = document.getElementById(containerId);
   if (!el) return;
-  el.innerHTML = crumbs.map((c, i) => {
-    const last = i === crumbs.length - 1;
-    const sep = i > 0 ? '<span class="crumb-sep" aria-hidden="true">›</span>' : '';
-    if (last) return `${sep}<span class="crumb crumb-current" aria-current="page">${escapeHtml(c.label)}</span>`;
-    return `${sep}<button type="button" class="crumb crumb-link" data-go="${escapeHtml(c.go)}"${c.id ? ` data-id="${escapeHtml(c.id)}"` : ''}>${escapeHtml(c.label)}</button>`;
-  }).join('');
+  // PLAIN TITLE (v2026.12.12-0704): only where you are — Back and the nav buttons do the getting around.
+  const last = crumbs[crumbs.length - 1];
+  el.innerHTML = last ? `<span class="crumb crumb-current" aria-current="page">${escapeHtml(last.label)}</span>` : '';
   el.querySelectorAll('.crumb-link').forEach(btn => {
     btn.addEventListener('click', () => {
       // Leaving the editor must flush saves, exactly like the old Home button
@@ -6966,7 +6963,12 @@ function renderEditorCrumbs(type, customerId) {
     crumbs.push({ label: 'Customers', go: 'customers' });
     crumbs.push({ label: customerCrumbLabel(customerId), go: 'customer', id: customerId });
   }
-  crumbs.push({ label: type === 'note' ? (currentIsDefault ? 'Customer details' : 'Note') : 'Customer' });
+  // A customer's note is titled with the customer's name (v2026.12.12-0704).
+  const rec = type === 'note' && currentId ? Storage.getNote(currentId) : null;
+  const custName = type === 'note' && customerId
+    ? (canViewAllRole() ? customerCrumbLabel(customerId) : ((rec && rec.customerName) || '').trim())
+    : '';
+  crumbs.push({ label: custName || (type === 'note' ? 'Note' : 'Customer') });
   renderCrumbs('crumbs-editor', crumbs);
 }
 
@@ -16192,13 +16194,6 @@ function tutorialSteps(part) {
       text: 'Tap + to add another note for this customer.',
     },
     {
-      screen: 'customer-notes',
-      group: 'customer',
-      requires: () => Storage.listCustomers().length > 0,
-      target: () => document.querySelector('#crumbs-customer-notes'),
-      text: 'The trail at the top always shows where you are. Tap an earlier step — Home, Customers — to go back there.',
-    },
-    {
       // No `requires` for the role check: the ⋯ is hidden for employees and
       // customers, and isTargetVisible() already skips a hidden target.
       screen: 'customer-notes',
@@ -16555,7 +16550,7 @@ function tutorialSteps(part) {
     return [
       {
         // Where you are and how you'd get here alone (v2026.09.30-2112). Every role that
-        // sees this part sees the trail, so the route survives the + step
+        // sees this part sees the title, so the route survives the + step
         // being skipped for a non-admin.
         screen: 'calendar',
         // Only when this part is where you came in (v2026.11.10-2040) — straight after the
@@ -16805,7 +16800,7 @@ function tutorialSteps(part) {
       },
       target: () => document.getElementById('crumbs-editor'),
       // Says where you are and how you'd get here alone (v2026.09.30-2112).
-      text: 'This is the note editor — you get here by tapping any note on Home or in a customer. The trail shows which customer this note belongs to; tap their name to go to their file.',
+      text: 'This is the note editor — you get here by tapping any note on Home or in a customer. The title at the top shows which customer this note belongs to.',
     },
     {
       screen: 'editor',
