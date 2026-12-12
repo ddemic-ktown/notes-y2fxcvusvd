@@ -3995,3 +3995,26 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-fab-menu .fab-menu-item { font-weight: 600; }
 .inv-fab-menu .fab-menu-item em { display: block; font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
 #inv-fab[hidden], .inv-fab-menu[hidden] { display: none; }
+
+/* v2026.12.11-2233: standard screen layout */
+.header-spacer { flex: 1; }
+.price-filter-clear {
+  flex-shrink: 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  color: var(--accent); background: var(--accent-ink); border: 0; border-radius: 999px; padding: 5px 12px; }
+.cal-filter-q { width: 100%; margin: 4px 0 6px; }
+.cal-filter-list { max-height: 30vh; overflow-y: auto; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.cal-filter-list:empty { display: none; }
+.cal-filter-list .setting-hint { margin: 8px 10px; }
+.cal-filter-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 15px; }
+.cal-filter-row:last-child { border-bottom: 0; }
+.cal-filter-row input { width: 18px; height: 18px; flex: none; }
+/* Invoice: more room to tap between lines */
+.inv-lines { gap: 12px; }
+.inv-group { gap: 8px; padding: 8px; }
+.inv-group-items { gap: 8px; }
+/* Room at the bottom: the last line can come up to mid-screen */
+.notes-list { padding-bottom: max(120px, 50vh); }
+.inv-main { padding-bottom: max(140px, 50vh); }
+.settings-main, .myh-main { padding-bottom: 50vh; }
+.iif-scroll { padding-bottom: 50vh; }
+.editor-body { padding-bottom: 50vh; }

@@ -162,6 +162,7 @@
           <div id="customers-more-dropdown" class="editor-more-dropdown" hidden>
             <button id="sort-alpha" class="editor-more-item" type="button" aria-pressed="true">A–Z</button>
             <button id="sort-recent" class="editor-more-item" type="button" aria-pressed="false">Recent</button>
+            <button class="editor-more-item" type="button" data-tutorial-part="1" data-tutorial-skip-home data-tutorial-solo>How customers work</button>
           </div>
         </div>
       </div>
@@ -194,10 +195,12 @@
             <!-- Admin + bookkeeper; Delete is admin-only. (v2026.09.30-2044) -->
             <button id="customer-cal-btn" class="editor-more-item" type="button">See customer in calendar</button>
             <button id="customer-hours-btn" class="editor-more-item" type="button">See hours</button>
+            <button id="customer-invoices-btn" class="editor-more-item" type="button">See invoices</button>
             <button id="customer-jobstart-btn" class="editor-more-item" type="button">Job started…</button>
             <!-- v2026.12.04-2336: admin only. A new customer with this one's default note, opened to edit. -->
             <button id="customer-copy-btn" class="editor-more-item" type="button">Copy customer</button>
             <button id="customer-delete-btn" class="editor-more-item editor-more-danger" type="button">Delete customer</button>
+            <button class="editor-more-item" type="button" data-tutorial-part="1" data-tutorial-skip-home data-tutorial-solo>How customers work</button>
           </div>
         </div>
       </div>
@@ -320,11 +323,7 @@
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <nav class="crumbs" id="crumbs-calendar-day" aria-label="Breadcrumb"></nav>
-        <!-- Day zoom (v2026.11.25-2104): also pinch, and Ctrl + wheel on a computer. -->
-        <div class="price-zoom" role="group" aria-label="Zoom the day">
-          <button id="calday-zoom-out" class="icon-btn zoom-btn" type="button" aria-label="Zoom out">−</button>
-          <button id="calday-zoom-in" class="icon-btn zoom-btn" type="button" aria-label="Zoom in">+</button>
-        </div>
+        <!-- Day zoom: pinch, or Ctrl + wheel on a computer (buttons gone v2026.12.11-2233). -->
         <!-- Day view's own ⋯ (v2026.11.10-2054): it had none, so today / filter / help meant
              going back to the month first. -->
         <div class="editor-more-wrap">
@@ -515,17 +514,13 @@
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <nav class="crumbs" id="crumbs-price" aria-label="Breadcrumb"></nav>
-        <div class="price-zoom" role="group" aria-label="Zoom">
-          <button id="price-zoom-out" class="icon-btn zoom-btn" aria-label="Zoom out">A−</button>
-          <button id="price-zoom-in" class="icon-btn zoom-btn" aria-label="Zoom in">A+</button>
-        </div>
       </div>
       <div class="customers-header-bottom price-actions">
         <!-- Filter and Layout came out of the ⋯ menu onto this line (v2026.11.19-2156).
              Filter reads Filter / Apply filter / Edit filter; Turn filter off shows
              only while a filter is on. Layout reads Finish layout while rearranging. -->
         <button id="price-filter-btn" class="icon-btn date-btn" type="button" hidden>Filter</button>
-        <button id="price-filter-off" class="icon-btn date-btn" type="button" hidden>Turn filter off</button>
+        <!-- v2026.12.11-2233: Layout is in ⋯; this shows only while laying out, as Finish layout. -->
         <button id="price-reorder" class="icon-btn date-btn" type="button" aria-pressed="false" hidden>Layout</button>
         <div class="editor-more-wrap">
           <button id="price-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More price table options">⋯</button>
@@ -547,12 +542,15 @@
                  ends it here instead of rolling into the
                  next part; data-tutorial-skip-home drops the opening step that
                  points at the home card, since you're already here. -->
+            <button id="price-layout-item" class="editor-more-item" type="button" hidden>Layout</button>
             <button id="price-legend-btn" class="editor-more-item" type="button">What the colours mean</button>
             <button class="editor-more-item" type="button" data-tutorial-part="4" data-tutorial-skip-home data-tutorial-solo>How the price table works</button>
           </div>
         </div>
       </div>
     </header>
+    <!-- v2026.12.11-2233: like the calendar's — shows while a filter is on. -->
+    <div id="price-filter-bar" class="cal-filter-bar price-filter-bar" hidden><span class="cal-filter-label">Filter is on</span><button id="price-filter-off" class="price-filter-clear" type="button">Turn filter off</button></div>
     <main class="price-main">
       <div class="price-search-row">
         <div class="search-wrap" style="flex:1;">
@@ -683,11 +681,10 @@
     <header class="app-header customers-header">
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
-        <nav class="crumbs" id="crumbs-invoices" aria-label="Breadcrumb"></nav>
-      </div>
-      <div class="customers-header-bottom">
+        <!-- v2026.12.11-2233: no breadcrumb; the search sits beside Back. -->
         <div class="search-wrap" style="flex:1;">
           <input id="invoices-search" class="search-input" type="search" placeholder="Search invoices…" autocomplete="off" />
+          <button class="search-clear" type="button" aria-label="Clear search" hidden>✕</button>
         </div>
       </div>
     </header>
@@ -702,9 +699,9 @@
     <header class="app-header customers-header">
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
-        <nav class="crumbs" id="crumbs-invoice" aria-label="Breadcrumb"></nav>
+        <span class="header-spacer"></span>
+        <!-- v2026.12.11-2233: a PDF is made only from the Preview. -->
         <button id="inv-preview-btn" class="icon-btn date-btn" type="button">Preview</button>
-        <button id="inv-pdf-btn" class="icon-btn date-btn" type="button">Create PDF</button>
         <div class="editor-more-wrap">
           <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
           <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
@@ -751,12 +748,13 @@
       <div class="customers-header-top">
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <nav class="crumbs" id="crumbs-hours" aria-label="Breadcrumb"></nav>
-        <div class="price-zoom" role="group" aria-label="Zoom">
-          <button id="iif-zoom-out" class="icon-btn zoom-btn" type="button" aria-label="Zoom out">A−</button>
-          <button id="iif-zoom-in" class="icon-btn zoom-btn" type="button" aria-label="Zoom in">A+</button>
+        <!-- v2026.12.11-2233: zoom is pinch / Ctrl + wheel; the help is in a ⋯ like every screen. -->
+        <div class="editor-more-wrap">
+          <button id="hours-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More hours chart options">⋯</button>
+          <div id="hours-more-dropdown" class="editor-more-dropdown" hidden>
+            <button id="editor-help-hours" class="editor-more-item" type="button" data-tutorial-part="7" data-tutorial-skip-home data-tutorial-solo>How the hours chart works</button>
+          </div>
         </div>
-        <!-- Was a ⋯ menu holding only this (v2026.11.10-2054). -->
-        <button id="editor-help-hours" class="icon-btn date-btn" type="button" aria-label="How the hours chart works" title="How the hours chart works" data-tutorial-part="7" data-tutorial-skip-home data-tutorial-solo>?</button>
       </div>
       <div class="customers-header-bottom hours-actions">
         <label class="iif-range-label">From <input id="iif-from-date" type="date" class="iif-date-input" /></label>
@@ -1259,6 +1257,7 @@
   <div id="inv-preview" class="inv-preview" hidden>
     <div class="inv-preview-bar">
       <span class="inv-preview-title">Preview</span>
+      <button id="inv-preview-email" class="icon-btn date-btn" type="button">Email</button>
       <button id="inv-preview-pdf" class="icon-btn date-btn" type="button">Create PDF</button>
       <button id="inv-preview-close" class="icon-btn" type="button" aria-label="Close preview">✕</button>
     </div>
@@ -1271,7 +1270,7 @@
         <button id="inv-card-close" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="inv-card-actions">
-        <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Create PDF</button>
+        <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Preview</button>
         <button id="inv-card-dup" class="secondary setting-wide-btn" type="button">Duplicate invoice</button>
         <button id="inv-card-del" class="secondary setting-wide-btn inv-danger" type="button">Delete invoice</button>
       </div>
@@ -1451,10 +1450,13 @@
         <h2 class="modal-title">Filter calendar</h2>
         <button id="cal-filter-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
-      <label class="setting-inline-label" for="cal-filter-emp">Employee</label>
-      <select id="cal-filter-emp" class="cal-filter-select"></select>
-      <label class="setting-inline-label" for="cal-filter-cust">Customer</label>
-      <select id="cal-filter-cust" class="cal-filter-select"></select>
+      <!-- v2026.12.11-2233: type to find, tick several of each. -->
+      <label class="setting-inline-label" for="cal-filter-cust-q">Customers</label>
+      <input id="cal-filter-cust-q" class="search-input cal-filter-q" type="search" placeholder="Type a customer’s name…" autocomplete="off" />
+      <div id="cal-filter-cust-list" class="cal-filter-list"></div>
+      <label class="setting-inline-label" for="cal-filter-emp-q">Employees</label>
+      <input id="cal-filter-emp-q" class="search-input cal-filter-q" type="search" placeholder="Type a name…" autocomplete="off" />
+      <div id="cal-filter-emp-list" class="cal-filter-list"></div>
       <div class="setting-btn-col">
         <button id="cal-filter-apply" class="primary setting-wide-btn" type="button">Show</button>
         <button id="cal-filter-reset" class="secondary setting-wide-btn" type="button">Turn filter off</button>

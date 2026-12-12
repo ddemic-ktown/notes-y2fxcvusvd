@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2233', 'Same layout on every screen: Ctrl + wheel or a trackpad pinch zooms on a computer (zoom buttons gone); invoice PDFs only from Preview, which also has Email; price table Layout in ⋯ and a Turn filter off bar; hours chart ⋯; calendar filter picks several customers and employees by typing; See invoices for a customer; help last in every ⋯; room to scroll the last line to mid-screen; invoice: tap empty space to finish typing'],
   ['v2026.12.11-2200', 'Invoice editor adds lines with the standard round blue + (its menu pops up above it and never zooms)'],
   ['v2026.12.11-2150', 'Invoices: one + Add menu (Item, Several items, Labour, Group, Blank line); Labour takes calendar hours or hours not in it; Several items = price table or pasted list; lines show only the main boxes (tap for U/M, markup, type); typing a description suggests labour and price table items'],
   ['v2026.12.11-1625', 'Invoices: Preview, Email invoice (Settings → Invoices: subject and message with {name} and {number}), payment instructions on the PDF, + Blank line, long descriptions grow, PDF marked read-only, pasted $ amounts are line totals, city on its own line; price table: the price box scrolls into view and the last row can scroll up to mid-screen'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1634', 'Sharing a note or the price table now reads Share / unshare, with a count when shared; the boxes say untick to stop sharing'],
   ['v2026.10.03-1548', 'Price cell: opening one adds a price — date starts at today, a Last: line shows the current entry, and the button reads Add price'],
   ['v2026.10.03-1044', 'Tour: fixed two out-of-date steps and the Install part (its target had gone); now covers Navigate, map pins, the lowest-price ✓, Layout ticks, weekly hours totals, Refresh, customer sort and What’s new'],
-  ['v2026.10.03-1039', 'Sample data: No work day, overnight job, hand-typed hours, non-billable and repeated crew lines with notes, hours history, 16 price items across trades; no more dead hour records'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1761,35 +1761,39 @@ if (calSearchInput) {
 // ---------- calendar filter (v2026.09.30-2042) ----------
 // One employee and/or one customer. Remembered on this device and left on
 // until the ✕ on the bar clears it — leaving the calendar does not.
-let calFilter = { emp: '', cust: '' };
+// Several of each since v2026.12.11-2233: { emps: [names], custs: [ids] }. A job shows if one of
+// the ticked customers is its customer AND (when employees are ticked) one of them is on it.
+let calFilter = { emps: [], custs: [] };
 try {
   const saved = JSON.parse(localStorage.getItem('na-cal-filter') || 'null');
-  if (saved) calFilter = { emp: String(saved.emp || ''), cust: String(saved.cust || '') };
+  if (saved) calFilter = {
+    emps: Array.isArray(saved.emps) ? saved.emps.map(String) : (saved.emp ? [String(saved.emp)] : []),
+    custs: Array.isArray(saved.custs) ? saved.custs.map(String) : (saved.cust ? [String(saved.cust)] : []),
+  };
 } catch (e) {}
 function calFilterOn() {
   // Admin and bookkeeper only — anyone else never sees the control, so a
   // filter saved under another role must not quietly hide their jobs.
-  return (isAdminRole() || isBookkeeperRole()) && !!(calFilter.emp || calFilter.cust);
+  return (isAdminRole() || isBookkeeperRole()) && !!(calFilter.emps.length || calFilter.custs.length);
 }
 function calFilterMatch(j) {
   if (!calFilterOn()) return true;
-  if (calFilter.emp && !crewNames(jobCrew(j)).includes(calFilter.emp)) return false;
-  if (calFilter.cust && j.customerId !== calFilter.cust) return false;
+  if (calFilter.emps.length && !crewNames(jobCrew(j)).some(n => calFilter.emps.includes(n))) return false;
+  if (calFilter.custs.length && !calFilter.custs.includes(j.customerId)) return false;
   return true;
 }
 function calJobsByDate(d) { return Storage.listJobsByDate(d).filter(calFilterMatch); }
 function saveCalFilter() {
   try {
-    if (calFilter.emp || calFilter.cust) localStorage.setItem('na-cal-filter', JSON.stringify(calFilter));
+    if (calFilter.emps.length || calFilter.custs.length) localStorage.setItem('na-cal-filter', JSON.stringify(calFilter));
     else localStorage.removeItem('na-cal-filter');
   } catch (e) {}
 }
 function renderCalFilterBars() {
   const on = calFilterOn();
   const parts = [];
-  if (on && calFilter.emp) parts.push(calFilter.emp);
-  if (on && calFilter.cust) parts.push(customerCrumbLabel(calFilter.cust) || 'Customer');
-  document.querySelectorAll('.cal-filter-bar').forEach(bar => {
+  if (on) parts.push(...calFilter.custs.map(id => customerCrumbLabel(id) || 'Customer'), ...calFilter.emps);
+  document.querySelectorAll('.cal-filter-bar:not(.price-filter-bar)').forEach(bar => {
     bar.hidden = !on;
     const label = bar.querySelector('.cal-filter-label');
     if (label) label.textContent = on ? 'Showing: ' + parts.join(' · ') : '';
@@ -1802,23 +1806,40 @@ function rerenderCalendarScreens() {
   const dayView = document.getElementById('calendar-day-view');
   if (dayView && dayView.classList.contains('active')) renderCalendarDay();
 }
+// The filter sheet (v2026.12.11-2233): a search box over a tick list for each of customers and
+// employees. Ticked names stay listed at the top; typing lists matches below them.
+var calFilterDraft = null;
 function openCalFilter() {
   const modal = document.getElementById('cal-filter-modal');
-  const empSel = document.getElementById('cal-filter-emp');
-  const custSel = document.getElementById('cal-filter-cust');
-  if (!modal || !empSel || !custSel) return;
-  const emps = getEmployeeNames().slice().sort((a, b) => a.localeCompare(b));
-  if (calFilter.emp && !emps.includes(calFilter.emp)) emps.unshift(calFilter.emp);
-  empSel.innerHTML = '<option value="">Everyone</option>'
-    + emps.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
-  empSel.value = calFilter.emp;
-  const custs = Storage.liveCustomers()
-    .map(c => ({ id: c.id, label: customerCrumbLabel(c.id) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  custSel.innerHTML = '<option value="">All customers</option>'
-    + custs.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join('');
-  custSel.value = calFilter.cust;
+  if (!modal) return;
+  calFilterDraft = { emps: new Set(calFilter.emps), custs: new Set(calFilter.custs) };
+  ['cal-filter-cust-q', 'cal-filter-emp-q'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  drawCalFilterLists();
   modal.hidden = false;
+}
+function drawCalFilterLists() {
+  if (!calFilterDraft) return;
+  const row = (kind, val, label, on) => `<label class="cal-filter-row"><input type="checkbox" data-kind="${kind}" value="${escapeHtml(val)}"${on ? ' checked' : ''} /><span>${escapeHtml(label)}</span></label>`;
+  const words = (id) => String((document.getElementById(id) || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
+  // Customers: the ticked ones, then up to 30 matches for what's typed.
+  const cq = words('cal-filter-cust-q');
+  const label = (id) => customerCrumbLabel(id) || 'Customer';
+  const custs = Storage.liveCustomers().map(c => ({ id: c.id, label: label(c.id) })).sort((a, b) => a.label.localeCompare(b.label));
+  const ticked = custs.filter(c => calFilterDraft.custs.has(c.id));
+  [...calFilterDraft.custs].filter(id => !custs.some(c => c.id === id)).forEach(id => ticked.push({ id, label: label(id) }));
+  const found = cq.length ? custs.filter(c => !calFilterDraft.custs.has(c.id) && cq.every(w => c.label.toLowerCase().includes(w))).slice(0, 30) : [];
+  const cl = document.getElementById('cal-filter-cust-list');
+  if (cl) cl.innerHTML = ticked.map(c => row('cust', c.id, c.label, true)).join('') + found.map(c => row('cust', c.id, c.label, false)).join('')
+    + (!ticked.length && !found.length ? `<p class="muted setting-hint">${cq.length ? 'No customers match.' : 'All customers. Type a name to pick some.'}</p>` : '');
+  // Employees: few enough to list them all; typing narrows the unticked ones.
+  const eq = words('cal-filter-emp-q');
+  const emps = getEmployeeNames().slice().sort((a, b) => a.localeCompare(b));
+  [...calFilterDraft.emps].forEach(n => { if (!emps.includes(n)) emps.unshift(n); });
+  const eTicked = emps.filter(n => calFilterDraft.emps.has(n));
+  const eRest = emps.filter(n => !calFilterDraft.emps.has(n) && (!eq.length || eq.every(w => n.toLowerCase().includes(w))));
+  const el = document.getElementById('cal-filter-emp-list');
+  if (el) el.innerHTML = eTicked.map(n => row('emp', n, n, true)).join('') + eRest.map(n => row('emp', n, n, false)).join('')
+    + (!eTicked.length && !eRest.length ? '<p class="muted setting-hint">No one matches.</p>' : '');
 }
 (() => {
   const btn = document.getElementById('cal-filter-btn');
@@ -1826,29 +1847,36 @@ function openCalFilter() {
   if (btn) btn.addEventListener('click', openCalFilter);
   const dayBtn = document.getElementById('calday-filter-btn');   // day view's ⋯
   if (dayBtn) dayBtn.addEventListener('click', openCalFilter);
-  const close = () => { if (modal) modal.hidden = true; };
+  const close = () => { if (modal) modal.hidden = true; calFilterDraft = null; };
   const closeBtn = document.getElementById('cal-filter-close');
   if (closeBtn) closeBtn.addEventListener('click', close);
   if (modal) modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  ['cal-filter-cust-q', 'cal-filter-emp-q'].forEach(id => {
+    const q = document.getElementById(id);
+    if (q) q.addEventListener('input', drawCalFilterLists);
+  });
+  if (modal) modal.addEventListener('change', (e) => {
+    const cb = e.target.closest('input[type="checkbox"][data-kind]');
+    if (!cb || !calFilterDraft) return;
+    const set = cb.dataset.kind === 'emp' ? calFilterDraft.emps : calFilterDraft.custs;
+    if (cb.checked) set.add(cb.value); else set.delete(cb.value);
+  });
   const apply = document.getElementById('cal-filter-apply');
   if (apply) apply.addEventListener('click', () => {
-    calFilter = {
-      emp: document.getElementById('cal-filter-emp').value,
-      cust: document.getElementById('cal-filter-cust').value,
-    };
+    if (calFilterDraft) calFilter = { emps: [...calFilterDraft.emps], custs: [...calFilterDraft.custs] };
     saveCalFilter();
     close();
     rerenderCalendarScreens();
   });
   const reset = document.getElementById('cal-filter-reset');   // v2026.09.30-2250
   if (reset) reset.addEventListener('click', () => {
-    calFilter = { emp: '', cust: '' };
+    calFilter = { emps: [], custs: [] };
     saveCalFilter();
     close();
     rerenderCalendarScreens();
   });
   document.querySelectorAll('.cal-filter-clear').forEach(b => b.addEventListener('click', () => {
-    calFilter = { emp: '', cust: '' };
+    calFilter = { emps: [], custs: [] };
     saveCalFilter();
     rerenderCalendarScreens();
   }));
@@ -4537,7 +4565,9 @@ function renderPriceTable() {
   const reorderBtn = document.getElementById('price-reorder');
   const importBtn = document.getElementById('price-import');
   const exportBtn = document.getElementById('price-export');
-  if (reorderBtn) reorderBtn.hidden = !canEdit;
+  if (reorderBtn) reorderBtn.hidden = !canEdit || !priceReorderMode;   // only as Finish layout (v2026.12.11-2233)
+  const layoutItem = document.getElementById('price-layout-item');
+  if (layoutItem) layoutItem.hidden = !canEdit || priceReorderMode;
   // One item per order; the current one is pressed (bold). (v2026.11.10-2054)
   document.querySelectorAll('[data-price-sort]').forEach(b => {
     b.hidden = !Storage.canViewPriceTable();
@@ -4557,8 +4587,8 @@ function renderPriceTable() {
       : priceFilterMode === 'picking' ? 'Apply filter' : 'Filter';
     filterBtn.classList.toggle('active', priceFilterMode === 'on');
   }
-  const filterOffBtn = document.getElementById('price-filter-off');
-  if (filterOffBtn) filterOffBtn.hidden = priceFilterMode !== 'on';
+  const filterBar = document.getElementById('price-filter-bar');   // v2026.12.11-2233
+  if (filterBar) filterBar.hidden = priceFilterMode !== 'on';
   // Say so when the search only looks inside the filter (v2026.12.09-1607).
   const pSearch = document.getElementById('price-search');
   if (pSearch) pSearch.placeholder = priceFilterMode === 'on' ? 'Search filtered items only…' : 'Search items…';
@@ -5194,6 +5224,27 @@ function setPriceZoom(z) {
   applyPriceZoomVar();
 }
 if (priceZoomIn) priceZoomIn.addEventListener('click', () => setPriceZoom(priceZoom + 0.1));
+// Ctrl + wheel / trackpad pinch (v2026.12.11-2233) — the A−/A+ buttons are gone.
+(() => {
+  const el = document.getElementById('price-scroll');
+  if (!el) return;
+  let wz = null, wt = 0;
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (wz === null || now - wt > 400) wz = priceZoom;
+    wt = now;
+    wz = Math.max(0.5, Math.min(2, wz * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025))));
+    const oldZ = priceZoom;
+    setPriceZoom(wz);
+    if (priceZoom === oldZ) return;
+    const r = el.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top, k = priceZoom / oldZ;
+    el.scrollLeft = (el.scrollLeft + mx) * k - mx;
+    el.scrollTop = (el.scrollTop + my) * k - my;
+  }, { passive: false });
+})();
 if (priceZoomOut) priceZoomOut.addEventListener('click', () => setPriceZoom(priceZoom - 0.1));
 
 if (priceShareBtn) priceShareBtn.addEventListener('click', () => {
@@ -5620,6 +5671,7 @@ if (priceFilterOffBtn) priceFilterOffBtn.addEventListener('click', () => {
 });
 
 const priceReorderBtn = document.getElementById('price-reorder');
+{ const li = document.getElementById('price-layout-item'); if (li && priceReorderBtn) li.addEventListener('click', () => { closePriceMenu(); priceReorderBtn.click(); }); }   // v2026.12.11-2233
 if (priceReorderBtn) priceReorderBtn.addEventListener('click', () => {
   // Dragging edits the MANUAL order, so entering Layout puts the table back
   // into it — otherwise you'd be rearranging rows you aren't looking at.
@@ -7279,16 +7331,20 @@ function renderInvoicesList() {
     const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
     box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
         <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.total || '')}</span></div>
-        <div class="inv-card-sub">${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap for the PDF</div>
+        <div class="inv-card-sub">${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
       </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
     box.querySelectorAll('[data-cinv]').forEach(c => c.addEventListener('click', () => {
       const m = Storage.listCustInvoices().find(i => i.id === c.dataset.cinv);
-      if (m) invMakePdf(m);
+      if (m) invPreview(m, null);   // the Preview, with its Create PDF (v2026.12.11-2233)
     }));
     return;
   }
-  const list = Storage.listInvoices().filter(i =>
-    !q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q));
+  // A name in quotes is one customer exactly (v2026.12.11-2233) — what See invoices types in.
+  const exact = (q.match(/^"(.+)"$/) || [])[1];
+  const exactIds = exact ? new Set(Storage.listCustomers().filter(c => customerCrumbLabel(c.id).toLowerCase() === exact.trim()).map(c => c.id)) : null;
+  const list = Storage.listInvoices().filter(i => exact
+    ? (exactIds.has(i.customerId) || String(i.customerName || '').toLowerCase() === exact.trim())
+    : (!q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)));
   if (!list.length) {
     box.innerHTML = `<p class="empty-state">${q ? 'No invoices match.'
       : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
@@ -7366,7 +7422,7 @@ function invDeleteWithUndo(id) {
 (() => {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
   on('inv-card-close', invCloseCardMenu);
-  on('inv-card-pdf', () => { const id = invMenuId; invCloseCardMenu(); const inv = Storage.getInvoice(id); if (inv) invMakePdf(invPrintModel(inv)); });
+  on('inv-card-pdf', () => { const id = invMenuId; invCloseCardMenu(); const inv = Storage.getInvoice(id); if (inv) invPreview(invPrintModel(inv), inv); });   // Preview (v2026.12.11-2233)
   on('inv-card-dup', () => { const id = invMenuId; invCloseCardMenu(); invDuplicate(id); });
   on('inv-card-del', () => { const id = invMenuId; invCloseCardMenu(); invDeleteWithUndo(id); });
   const m = document.getElementById('inv-card-modal');
@@ -8092,11 +8148,12 @@ function invEndDrag(drop) {
   });
   on('inv-preview-btn', 'click', () => invPreview());
   on('inv-preview-close', 'click', () => invPreviewClose());
-  on('inv-preview-pdf', 'click', () => invCreatePdf());
+  on('inv-preview-pdf', 'click', () => { if (invPreviewCtx) invMakePdf(invPreviewCtx.m); });   // v2026.12.11-2233
+  on('inv-preview-email', 'click', () => { if (invPreviewCtx && invPreviewCtx.d) invEmail(invPreviewCtx.d); });
   on('inv-email-btn', 'click', () => {
     const dd = document.getElementById('invoice-more-dropdown');
     if (dd) dd.hidden = true;
-    invEmail();
+    invEmail(null);
   });
   on('invoices-fab', 'click', () => newInvoice());
   on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
@@ -8128,10 +8185,12 @@ function invEndDrag(drop) {
 // phone — the share sheet with the PDF and the message, the customer's email copied
 // to paste in To; computer — the PDF downloads and the mail app opens with To,
 // Subject and Message filled in.
-async function invEmail() {
-  if (!invEdit) return;
-  invFlush();
-  const d = invEdit.data;
+async function invEmail(d) {
+  if (!d) {
+    if (!invEdit) return;
+    invFlush();
+    d = invEdit.data;
+  }
   const raw = await Storage.loadInvoiceLook();
   const look = await invLoadLook();
   const who = d.customerId ? customerCrumbLabel(d.customerId) : (d.customerName || '');
@@ -8158,11 +8217,21 @@ async function invEmail() {
   showActionToast(`Downloaded ${name} — attach it to the email`, null, 5000);
 }
 // PREVIEW (v2026.12.11-1625): the invoice drawn from the same layout as the PDF, in the app.
-async function invPreview() {
-  if (!invEdit) return;
-  invFlush();
+// m: a print model (else the open invoice's); d: the invoice it came from, for Email
+// (null for a customer's copy). (v2026.12.11-2233)
+var invPreviewCtx = null;
+async function invPreview(m, d) {
+  if (!m) {
+    if (!invEdit) return;
+    invFlush();
+    m = invPrintModel(invEdit.data);
+    d = invEdit.data;
+  }
+  invPreviewCtx = { m, d: d || null };
+  const em = document.getElementById('inv-preview-email');
+  if (em) em.hidden = !(d && invCanEdit());
   const look = await invLoadLook();
-  const doc = invoiceDoc(invPrintModel(invEdit.data), look);
+  const doc = invoiceDoc(m, look);
   const urls = [];
   const imgs = await Promise.all(doc.images.map(im => new Promise(res => {
     const u = URL.createObjectURL(new Blob([im.bytes], { type: 'image/jpeg' }));
@@ -8211,6 +8280,7 @@ async function invPreview() {
   if (pan) pan.scrollTop = 0;
 }
 function invPreviewClose() {
+  invPreviewCtx = null;
   const ov = document.getElementById('inv-preview');
   if (ov) ov.hidden = true;
   const box = document.getElementById('inv-preview-pages');
@@ -9585,6 +9655,32 @@ function setupListZoom(el, key, opts = {}) {
       try { localStorage.setItem(key, String(zoom)); } catch (err) {}
     }
   }, { passive: true });
+  // Ctrl + wheel / trackpad pinch on a computer (v2026.12.11-2233).
+  let wz = null, wt = 0, ws = null;
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (wz === null || now - wt > 400) wz = zoom;
+    wt = now;
+    wz = Math.max(MIN, Math.min(MAX, wz * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025))));
+    const z = Math.round(wz * 20) / 20;
+    if (z === zoom) return;
+    const sc = opts.scroller ? opts.scroller() : null;
+    if (sc) {
+      const r = sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight);
+      zoom = z; apply();
+      sc.scrollTop = r * Math.max(0, sc.scrollHeight - sc.clientHeight);
+    } else {
+      const k = z / zoom;
+      const listTop = el.getBoundingClientRect().top + window.scrollY;
+      const at = window.scrollY + e.clientY - listTop;
+      zoom = z; apply();
+      window.scrollTo(0, Math.max(0, listTop + at * k - e.clientY));
+    }
+    clearTimeout(ws);
+    ws = setTimeout(() => { try { localStorage.setItem(key, String(zoom)); } catch (err) {} }, 400);
+  }, { passive: false });
   el.addEventListener('click', (e) => {
     if (cp || Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
   }, true);
@@ -9720,6 +9816,22 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     apply(detent(cp.r0 * dist(e.touches) / cp.d0), fx, fy);
   }, { passive: false });
   const keeping = () => { try { return !!keepKey && localStorage.getItem(keepKey) === '1'; } catch (err) { return false; } };
+  // COMPUTER (v2026.12.11-2233): Ctrl + wheel — also what a Mac trackpad pinch sends — zooms
+  // the same way, with the same pause at normal size.
+  let wr = null, wt = 0, wsave = null;
+  pan.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (wr === null || now - wt > 400) wr = undetent(z);
+    wt = now;
+    wr *= Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    wr = Math.max(undetent(min), Math.min(undetent(max), wr));
+    const r = pan.getBoundingClientRect();
+    apply(detent(wr), e.clientX - r.left, e.clientY - r.top);
+    clearTimeout(wsave);
+    wsave = setTimeout(() => { if (keeping()) { try { localStorage.setItem(keepKey + '-level', String(z)); } catch (err) {} } }, 400);
+  }, { passive: false });
   const end = (e) => {
     if (cp && e.touches.length < 2) {
       cp = null; swallowUntil = Date.now() + 400;
@@ -9751,6 +9863,26 @@ var calMagnify = setupMagnify(document.getElementById('cal-zoom-pan'),
   { keepWidth: true, scroller: () => calGrid.querySelector('.cal-scroll'), keepKey: 'na-keep-cal-zoom' });
 var editorMagnify = setupMagnify(document.getElementById('editor-zoom-pan'),
   { keepWidth: true, scroller: () => bodyInput, keepKey: 'na-keep-note-zoom' });
+// FINISHING TYPING (v2026.12.11-2233): in the invoice, a tap on anything that isn't a box
+// closes the keyboard — and that tap does nothing else (no opening a line's boxes).
+(() => {
+  const pan = document.getElementById('invoice-zoom-pan');
+  if (!pan) return;
+  const isField = (el) => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && pan.contains(el);
+  const onBox = (t) => t.closest('input, textarea, select, button, label, a, .inv-sug, .inv-grip, .inv-resize');
+  let typing = null;
+  pan.addEventListener('pointerdown', (e) => {
+    typing = isField(document.activeElement) && !onBox(e.target) ? document.activeElement : null;
+  }, true);
+  pan.addEventListener('click', (e) => {
+    if (!typing) return;
+    const f = typing;
+    typing = null;
+    if (onBox(e.target)) return;
+    if (document.activeElement === f) f.blur();
+    e.stopPropagation();
+  }, true);
+})();
 var invPreviewMagnify = setupMagnify(document.getElementById('inv-preview-pan'),   // v2026.12.11-1625
   { keepWidth: true, fluid: true, max: 5, min: 0.5 });
 var invMagnify = setupMagnify(document.getElementById('invoice-zoom-pan'),   // v2026.12.09-1345
@@ -10177,10 +10309,22 @@ const customerCalBtn = document.getElementById('customer-cal-btn');
 if (customerCalBtn) customerCalBtn.addEventListener('click', () => {
   const id = activeCustomerId;
   if (!id) return;
-  calFilter = { emp: '', cust: id };
+  calFilter = { emps: [], custs: [id] };
   saveCalFilter();
   showCalendar();
   rerenderCalendarScreens();
+});
+// Customer ⋯ → See invoices (v2026.12.11-2233): the invoices list, searched for this customer
+// in quotes — exactly them, and ✕ clears it like any search.
+const customerInvoicesBtn = document.getElementById('customer-invoices-btn');
+if (customerInvoicesBtn) customerInvoicesBtn.addEventListener('click', () => {
+  const id = activeCustomerId;
+  if (!id || !canViewAllRole()) return;
+  invSearch = `"${customerCrumbLabel(id)}"`;
+  const inp = document.getElementById('invoices-search');
+  if (inp) inp.value = invSearch;
+  showInvoices();
+  refreshSearchClears();
 });
 // Customer ⋯ → See hours (v2026.10.03-2017): the Hours chart for this customer, from the
 // oldest hours ever entered on one of their jobs to today, Who = Everyone.
@@ -11916,7 +12060,7 @@ if (installHintClose) {
   });
 }
 // ---------- always-visible ✕ clear buttons on search fields ----------
-const SEARCH_CLEAR_IDS = ['home-search-input', 'customer-search', 'customer-notes-search', 'note-search-input', 'assign-customer-search', 'price-search', 'job-customer-search', 'cal-search', 'share-customer-search'];
+const SEARCH_CLEAR_IDS = ['home-search-input', 'customer-search', 'customer-notes-search', 'note-search-input', 'assign-customer-search', 'price-search', 'job-customer-search', 'cal-search', 'share-customer-search', 'invoices-search'];   // + invoices (v2026.12.11-2233)
 
 // Empty every search field and its backing term (used by the tutorial: a
 // filtered list hides the cards its steps point at).
@@ -12578,6 +12722,7 @@ function applyRoleUI(role) {
   if (custCopy) custCopy.hidden = !isAdminRole;
   const custJobStart = document.getElementById('customer-jobstart-btn');
   if (custJobStart) custJobStart.hidden = !isAdminRole;
+  { const ci = document.getElementById('customer-invoices-btn'); if (ci) ci.hidden = !canViewAllRole(); }   // v2026.12.11-2233
   // Home + FAB: admins and employees can create general notes; read-only roles cannot
   const homeFab = document.getElementById('fab');
   if (homeFab) homeFab.style.display = (isCustomer || role === 'bookkeeper') ? 'none' : '';
@@ -14978,6 +15123,18 @@ function wirePinchZoom(el, getZoom, setZoom, onGesture) {
   el.addEventListener('pointerup', drop);
   el.addEventListener('pointercancel', drop);
   el.addEventListener('pointerleave', drop);
+  // Ctrl + wheel / trackpad pinch on a computer (v2026.12.11-2233).
+  let wz = null, wt = 0;
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (wz === null || now - wt > 400) wz = getZoom();
+    wt = now;
+    wz *= Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025));
+    setZoom(wz);
+    wz = getZoom();
+  }, { passive: false });
 }
 function setIifZoom(z) {
   iifZoom = Math.min(1.8, Math.max(0.7, z));
@@ -15657,14 +15814,14 @@ function tutorialSteps(part) {
     {
       screen: 'price',
       setup: () => { showPriceTable(); return true; },
-      target: () => document.getElementById('price-reorder'),
-      text: 'Layout: tick rows or columns, then move them to the top or bottom of the table (far left or right for columns). With a filter on it works on what you can see. Finish layout puts the boxes away. For any other move, press and hold a row or column name outside Layout and drag it.',
+      target: () => document.getElementById('price-more-btn'),
+      text: 'Layout, in this ⋯ menu: tick rows or columns, then move them to the top or bottom of the table (far left or right for columns). With a filter on it works on what you can see. Finish layout, at the top, puts the boxes away. For any other move, press and hold a row or column name outside Layout and drag it.',
     },
     {
       screen: 'price',
       setup: () => { showPriceTable(); return true; },
       target: () => document.getElementById('price-more-btn'),
-      text: 'The ⋯ menu holds the rest: Undo delete brings back the last thing you deleted once its bubble has gone, sort A–Z or by most recently priced, export to a spreadsheet (latest prices, or the full price history), import prices from a file or a pasted table (repeats are skipped), Share / unshare to let an employee see it (the number is how many can), and (admins) reset it to start over.',
+      text: 'The ⋯ menu also holds: Undo delete brings back the last thing you deleted once its bubble has gone, sort A–Z or by most recently priced, export to a spreadsheet (latest prices, or the full price history), import prices from a file or a pasted table (repeats are skipped), Share / unshare to let an employee see it (the number is how many can), and (admins) reset it to start over.',
     },
   ];
 
@@ -15778,7 +15935,7 @@ function tutorialSteps(part) {
         screen: 'calendar',
         requires: () => isAdminRole() || isBookkeeperRole(),
         target: () => document.getElementById('cal-more-btn'),
-        text: 'Filter, in this ⋯ menu, shows just one employee’s or one customer’s jobs. A bar above the calendar says what you’re looking at, and the filter stays on until you tap Turn filter off on that bar.',
+        text: 'Filter, in this ⋯ menu, shows only the jobs of the customers and employees you tick — type a name to find them, and tick as many as you like. A bar above the calendar says what you’re looking at, and the filter stays on until you tap Turn filter off on that bar.',
       },
       {
         screen: 'calendar-day',
@@ -15808,10 +15965,10 @@ function tutorialSteps(part) {
         requires: () => Storage.listJobs().length > 0,
         setup: goDay,
         // Phones have no − / + (v2026.11.25-2357): point at the day itself there.
-        target: () => isPhoneWidth() ? document.getElementById('cal-day-scroll') : document.getElementById('calday-zoom-out'),
+        target: () => document.getElementById('cal-day-scroll'),
         text: isPhoneWidth()
           ? 'Pinch with two fingers to zoom the day out until all 24 hours fit, and back in. The zoom is kept on this device.'
-          : 'Pinch with two fingers, or use − and +, to zoom the day out until all 24 hours fit, and back in. On a computer, Ctrl + mouse wheel does the same. The zoom is kept on this device.',
+          : 'Ctrl + mouse wheel, or a pinch on a trackpad or touch screen, zooms the day out until all 24 hours fit, and back in. The zoom is kept on this device.',
       },
       {
         // v2026.12.04-2336. Hidden on a day with no hours, and isTargetVisible skips it then.
