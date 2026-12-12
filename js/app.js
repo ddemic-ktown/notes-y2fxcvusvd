@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1108', 'Job editor: Date under When, title and ✕ stay put, Nobody on this job yet is plain text; a customer’s name on their note opens the customer; calendar search covers all jobs and fills the screen; invoice + stays up while typing; no markup on labour; a customer’s phone calendar says “{company} coming to work”; every Delete is red; invoice History opens a window showing each email and its addresses'],
   ['v2026.12.12-0952', 'Tour: a new Invoices part (8; Running your company is 9, Install 10); How … works in the invoice, invoice list, Home and Notes without a customer ⋯ menus; nav buttons, the Calendar button’s switching, Positions and Settings → Invoices explained; stale filter and classification wording fixed'],
   ['v2026.12.12-0917', 'Notes never lose typing to an update (it waits until you leave the note or invoice) or to a device left open (a note saves only what you typed; a change from elsewhere comes in with a bubble, and if you were typing too yours is kept and theirs is a tap away); Refresh and Update save first'],
   ['v2026.12.12-0801', 'Settings → Crew: Positions — an editable list (starts with Journeyman and Apprentice) that picks each person’s QuickBooks item and invoice labour line; Settings → Invoices: Other labour — an editable list starting with Service call; colours and the colour key follow both'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2131', 'Settings sections reordered: everyday ones first (Signed in as, Crew, Users & access), one-off ones later, What’s new last'],
   ['v2026.10.03-2129', 'Settings: Time Logger split into Crew and QuickBooks export; customer accounts under Users & access; clearer headings (Signed in as, Note keywords, Backup & restore, Help & tours…)'],
   ['v2026.10.03-2119', 'First sign-in is smoother: it waits for the new membership and quietly retries instead of failing until the app is restarted'],
-  ['v2026.10.03-2117', 'Setting a password after an older sign-in sends a fresh link instead of an error; “couldn’t be loaded” now says which step failed'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1883,8 +1883,9 @@ function calSearchMatches(term) {
   const q = term.trim().toLowerCase();
   if (!q) return [];
   const hideNotes = isCustomerRole();
-  // Only what the filter is showing (v2026.09.30-2044).
-  return Storage.listJobs().filter(calFilterMatch).filter(j => {
+  // ALL jobs (v2026.12.12-1108), not just the filter's — the filter is for the calendar; searching inside it
+  // found nothing for jobs it hid, and that read as "no such job". (Was filter-only since v2026.09.30-2044.)
+  return Storage.listJobs().filter(j => {
     const hay = [
       jobTitle(j),
       j.address || '',
@@ -1911,10 +1912,10 @@ function renderCalSearchResults() {
   box.hidden = false;
   const hits = calSearchMatches(calSearchTerm);
   if (!hits.length) {
-    box.innerHTML = `<p class="empty-state">No jobs match “${escapeHtml(calSearchTerm.trim())}”${calFilterOn() ? ' with this filter' : ''}.</p>`;
+    box.innerHTML = `<p class="empty-state">No jobs match “${escapeHtml(calSearchTerm.trim())}”.</p>`;
     return;
   }
-  box.innerHTML = `<p class="cal-results-count">${hits.length} job${hits.length === 1 ? '' : 's'}</p>`
+  box.innerHTML = `<p class="cal-results-count">${hits.length} job${hits.length === 1 ? '' : 's'}${calFilterOn() ? ' · searching all jobs — the filter only applies to the calendar' : ''}</p>`
     + hits.map(j => {
     const crew = jobCrew(j);
     const chips = crewNames(crew).map(n =>
@@ -3585,7 +3586,8 @@ function isAppleMobile() {
   return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 }
 function jobCalendarParts(j) {
-  const title = jobTitle(j) || 'Job';
+  // A customer's own calendar gets who is coming, not their own name (v2026.12.12-1108).
+  const title = isCustomerRole() ? `${(Storage.getOrgName() || '').trim() || 'Your contractor'} coming to work` : (jobTitle(j) || 'Job');
   const crew = crewNames(jobCrew(j));
   const notes = [];
   if (crew.length) notes.push(`Crew: ${crew.join(', ')}`);
@@ -6322,7 +6324,10 @@ function renderCrumbs(containerId, crumbs) {
   if (!el) return;
   // PLAIN TITLE (v2026.12.12-0704): only where you are — Back and the nav buttons do the getting around.
   const last = crumbs[crumbs.length - 1];
-  el.innerHTML = last ? `<span class="crumb crumb-current" aria-current="page">${escapeHtml(last.label)}</span>` : '';
+  // A title that is somewhere you can go (a customer's name on their note, v2026.12.12-1108) is a link.
+  el.innerHTML = !last ? '' : last.go
+    ? `<button type="button" class="crumb crumb-link crumb-current crumb-title-link" data-go="${escapeHtml(last.go)}"${last.id ? ` data-id="${escapeHtml(last.id)}"` : ''}>${escapeHtml(last.label)}</button>`
+    : `<span class="crumb crumb-current" aria-current="page">${escapeHtml(last.label)}</span>`;
   el.querySelectorAll('.crumb-link').forEach(btn => {
     btn.addEventListener('click', () => {
       // Leaving the editor must flush saves, exactly like the old Home button
@@ -7103,7 +7108,7 @@ function renderEditorCrumbs(type, customerId) {
   const custName = type === 'note' && customerId
     ? (canViewAllRole() ? customerCrumbLabel(customerId) : ((rec && rec.customerName) || '').trim())
     : '';
-  crumbs.push({ label: custName || (type === 'note' ? 'Note' : 'Customer') });
+  crumbs.push(custName && canViewAllRole() ? { label: custName, go: 'customer', id: customerId } : { label: custName || (type === 'note' ? 'Note' : 'Customer') });
   renderCrumbs('crumbs-editor', crumbs);
 }
 
@@ -7533,9 +7538,11 @@ function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', mar
 // GROUP MARKUP FILLS IN (v2026.12.09-1707).
 const invHasVal = (v) => v !== null && v !== undefined && v !== '';
 // A line arriving in a group takes the group's markup, unless its own was typed.
-function invJoinGroup(g, it) { if (g && it && !it.mkOwn && invHasVal(g.markup)) it.markup = g.markup; }
+// Labour takes no markup (v2026.12.12-1108): a group's markup never fills into an hours line.
+function invIsLabourGroup(g) { const its = (g && g.items) || []; return !!(g && (g.hrsGroup || (its.length && its.every(it => it.hrs)))); }
+function invJoinGroup(g, it) { if (g && it && !it.mkOwn && !it.hrs && invHasVal(g.markup)) it.markup = g.markup; }
 // The group's markup typed: every line still following it gets it (blank clears them).
-function invGroupFill(g) { (g.items || []).forEach(it => { if (!it.mkOwn) it.markup = invHasVal(g.markup) ? g.markup : null; }); }
+function invGroupFill(g) { (g.items || []).forEach(it => { if (!it.mkOwn && !it.hrs) it.markup = invHasVal(g.markup) ? g.markup : null; }); }
 // Older invoices: markups already on lines were typed, so they're the lines' own; the rest
 // take the group's; the group stops stacking. True when anything changed.
 function invMigrateMarkup(data) {
@@ -7628,7 +7635,7 @@ function invStatus(inv) {
   return INV_STATUS_LABEL[s] ? s : 'notsent';
 }
 function invStatusTag(st) { return `<span class="inv-status inv-st-${st}">${escapeHtml(INV_STATUS_LABEL[st] || '')}</span>`; }
-function invApplyStatus(d, st, how = 'manual') {
+function invApplyStatus(d, st, how = 'manual', extra = null) {
   const at = new Date().toISOString();
   // Becoming Sent makes it Visible to customer (v2026.12.12-0006) — once, on the change; untick it after if you like.
   if (st === 'sent' && (d.status || 'notsent') !== 'sent') {
@@ -7638,12 +7645,48 @@ function invApplyStatus(d, st, how = 'manual') {
   }
   d.status = st;
   if (st === 'sent') d.sentAt = at;
-  // History (v2026.12.11-2320): every change, newest last; how = manual | emailed.
-  d.statusLog = (Array.isArray(d.statusLog) ? d.statusLog : []).concat({ st, at, how }).slice(-50);
+  // History (v2026.12.11-2320): every change, newest last; how = manual | emailed | shared.
+  // extra (v2026.12.12-1108): { to, cc } — the addresses a send offered.
+  d.statusLog = (Array.isArray(d.statusLog) ? d.statusLog : []).concat({ st, at, how, ...(extra || {}) }).slice(-50);
+}
+// EVERY SEND IS LOGGED (v2026.12.12-1108): the first one makes it Sent; later ones are logged as sends and leave the
+// status (and the 14-day clock) alone. how: 'emailed' = opened in the email app; 'shared' = the phone's
+// share sheet — the app can't see which app was picked or whether it went, so it records the addresses
+// it offered.
+function invLogSend(id, how, to, cc) {
+  if (!id || !invCanEdit()) return;
+  const extra = { to: to || '', cc: Array.isArray(cc) ? cc : [] };
+  const apply = (d) => {
+    if (invStatus(d) === 'notsent') invApplyStatus(d, 'sent', how, extra);
+    else d.statusLog = (Array.isArray(d.statusLog) ? d.statusLog : []).concat({ st: 'sent', at: new Date().toISOString(), how, ...extra }).slice(-50);
+  };
+  if (invEdit && invEdit.id === id) {
+    apply(invEdit.data);
+    const sel = document.getElementById('inv-status');
+    if (sel) sel.value = invStatus(invEdit.data);
+    const hb = document.getElementById('inv-status-hist');
+    if (hb) hb.innerHTML = invStatusHistoryHtml(invEdit.data);
+    invChanged();
+  } else {
+    const src = Storage.getInvoice(id);
+    if (!src) return;
+    const copy = JSON.parse(JSON.stringify(src));
+    apply(copy);
+    invSyncCustCopy(copy);
+    Storage.saveInvoice(copy);
+  }
+  const lv = document.getElementById('invoices-view');
+  if (lv && lv.classList.contains('active')) renderInvoicesList();
 }
 function invStatusHistoryHtml(d) {
   const rows = (Array.isArray(d.statusLog) ? d.statusLog : []).slice().reverse()
-    .map(e => ({ st: e.st, at: e.at, note: e.how === 'emailed' ? 'emailed' : 'by hand' }));
+    .map(e => {
+      const who = e.to ? ` — to ${e.to}` + (Array.isArray(e.cc) && e.cc.length ? `, CC ${e.cc.join(', ')}` : '') : '';
+      const note = e.how === 'shared' ? 'shared from the phone' + who
+        : e.how === 'emailed' ? (e.to !== undefined ? 'opened in the email app' + who : 'emailed')
+        : 'by hand';
+      return { st: e.st, at: e.at, note };
+    });
   if ((d.status || '') === 'sent' && invStatus(d) === 'late' && d.sentAt)
     rows.unshift({ st: 'late', at: new Date(Date.parse(d.sentAt) + 14 * 86400000).toISOString(), note: '14 days after it was sent' });
   if (!rows.length) return '<p class="muted setting-hint">No changes yet.</p>';
@@ -7657,7 +7700,7 @@ function invSetStatusById(id, st, how = 'manual') {
     const sel = document.getElementById('inv-status');
     if (sel) sel.value = invStatus(invEdit.data);
     const hb = document.getElementById('inv-status-hist');
-    if (hb && !hb.hidden) hb.innerHTML = invStatusHistoryHtml(invEdit.data);
+    if (hb) hb.innerHTML = invStatusHistoryHtml(invEdit.data);
     invChanged();
   } else {
     const src = Storage.getInvoice(id);
@@ -7983,7 +8026,6 @@ function renderInvoiceEditor() {
         <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
         <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} /><span>Invoice visible to customer</span></label>
       </div>
-      <div id="inv-status-hist" class="inv-status-hist" hidden></div>
     </div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">Invoice #</span>
@@ -8016,16 +8058,16 @@ function renderInvoiceEditor() {
   if (stSel) stSel.addEventListener('change', () => {
     invApplyStatus(d, stSel.value);
     const hb = document.getElementById('inv-status-hist');
-    if (hb && !hb.hidden) hb.innerHTML = invStatusHistoryHtml(d);
+    if (hb) hb.innerHTML = invStatusHistoryHtml(d);
     invChanged();
   });
   const hBtn = document.getElementById('inv-status-hist-btn');   // v2026.12.11-2320
-  if (hBtn) hBtn.addEventListener('click', () => {
+  if (hBtn) hBtn.addEventListener('click', () => {   // a window of its own (v2026.12.12-1108)
     const hb = document.getElementById('inv-status-hist');
-    if (!hb) return;
-    hb.hidden = !hb.hidden;
-    hBtn.textContent = hb.hidden ? 'History' : 'Hide history';
-    if (!hb.hidden) hb.innerHTML = invStatusHistoryHtml(d);
+    const m = document.getElementById('inv-hist-modal');
+    if (!hb || !m) return;
+    hb.innerHTML = invStatusHistoryHtml(d);
+    m.hidden = false;
   });
   const custBtn = document.getElementById('inv-cust-btn');
   const pick = document.getElementById('inv-cust-pick');
@@ -8143,7 +8185,7 @@ function invItemHtml(it, path, ro) {
         <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr0(it.qty)}" ${dis} /></label>
         <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr0(it.price)}" ${dis} /></label>
         <label class="inv-um c-um${umShow ? ' inv-show' : ''}"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
-        <label class="c-mk${mkShow ? ' inv-show' : ''}"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
+        ${it.hrs ? '' : `<label class="c-mk${mkShow ? ' inv-show' : ''}"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>`}
         <span class="inv-amount c-amt" data-amount></span>
         <button type="button" class="inv-more-btn" aria-label="More boxes">⋯</button>
       </div>
@@ -8266,7 +8308,7 @@ function invGroupHtml(g, path, ro) {
           ${g.collapsed ? `<span class="inv-fold-count">${(g.items || []).length}</span>` : ''}
         </span>
         <div class="inv-nums">
-          <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>
+          ${invIsLabourGroup(g) ? '' : `<label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(g.markup)}" ${dis} /></label>`}
           <label class="inv-total-label c-amt"><span class="inv-lab">Total</span><input class="inv-input" data-f="total" inputmode="decimal" value="${invNumStr(g.total)}" ${dis} /></label>
         </div>
         <p class="inv-warn c-warn" data-off hidden></p>
@@ -8758,7 +8800,12 @@ function invEndDrag(drop) {
   on('inv-preview-close', 'click', () => invPreviewClose());
   on('inv-preview-pdf', 'click', () => { if (invPreviewCtx) invMakePdf(invPreviewCtx.m); });   // v2026.12.11-2233
   on('inv-preview-email', 'click', () => { if (invPreviewCtx && invPreviewCtx.d) invEmail(invPreviewCtx.d); });
-  on('inv-desc-box-btn', 'click', () => invCheckboxInDesc());   // v2026.12.12-0659
+  on('inv-desc-box-btn', 'click', () => invCheckboxInDesc());
+  { const m = document.getElementById('inv-hist-modal');   // v2026.12.12-1108
+    if (m) m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('#inv-hist-close')) m.hidden = true; }); }
+  // The + is above the keyboard while typing (v2026.12.12-1108): keep the box focused so the keyboard
+  // doesn't drop and move the + out from under the finger.
+  { const f = document.getElementById('inv-fab'); if (f) f.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('kb-up')) e.preventDefault(); }); }   // v2026.12.12-0659
   on('inv-email-btn', 'click', () => {
     const dd = document.getElementById('invoice-more-dropdown');
     if (dd) dd.hidden = true;
@@ -8817,7 +8864,7 @@ async function invEmail(d) {
     if (to) { try { await navigator.clipboard.writeText(to); copied = true; } catch (e) {} }
     try { await navigator.share({ files: [file], title: subject, text: body }); }
     catch (e) { if (e && e.name === 'AbortError') return; }
-    if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent', 'emailed');   // v2026.12.11-2308
+    if (d.id) invLogSend(d.id, 'shared', to, cc);   // v2026.12.12-1108
     const ccNote = cc.length ? ` · CC ${cc.join(', ')}` : '';
     showActionToast((copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note')) + ccNote, null, cc.length ? 9000 : 5000);
     return;
@@ -8828,7 +8875,7 @@ async function invEmail(d) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent', 'emailed');   // v2026.12.11-2308
+  if (d.id) invLogSend(d.id, 'emailed', to, cc);   // v2026.12.12-1108
   showActionToast(`Downloaded ${name} — attach it to the email`, null, 5000);
 }
 // PREVIEW (v2026.12.11-1625): the invoice drawn from the same layout as the PDF, in the app.
@@ -16958,7 +17005,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.querySelector('#inv-fields .inv-status-line'),
-        text: 'The status, its History, and Invoice visible to customer: ticked, the customer sees this invoice in their own app. It turns on by itself when the invoice is marked Sent, and you can untick it.',
+        text: 'The status; History, a small window with every change and each time it was emailed, and to whom; and Invoice visible to customer: ticked, the customer sees this invoice in their own app. It turns on by itself when the invoice is marked Sent, and you can untick it.',
       },
       {
         screen: 'invoice',
@@ -16972,7 +17019,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.querySelector('#inv-lines .inv-item'),
-        text: 'A line is a description, quantity and price; its ⋯ opens U/M, markup and type. A line with no quantity or no price is a memo — it prints as words only. Descriptions work like a note: - and ☐ lists carry on, and a tap ticks a box. Hold ⠿ to drag a line.',
+        text: 'A line is a description, quantity and price; its ⋯ opens U/M, markup (not on labour) and type. A line with no quantity or no price is a memo — it prints as words only. Descriptions work like a note: - and ☐ lists carry on, and a tap ticks a box. Hold ⠿ to drag a line.',
       },
       {
         screen: 'invoice',

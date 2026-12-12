@@ -4085,3 +4085,19 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 
 /* v2026.12.12-0917: a long message (the other version of a note) scrolls inside the box */
 .ask-modal-message { max-height: 60vh; overflow-y: auto; }
+
+/* v2026.12.12-1108 */
+.member-item.job-crew-empty { background: none; border: 0; padding: 4px 2px; }
+.job-nowork-row { display: flex; justify-content: flex-end; margin: -4px 0 4px; }
+.job-panel > .modal-header { position: sticky; top: 0; z-index: 6; background: var(--surface); margin-left: -16px; margin-right: -16px; padding: 4px 16px 6px; }
+.crumb-title-link { text-decoration: underline; text-underline-offset: 3px; }
+/* Calendar search results take the whole screen — the empty zoom area held half of it. */
+.cal-main:has(> .cal-results:not([hidden])) > .zoom-pan { display: none; }
+/* The invoice + stays up while typing; it still hides on a pinch. */
+body.kb-up #inv-fab { display: flex !important; }
+body.kb-up #inv-fab-menu:not([hidden]) { display: flex !important; }
+body.vv-zoomed-pinch #inv-fab, body.vv-zoomed-pinch #inv-fab-menu { display: none !important; }
+/* Every Delete is red. */
+body button.danger-item:not(.primary), body .editor-more-item.editor-more-danger, body button.inv-danger { color: var(--danger); }
+body.dark-mode button.danger-item:not(.primary), body.dark-mode .editor-more-item.editor-more-danger, body.dark-mode button.inv-danger { color: #f87171; }
+body button.primary.danger-item { background: var(--danger); border-color: var(--danger); color: #fff; }

@@ -369,9 +369,8 @@
         <h2 class="modal-title" id="job-modal-title">New job</h2>
         <button id="job-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
-      <div class="job-date-row">
-        <label class="setting-inline-label job-date-label" for="job-date">Date</label>
-        <input id="job-date" class="signin-input" type="date" />
+      <!-- v2026.12.12-1108: Date moved under When; No work stays here, since it changes the whole sheet -->
+      <div class="job-nowork-row">
         <label class="setting-check job-nowork-check">
           <input id="job-nowork" type="checkbox" />
           <span>No work</span>
@@ -398,6 +397,10 @@
         </div>
       </div>
       <h4 class="setting-sub-title job-sec">When</h4>
+      <div class="job-date-row">
+        <label class="setting-inline-label job-date-label" for="job-date">Date</label>
+        <input id="job-date" class="signin-input" type="date" />
+      </div>
       <div class="job-time-row">
         <label class="setting-inline-label">Start <input id="job-start" class="signin-input" type="time" /></label>
         <label class="setting-inline-label">End <input id="job-end" class="signin-input" type="time" /></label>
@@ -1018,7 +1021,7 @@
         <div class="inv-logo-row">
           <img id="inv-logo-img" class="inv-logo-img" alt="Invoice logo" hidden />
           <label class="secondary inv-logo-btn">Choose logo…<input id="inv-logo-file" type="file" accept="image/*" hidden /></label>
-          <button id="inv-logo-remove" class="inv-link" type="button" hidden>Remove</button>
+          <button id="inv-logo-remove" class="inv-link danger-item" type="button" hidden>Remove</button>
         </div>
         <label class="inv-field"><span class="inv-label">Address (under the logo)</span>
           <textarea id="inv-look-address" class="inv-input" rows="3"></textarea></label>
@@ -1164,7 +1167,7 @@
         <h3 class="setting-list-title">Sample data</h3>
         <p class="muted setting-hint">Fills the app with a few example customers, notes and keywords so you can try things out. Remove it any time — your own data isn’t touched.</p>
         <button id="seed-btn" class="secondary setting-wide-btn">Add sample data</button>
-        <button id="unseed-btn" class="secondary setting-wide-btn" hidden>Remove sample data</button>
+        <button id="unseed-btn" class="secondary setting-wide-btn danger-item" hidden>Remove sample data</button>
         <p id="seed-status" class="muted setting-hint" style="margin-top:8px;"></p>
       </div>
 
@@ -1297,6 +1300,16 @@
       <button id="inv-preview-close" class="icon-btn" type="button" aria-label="Close preview">✕</button>
     </div>
     <div id="inv-preview-pan" class="zoom-pan"><div class="zoom-sizer"><div id="inv-preview-pages" class="inv-preview-pages"></div></div></div>
+  </div>
+  <!-- v2026.12.12-1108: invoice status history, a window of its own -->
+  <div id="inv-hist-modal" class="modal-overlay" hidden>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title">Status history</h2>
+        <button id="inv-hist-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div id="inv-status-hist" class="inv-status-hist"></div>
+    </div>
   </div>
   <div id="inv-card-modal" class="modal-overlay" hidden>
     <div class="modal-panel">
