@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1114', 'Invoice preview: Share PDF on a phone, Download PDF on a computer — the button says what it does'],
   ['v2026.12.12-1108', 'Job editor: Date under When, title and ✕ stay put, Nobody on this job yet is plain text; a customer’s name on their note opens the customer; calendar search covers all jobs and fills the screen; invoice + stays up while typing; no markup on labour; a customer’s phone calendar says “{company} coming to work”; every Delete is red; invoice History opens a window showing each email and its addresses'],
   ['v2026.12.12-0952', 'Tour: a new Invoices part (8; Running your company is 9, Install 10); How … works in the invoice, invoice list, Home and Notes without a customer ⋯ menus; nav buttons, the Calendar button’s switching, Positions and Settings → Invoices explained; stale filter and classification wording fixed'],
   ['v2026.12.12-0917', 'Notes never lose typing to an update (it waits until you leave the note or invoice) or to a device left open (a note saves only what you typed; a change from elsewhere comes in with a bubble, and if you were typing too yours is kept and theirs is a tap away); Refresh and Update save first'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2132', 'The Settings tour now follows the new section order'],
   ['v2026.10.03-2131', 'Settings sections reordered: everyday ones first (Signed in as, Crew, Users & access), one-off ones later, What’s new last'],
   ['v2026.10.03-2129', 'Settings: Time Logger split into Crew and QuickBooks export; customer accounts under Users & access; clearer headings (Signed in as, Note keywords, Backup & restore, Help & tours…)'],
-  ['v2026.10.03-2119', 'First sign-in is smoother: it waits for the new membership and quietly retries instead of failing until the app is restarted'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8892,6 +8892,9 @@ async function invPreview(m, d) {
   invPreviewCtx = { m, d: d || null };
   const em = document.getElementById('inv-preview-email');
   if (em) em.hidden = !(d && invCanEdit());
+  // Says what it does (v2026.12.12-1114): a phone shares (the share sheet), a computer downloads — see invMakePdf.
+  const pb = document.getElementById('inv-preview-pdf');
+  if (pb) pb.textContent = window.matchMedia('(pointer: coarse)').matches && navigator.share ? 'Share PDF' : 'Download PDF';
   const look = await invLoadLook();
   const doc = invoiceDoc(m, look);
   const urls = [];
@@ -17040,7 +17043,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.getElementById('inv-preview-btn'),
-        text: 'Preview shows the invoice exactly as it prints. Make the PDF or Email it from there — emailing marks it Sent.',
+        text: 'Preview shows the invoice exactly as it prints. Share or download the PDF, or Email it, from there — emailing marks it Sent.',
       },
       {
         screen: 'invoice',
