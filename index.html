@@ -686,6 +686,9 @@
           <input id="invoices-search" class="search-input" type="search" placeholder="Search invoices…" autocomplete="off" />
           <button class="search-clear" type="button" aria-label="Clear search" hidden>✕</button>
         </div>
+        <!-- v2026.12.11-2308: status filter -->
+        <button id="inv-filter-btn" class="icon-btn date-btn" type="button">Filter</button>
+        <button id="inv-filter-off" class="icon-btn date-btn" type="button" hidden>Turn filter off</button>
       </div>
     </header>
     <main class="inv-main">
@@ -1081,6 +1084,10 @@
             <em class="setting-check-hint">Invoices open at the zoom you left them at, instead of normal size. This device only.</em>
           </span>
         </label>
+        <!-- v2026.12.11-2308 -->
+        <label class="setting-inline-label" for="setting-resume-mins">Return to where I left off for</label>
+        <div class="resume-row"><input id="setting-resume-mins" class="inv-input resume-input" type="number" inputmode="numeric" min="0" max="1440" step="1" /> <span>minutes</span></div>
+        <p class="setting-check-hint">Each button at the top takes you back to what you were doing there, for this long after you left. Tap it again for its starting view. 0 turns this off.</p>
       </div>
 
       <div class="setting-row setting-list-row" data-staff-only>
@@ -1272,6 +1279,15 @@
         <button id="inv-card-close" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="inv-card-actions">
+        <div id="inv-card-status" class="inv-card-status" hidden>
+          <span class="inv-label">Status</span>
+          <div class="inv-status-row">
+            <button type="button" class="inv-st-btn" data-st="notsent">Not sent</button>
+            <button type="button" class="inv-st-btn" data-st="sent">Sent</button>
+            <button type="button" class="inv-st-btn" data-st="paid">Paid</button>
+            <button type="button" class="inv-st-btn" data-st="late">Past 14 days</button>
+          </div>
+        </div>
         <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Preview</button>
         <button id="inv-card-dup" class="secondary setting-wide-btn" type="button">Duplicate invoice</button>
         <button id="inv-card-del" class="secondary setting-wide-btn inv-danger" type="button">Delete invoice</button>

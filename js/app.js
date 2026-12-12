@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2308', 'Invoice status (Not sent, Sent, Paid, Past 14 days): emailing marks it Sent, 14 days later it shows Past 14 days, change it any time; status tags and a status Filter on the list; customers see Paid. Every nav button returns to where you were in it (Settings: how many minutes), and a second tap gives its starting view'],
   ['v2026.12.11-2253', 'Filters: a Filter button with Turn filter off beside it, no blue bars (calendar shows Filter (n)); group resize looks like the day view’s, and both use the corner arrow; invoice email To = first address, the rest CC, plus Always CC in Settings; invoices remember the open invoice, its zoom and spot for 10 minutes; Invoices button inside an invoice opens the list'],
   ['v2026.12.11-2233', 'Same layout on every screen: Ctrl + wheel or a trackpad pinch zooms on a computer (zoom buttons gone); invoice PDFs only from Preview, which also has Email; price table Layout in ⋯ and a Turn filter off bar; hours chart ⋯; calendar filter picks several customers and employees by typing; See invoices for a customer; help last in every ⋯; room to scroll the last line to mid-screen; invoice: tap empty space to finish typing'],
   ['v2026.12.11-2200', 'Invoice editor adds lines with the standard round blue + (its menu pops up above it and never zooms)'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1734', 'Job editor: full screen on phones, customer first as a chip, times stacked, slimmer sections, + note per crew line, title shows customer and date, asks before discarding changes, Save/Cancel pinned to the bottom'],
   ['v2026.10.03-1636', 'The calendar’s blue current-time line now shows the time'],
   ['v2026.10.03-1634', 'Sharing a note or the price table now reads Share / unshare, with a count when shared; the boxes say untick to stop sharing'],
-  ['v2026.10.03-1548', 'Price cell: opening one adds a price — date starts at today, a Last: line shows the current entry, and the button reads Add price'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -737,7 +737,8 @@ function applyFeatureVisibility() {
 // works offline; the cloud copy is written through.
 const SYNCED_PREFS = ['na-theme', 'na-clock-24', 'na-move-checked',
                       'na-collapse-search', 'na-customer-sort',
-                      'na-hidden-features', 'na-pinned-notes'];   // pins: v2026.12.07-0808
+                      'na-hidden-features', 'na-pinned-notes',   // pins: v2026.12.07-0808
+                      'na-resume-mins'];   // v2026.12.11-2308
 let prefsLoaded = false;      // don't write back the values we just read in
 
 function collectLocalPrefs() {
@@ -1447,7 +1448,10 @@ function monthGridDays(cursor) {
 // scroll position, per device. openCalendar() — the way IN from Home and the nav
 // bar — goes back there within 10 minutes, even across an app restart; after
 // that it opens on this month. Back/forward and the crumbs still go where they say.
-const CAL_MEMORY_MS = 10 * 60 * 1000;
+const CAL_MEMORY_MS = 10 * 60 * 1000;   // the default; the setting decides (v2026.12.11-2308)
+// "Return to where I left off for N minutes" (v2026.12.11-2308) — every nav button. 0 = off.
+function resumeMins() { const v = parseFloat(localStorage.getItem('na-resume-mins')); return Number.isFinite(v) && v >= 0 ? v : 10; }
+function resumeMs() { return resumeMins() * 60000; }
 function saveCalMemory() {
   let st = null;
   if (calendarDayView && calendarDayView.classList.contains('active') && calSelectedDate) {
@@ -1464,7 +1468,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveC
 function openCalendar() {
   let st = null;
   try { st = JSON.parse(localStorage.getItem('na-cal-memory') || 'null'); } catch (e) {}
-  const fresh = st && Date.now() - (Number(st.at) || 0) < CAL_MEMORY_MS;
+  const fresh = st && Date.now() - (Number(st.at) || 0) < resumeMs();
   if (fresh && st.view === 'day' && /^\d{4}-\d{2}-\d{2}$/.test(st.date || '')) {
     showCalendarDay(st.date);
     const sc = document.getElementById('cal-day-scroll');
@@ -6204,6 +6208,7 @@ function resetPageZoom() {
 });
 function hideAllScreens() {
   resetPageZoom();
+  saveNavMemory();     // where you were, per nav button (v2026.12.11-2308)
   saveInvMemory();     // before the zoom is reset (v2026.12.11-2253)
   resetMagnifiers();   // v2026.12.04-2355
   saveCalMemory();   // v2026.11.25-2104
@@ -6806,6 +6811,7 @@ function showSettings() {
   if (moveCheckedInput) moveCheckedInput.checked = getMoveCheckedToBottom();
   const collapseSearchInput = document.getElementById('setting-collapse-search');
   if (collapseSearchInput) collapseSearchInput.checked = getCollapseSearch();
+  { const r = document.getElementById('setting-resume-mins'); if (r) r.value = String(resumeMins()); }   // v2026.12.11-2308
   [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom'], ['setting-keep-inv-zoom', 'na-keep-inv-zoom']].forEach(([id, key]) => {
     const box = document.getElementById(id);
     if (box) box.checked = localStorage.getItem(key) === '1';
@@ -7333,12 +7339,13 @@ function renderInvoicesList() {
   const box = document.getElementById('invoices-list');
   if (!box) return;
   const q = invSearch.trim().toLowerCase();
+  invRenderStatusFilterBtns();   // hidden for customers (v2026.12.11-2308)
   // A customer (v2026.12.07-0450): the copies shared with them; a tap makes the PDF.
   if (isCustomerRole()) {
     const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
     box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
         <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.total || '')}</span></div>
-        <div class="inv-card-sub">${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
+        <div class="inv-card-sub">${i.paid ? invStatusTag('paid') + ' ' : ''}${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
       </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
     box.querySelectorAll('[data-cinv]').forEach(c => c.addEventListener('click', () => {
       const m = Storage.listCustInvoices().find(i => i.id === c.dataset.cinv);
@@ -7349,9 +7356,11 @@ function renderInvoicesList() {
   // A name in quotes is one customer exactly (v2026.12.11-2233) — what See invoices types in.
   const exact = (q.match(/^"(.+)"$/) || [])[1];
   const exactIds = exact ? new Set(Storage.listCustomers().filter(c => customerCrumbLabel(c.id).toLowerCase() === exact.trim()).map(c => c.id)) : null;
+  const sf = invStatusFilter();   // v2026.12.11-2308
   const list = Storage.listInvoices().filter(i => exact
     ? (exactIds.has(i.customerId) || String(i.customerName || '').toLowerCase() === exact.trim())
-    : (!q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)));
+    : (!q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)))
+    .filter(i => !sf.size || sf.has(invStatus(i)));
   if (!list.length) {
     box.innerHTML = `<p class="empty-state">${q ? 'No invoices match.'
       : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
@@ -7359,7 +7368,7 @@ function renderInvoicesList() {
   }
   box.innerHTML = list.map(i => `<article class="note-card inv-card" data-inv="${escapeHtml(i.id)}">
       <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invMoney(invTotals(i).total))}</span></div>
-      <div class="inv-card-sub">${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
+      <div class="inv-card-sub">${invStatusTag(invStatus(i))} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
   box.querySelectorAll('.inv-card').forEach(c => {
     c.addEventListener('click', () => { if (Date.now() - invHoldAt < 600) return; openInvoice(c.dataset.inv); });
@@ -7382,6 +7391,59 @@ function invWireHold(el, fn) {
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, stop));
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (Date.now() - invHoldAt > 600) { invHoldAt = Date.now(); fn(); } });
 }
+// STATUS (v2026.12.11-2308): notsent | sent | paid | late. A Sent invoice reads Past 14 days
+// once 14 days have gone by since sentAt; Paid always stands. Any of them can be set by hand.
+const INV_STATUS = [['notsent', 'Not sent'], ['sent', 'Sent'], ['paid', 'Paid'], ['late', 'Past 14 days']];
+const INV_STATUS_LABEL = Object.fromEntries(INV_STATUS);
+function invStatus(inv) {
+  const s = (inv && inv.status) || 'notsent';
+  if (s === 'sent' && inv.sentAt && Date.now() - Date.parse(inv.sentAt) >= 14 * 86400000) return 'late';
+  return INV_STATUS_LABEL[s] ? s : 'notsent';
+}
+function invStatusTag(st) { return `<span class="inv-status inv-st-${st}">${escapeHtml(INV_STATUS_LABEL[st] || '')}</span>`; }
+function invApplyStatus(d, st) {
+  d.status = st;
+  if (st === 'sent') d.sentAt = new Date().toISOString();
+}
+// From anywhere: the open invoice, or a saved one (its customer copy kept in step).
+function invSetStatusById(id, st) {
+  if (!id || !invCanEdit() || !INV_STATUS_LABEL[st]) return;
+  if (invEdit && invEdit.id === id) {
+    invApplyStatus(invEdit.data, st);
+    const sel = document.getElementById('inv-status');
+    if (sel) sel.value = invStatus(invEdit.data);
+    invChanged();
+  } else {
+    const src = Storage.getInvoice(id);
+    if (!src) return;
+    const copy = JSON.parse(JSON.stringify(src));
+    invApplyStatus(copy, st);
+    invSyncCustCopy(copy);
+    Storage.saveInvoice(copy);
+  }
+  const lv = document.getElementById('invoices-view');
+  if (lv && lv.classList.contains('active')) renderInvoicesList();
+}
+// A status filter on the list (v2026.12.11-2308) — this device.
+function invStatusFilter() { try { return new Set(JSON.parse(localStorage.getItem('na-inv-status-filter') || '[]')); } catch (e) { return new Set(); } }
+function invRenderStatusFilterBtns() {
+  const f = invStatusFilter();
+  const b = document.getElementById('inv-filter-btn');
+  if (b) { b.textContent = f.size ? `Filter (${f.size})` : 'Filter'; b.classList.toggle('active', !!f.size); b.hidden = isCustomerRole(); }
+  const off = document.getElementById('inv-filter-off');
+  if (off) off.hidden = !f.size || isCustomerRole();
+}
+function invOpenStatusFilter() {
+  const f = invStatusFilter();
+  invPickOpen('Filter invoices', 'Show', '<p class="muted setting-hint">Show only invoices that are:</p>'
+    + INV_STATUS.map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${invStatusTag(k)}</span></label>`).join(''), null);
+  invPickOk = () => {
+    const picked = [...document.querySelectorAll('#inv-pick-body input[data-st]:checked')].map(cb => cb.dataset.st);
+    try { localStorage.setItem('na-inv-status-filter', JSON.stringify(picked)); } catch (e) {}
+    invRenderStatusFilterBtns();
+    renderInvoicesList();
+  };
+}
 function invOpenCardMenu(id) {
   const inv = Storage.getInvoice(id);
   const m = document.getElementById('inv-card-modal');
@@ -7390,6 +7452,12 @@ function invOpenCardMenu(id) {
   document.getElementById('inv-card-title').textContent = `INV ${inv.number || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
   document.getElementById('inv-card-dup').hidden = !invCanEdit();
   document.getElementById('inv-card-del').hidden = !invCanEdit();
+  const stBox = document.getElementById('inv-card-status');   // v2026.12.11-2308
+  if (stBox) {
+    stBox.hidden = !invCanEdit();
+    const cur = invStatus(inv);
+    stBox.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('active', b.dataset.st === cur));
+  }
   m.hidden = false;
 }
 function invCloseCardMenu() { const m = document.getElementById('inv-card-modal'); if (m) m.hidden = true; invMenuId = null; }
@@ -7431,6 +7499,20 @@ function invDeleteWithUndo(id) {
   on('inv-card-close', invCloseCardMenu);
   on('inv-card-pdf', () => { const id = invMenuId; invCloseCardMenu(); const inv = Storage.getInvoice(id); if (inv) invPreview(invPrintModel(inv), inv); });   // Preview (v2026.12.11-2233)
   on('inv-card-dup', () => { const id = invMenuId; invCloseCardMenu(); invDuplicate(id); });
+  const stBox = document.getElementById('inv-card-status');   // v2026.12.11-2308
+  if (stBox) stBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-st]');
+    if (!b) return;
+    const id = invMenuId;
+    invCloseCardMenu();
+    invSetStatusById(id, b.dataset.st);
+  });
+  on('inv-filter-btn', invOpenStatusFilter);
+  on('inv-filter-off', () => {
+    try { localStorage.removeItem('na-inv-status-filter'); } catch (e) {}
+    invRenderStatusFilterBtns();
+    renderInvoicesList();
+  });
   on('inv-card-del', () => { const id = invMenuId; invCloseCardMenu(); invDeleteWithUndo(id); });
   const m = document.getElementById('inv-card-modal');
   if (m) m.addEventListener('click', (e) => { if (e.target === m) invCloseCardMenu(); });
@@ -7483,10 +7565,78 @@ function saveInvMemory() {
 function invMemory() {
   try {
     const m = JSON.parse(localStorage.getItem('na-inv-memory') || 'null');
-    return m && m.id && Date.now() - (Number(m.at) || 0) < CAL_MEMORY_MS ? m : null;
+    return m && m.id && Date.now() - (Number(m.at) || 0) < resumeMs() ? m : null;
   } catch (e) { return null; }
 }
 function forgetInvMemory() { try { localStorage.removeItem('na-inv-memory'); } catch (e) {} }
+// EVERY NAV BUTTON REMEMBERS (v2026.12.11-2308). Leaving a screen notes where you were in its
+// section — the customer, or the note (a customer's note belongs to Customers, a general
+// one to Home). The calendar, invoices and price table keep their own memories. A tap on
+// the button of the section you're IN gives its starting view instead.
+function navMemAll() { try { return JSON.parse(localStorage.getItem('na-nav-memory') || '{}') || {}; } catch (e) { return {}; } }
+function navMemSet(section, data) {
+  const all = navMemAll();
+  all[section] = data ? { ...data, at: Date.now() } : null;
+  try { localStorage.setItem('na-nav-memory', JSON.stringify(all)); } catch (e) {}
+}
+function navMemGet(section) {
+  const m = navMemAll()[section];
+  return m && Date.now() - (Number(m.at) || 0) < resumeMs() ? m : null;
+}
+function saveNavMemory() {
+  const cur = document.querySelector('.screen.active');
+  if (!cur) return;
+  if (cur.id === 'customer-notes-view' && activeCustomerId) navMemSet('customers', { kind: 'customer', id: activeCustomerId });
+  else if (cur.id === 'customers-view') navMemSet('customers', null);
+  else if (cur.id === 'list-view') navMemSet('home', null);
+  else if (cur.id === 'editor-view' && currentType === 'note' && currentId) {
+    const note = Storage.getNote(currentId);
+    if (note) navMemSet(note.customerId ? 'customers' : 'home', { kind: 'note', noteId: currentId, returnScreen, customerId: activeCustomerId,
+      selStart: bodyInput.selectionStart, selEnd: bodyInput.selectionEnd, bodyScroll: bodyInput.scrollTop });
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNavMemory(); });
+function navSectionNow() {
+  const cur = document.querySelector('.screen.active');
+  const id = cur ? cur.id : '';
+  if (id === 'editor-view') {
+    const note = currentType === 'note' && currentId ? Storage.getNote(currentId) : null;
+    return note ? (note.customerId ? 'customers' : 'home') : '';
+  }
+  return ({ 'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
+    'calendar-view': 'calendar', 'calendar-day-view': 'calendar', 'price-view': 'price',
+    'invoices-view': 'invoices', 'invoice-view': 'invoices', 'myhours-view': 'myhours' })[id] || '';
+}
+function navTo(key) {
+  const here = navSectionNow() === key;
+  saveNavMemory();   // before the editor is tidied away
+  if (editorView.classList.contains('active')) { if (key === 'home' || here) commitAndCleanupEditor(); else rememberNoteForBack(); }
+  if (here) {
+    // Second tap: the starting view.
+    if (key === 'home') { navMemSet('home', null); goHome(); window.scrollTo(0, 0); }
+    else if (key === 'customers') { navMemSet('customers', null); setTimeout(showCustomers, 0); }
+    else if (key === 'calendar') {
+      try { localStorage.removeItem('na-cal-memory'); } catch (e) {}
+      calCursor = new Date(); calScrollAnchor = null;
+      showCalendar(); calBackToToday();
+    } else if (key === 'price') {
+      showPriceTable();
+      if (priceScrollEl) requestAnimationFrame(() => { priceScrollEl.scrollTop = 0; priceScrollEl.scrollLeft = 0; });
+    } else if (key === 'invoices') { forgetInvMemory(); showInvoices(); }
+    else if (key === 'myhours') showMyHours();
+    return;
+  }
+  const m = navMemGet(key);
+  if (key === 'home') { if (m && m.kind === 'note' && reopenRememberedNote(m)) return; goHome(); }
+  else if (key === 'customers') {
+    if (m && m.kind === 'note' && reopenRememberedNote(m)) return;
+    if (m && m.kind === 'customer' && Storage.getCustomer(m.id)) { showCustomerNotes(m.id); return; }
+    setTimeout(showCustomers, 0);
+  } else if (key === 'calendar') openCalendar();
+  else if (key === 'price') showPriceTable();
+  else if (key === 'myhours') showMyHours();
+  else if (key === 'invoices') openInvoicesNav();
+}
 function openInvoicesNav() {
   const iv = document.getElementById('invoice-view');
   if (iv && iv.classList.contains('active')) { showInvoices(); return; }
@@ -7559,6 +7709,8 @@ function renderInvoiceEditor() {
         <div id="inv-cust-results" class="inv-cust-results"></div>
       </div>
     </div>
+    <label class="inv-field"><span class="inv-label">Status</span>
+      <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">Invoice #</span>
         <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(d.number || '')}" ${dis} /></label>
@@ -7584,6 +7736,8 @@ function renderInvoiceEditor() {
   });
   const shared = document.getElementById('inv-shared');
   shared.addEventListener('change', () => { d.shared = shared.checked; invChanged(); });
+  const stSel = document.getElementById('inv-status');   // v2026.12.11-2308
+  if (stSel) stSel.addEventListener('change', () => { invApplyStatus(d, stSel.value); invChanged(); });
   const custBtn = document.getElementById('inv-cust-btn');
   const pick = document.getElementById('inv-cust-pick');
   const search = document.getElementById('inv-cust-search');
@@ -8259,6 +8413,7 @@ async function invEmail(d) {
     if (to) { try { await navigator.clipboard.writeText(to); copied = true; } catch (e) {} }
     try { await navigator.share({ files: [file], title: subject, text: body }); }
     catch (e) { if (e && e.name === 'AbortError') return; }
+    if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent');   // v2026.12.11-2308
     const ccNote = cc.length ? ` · CC ${cc.join(', ')}` : '';
     showActionToast((copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note')) + ccNote, null, cc.length ? 9000 : 5000);
     return;
@@ -8269,6 +8424,7 @@ async function invEmail(d) {
   document.body.appendChild(a);
   a.click();
   a.remove();
+  if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent');   // v2026.12.11-2308
   showActionToast(`Downloaded ${name} — attach it to the email`, null, 5000);
 }
 // PREVIEW (v2026.12.11-1625): the invoice drawn from the same layout as the PDF, in the app.
@@ -8901,7 +9057,8 @@ function invPrintModel(d) {
   };
 }
 function invCustCopy(d) {
-  return { ...invPrintModel(d), customerUids: Storage.customerUidsFor(d.customerId), updated: new Date().toISOString() };
+  // paid (v2026.12.11-2308): the only status a customer sees.
+  return { ...invPrintModel(d), paid: (d.status || '') === 'paid', customerUids: Storage.customerUidsFor(d.customerId), updated: new Date().toISOString() };
 }
 // Keep the customer's copy in step with the invoice: written while shared, removed
 // once (and only once) when it stops being shared.
@@ -9158,30 +9315,10 @@ function getScreenNavs() {
       }
     }
     n.addEventListener('click', (e) => {
+      // v2026.12.11-2308: back to where you were in that section, or — tapped again while in it —
+      // its starting view.
       const b = e.target.closest('[data-nav]');
-      // Day view highlights Calendar too, but tapping it there goes back to the
-      // calendar grid instead of doing nothing (v2026.10.26-0852).
-      const dayToGrid = b && b.dataset.nav === 'calendar' && calendarDayView && calendarDayView.classList.contains('active');
-      // …and in month view it opens a day (v2026.12.10-2046): today if it's in the month shown,
-      // else the day last opened if it is, else the 1st.
-      const cvEl = document.getElementById('calendar-view');
-      const gridToDay = b && b.dataset.nav === 'calendar' && cvEl && cvEl.classList.contains('active');
-      if (gridToDay) {
-        const cur = calCursor instanceof Date ? calCursor : new Date();
-        const ym = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`;
-        const today = ymd(new Date());
-        showCalendarDay(today.startsWith(ym) ? today : (calSelectedDate && calSelectedDate.startsWith(ym) ? calSelectedDate : ym + '-01'));
-        return;
-      }
-      const invToList = b && b.dataset.nav === 'invoices' && document.getElementById('invoice-view') && document.getElementById('invoice-view').classList.contains('active');   // v2026.12.11-2253
-      if (!b || (b.classList.contains('active') && !dayToGrid && !invToList)) return;
-      if (b.dataset.nav !== 'home' && editorView.classList.contains('active')) rememberNoteForBack();
-      if (b.dataset.nav === 'home') { if (editorView.classList.contains('active')) commitAndCleanupEditor(); goHome(); return; }
-      if (b.dataset.nav === 'customers') setTimeout(showCustomers, 0);
-      else if (b.dataset.nav === 'calendar') { if (dayToGrid) showCalendar(); else openCalendar(); }
-      else if (b.dataset.nav === 'price') showPriceTable();
-      else if (b.dataset.nav === 'myhours') showMyHours();
-      else if (b.dataset.nav === 'invoices') openInvoicesNav();
+      if (b) navTo(b.dataset.nav);
     });
     return n;
   }).filter(Boolean);
@@ -9204,7 +9341,7 @@ function calNavKind() {
   if (cv && cv.classList.contains('active')) return 'month';
   try {
     const st = JSON.parse(localStorage.getItem('na-cal-memory') || 'null');
-    if (st && st.view === 'day' && Date.now() - (Number(st.at) || 0) < CAL_MEMORY_MS) return 'day';
+    if (st && st.view === 'day' && Date.now() - (Number(st.at) || 0) < resumeMs()) return 'day';
   } catch (e) {}
   return 'month';
 }
@@ -9239,13 +9376,7 @@ document.querySelectorAll('.screen').forEach(sec => {
   const nav = document.getElementById('home-nav');
   if (nav) nav.addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav]');
-    if (!b) return;
-    if (b.dataset.nav === 'home') return;   // already Home
-    if (b.dataset.nav === 'customers') setTimeout(showCustomers, 0);
-    else if (b.dataset.nav === 'calendar') openCalendar();
-    else if (b.dataset.nav === 'price') showPriceTable();
-    else if (b.dataset.nav === 'myhours') showMyHours();
-    else if (b.dataset.nav === 'invoices') openInvoicesNav();
+    if (b) navTo(b.dataset.nav);   // v2026.12.11-2308
   });
 })();
 
@@ -9950,6 +10081,16 @@ var invPreviewMagnify = setupMagnify(document.getElementById('inv-preview-pan'),
   { keepWidth: true, fluid: true, max: 5, min: 0.5 });
 var invMagnify = setupMagnify(document.getElementById('invoice-zoom-pan'),   // v2026.12.09-1345
   { keepWidth: true, fluid: true, keepKey: 'na-keep-inv-zoom' });
+{ const r = document.getElementById('setting-resume-mins');   // v2026.12.11-2308
+  if (r) r.addEventListener('change', () => {
+    let v = Math.round(parseFloat(r.value));
+    if (!Number.isFinite(v) || v < 0) v = 0;
+    v = Math.min(1440, v);
+    r.value = String(v);
+    try { localStorage.setItem('na-resume-mins', String(v)); } catch (e) {}
+    pushUserPrefs();
+  });
+}
 [['setting-keep-note-zoom', 'na-keep-note-zoom'], ['setting-keep-cal-zoom', 'na-keep-cal-zoom'], ['setting-keep-inv-zoom', 'na-keep-inv-zoom']].forEach(([id, key]) => {
   const box = document.getElementById(id);
   if (!box) return;
@@ -16301,8 +16442,8 @@ function tutorialSteps(part) {
         'Jobs: Default job length is how long a new job is to begin with, and how long a job with a start time but no end is drawn on the day view. It is for the whole company.'),
       step(() => { const el = document.getElementById('theme-cycle-btn'); return el ? el.closest('.setting-row') : null; },
         CAL_SWIPE_DORMANT
-          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, two editing options, and whether notes, the month calendar and invoices keep their zoom or open at normal size. These are for this device only.'
-          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, two editing options, and whether notes, the month calendar and invoices keep their zoom or open at normal size. These are for this device only.'),
+          ? 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, two editing options, whether notes, the month calendar and invoices keep their zoom or open at normal size, and for how many minutes the buttons at the top take you back to where you left off.'
+          : 'Appearance & editing: light or dark, 12- or 24-hour time, where the Back button sits, which way the calendar swipes, two editing options, whether notes, the month calendar and invoices keep their zoom or open at normal size, and for how many minutes the buttons at the top take you back to where you left off.'),
       step(row('backup-btn'),
         'Downloads everything — including jobs and hours — as one file you can keep. Worth doing before anything drastic. Photos and documents are NOT in it; those live on the device. Restore from backup adds back anything that has gone missing, and never changes or deletes what is already here.'),
       step(() => document.getElementById('trash-open-btn'),
