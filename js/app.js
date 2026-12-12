@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0917', 'Notes never lose typing to an update (it waits until you leave the note or invoice) or to a device left open (a note saves only what you typed; a change from elsewhere comes in with a bubble, and if you were typing too yours is kept and theirs is a tap away); Refresh and Update save first'],
   ['v2026.12.12-0801', 'Settings → Crew: Positions — an editable list (starts with Journeyman and Apprentice) that picks each person’s QuickBooks item and invoice labour line; Settings → Invoices: Other labour — an editable list starting with Service call; colours and the colour key follow both'],
   ['v2026.12.12-0720', 'Calendar button in the calendar: another month → this month; this month → today’s day; a day → its month. Back still leaves the calendar'],
   ['v2026.12.12-0704', 'Plain screen titles instead of breadcrumb trails; a customer’s note is titled with the customer’s name'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2119', 'First sign-in is smoother: it waits for the new membership and quietly retries instead of failing until the app is restarted'],
   ['v2026.10.03-2117', 'Setting a password after an older sign-in sends a fresh link instead of an error; “couldn’t be loaded” now says which step failed'],
   ['v2026.10.03-2042', 'Privacy pass: customers and employees no longer see other accounts’ emails, payroll details or account links; customers read a safe copy of their jobs; customers can be allowed to see their own billable hours (My hours) from a Job started date'],
-  ['v2026.10.03-2017', 'Customer ⋯ → See hours opens the Hours chart for that customer, from their first recorded hours to today'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -9774,6 +9774,7 @@ var NAV_MAIN_SCREENS = new Set(['list-view', 'customers-view', 'calendar-view', 
   'price-view', 'invoices-view', 'myhours-view']);
 function markActiveNav() {
   requestAnimationFrame(fitNavLabels);
+  if (updateWaiting && !editingNow()) setTimeout(applyWaitingReload, 0);   // v2026.12.12-0917
   const active = {
     'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
     'calendar-view': 'calendar', 'calendar-day-view': 'calendar', 'price-view': 'price',
@@ -10720,6 +10721,10 @@ function commitSave() {
   // unreachable and wrote a shape nothing reads. Removed v2026.09.21-2336.
   if (currentType === 'note') {
     const composed = composeBody(titleInput.value, bodyInput.value);
+    // ONLY WHAT YOU TYPED (v2026.12.12-0917): unchanged since it was opened, saved or refreshed from another
+    // device means nothing to write. Leaving or backgrounding a note used to write its copy every
+    // time — and a device left open with an OLD copy then saved it over newer text.
+    if (lastKnownRemoteBody !== null && composed === lastKnownRemoteBody) return;
     // Track our own save so the remote-change detector doesn't fire on it
     lastKnownRemoteBody = composed;
     Storage.updateNote(currentId, composed);
@@ -14248,6 +14253,19 @@ if (collapseSearchToggle) {
   });
 }
 
+// The other device's text into the open note, keeping the cursor roughly where it was (v2026.12.12-0917).
+function applyRemoteNoteText(body) {
+  const { title, body: rest } = splitTitleAndBody(body);
+  const keep = (el, v) => {
+    const focused = document.activeElement === el;
+    const a = el.selectionStart, b = el.selectionEnd;
+    el.value = v;
+    if (focused && a != null) { try { el.setSelectionRange(Math.min(a, v.length), Math.min(b, v.length)); } catch (e) {} }
+  };
+  keep(titleInput, title);
+  keep(bodyInput, rest);
+  try { renderHighlights(); } catch (e) {}
+}
 function rerenderCurrent() {
   if (signinView && signinView.classList.contains('active')) return;
   if (editorView.classList.contains('active')) {
@@ -14257,10 +14275,22 @@ function rerenderCurrent() {
     if (currentType === 'note' && currentId && lastKnownRemoteBody !== null) {
       const fresh = Storage.getNote(currentId);
       if (fresh && fresh.body !== lastKnownRemoteBody) {
-        lastKnownRemoteBody = fresh.body;
-        if (undoStack.length) {
-          resetUndo();
-          showEditorToast('Note changed on another device — undo history reset');
+        // CHANGED ON ANOTHER DEVICE (v2026.12.12-0917). Nothing typed here since the last save → take theirs in.
+        // Typed here too → ours is saved (it's what's on screen) and theirs is a tap away.
+        const local = composeBody(titleInput.value, bodyInput.value);
+        const theirs = fresh.body;
+        if (local === lastKnownRemoteBody || local === theirs) {
+          lastKnownRemoteBody = theirs;
+          if (local !== theirs) {
+            applyRemoteNoteText(theirs);
+            resetUndo();
+            showEditorToast('Updated from another device');
+          }
+        } else {
+          lastKnownRemoteBody = theirs;   // so the save below goes through
+          if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+          commitSave();
+          showActionToast('Also changed on another device — yours kept. Tap to see theirs', () => showAlert(theirs, 'The other version'), 10000);
         }
       }
     }
@@ -17432,6 +17462,36 @@ document.querySelectorAll('[data-tutorial-part]').forEach(btn => {
   });
 });
 
+// SAFE RELOADS (v2026.12.12-0917). Every reload saves first — the open note, the open invoice, pending
+// settings — and waits a moment so the writes reach the device's database before the page goes.
+// An update that arrives while a note or invoice is open waits (updateWaiting) until you leave it;
+// markActiveNav calls applyWaitingReload on every screen change.
+var updateWaiting = false;
+function editingNow() {
+  const iv = document.getElementById('invoice-view');
+  return (editorView && editorView.classList.contains('active')) || !!(iv && iv.classList.contains('active'));
+}
+function flushAllSaves() {
+  try { if (currentId) flushSave(); } catch (e) {}
+  try { invFlush(); } catch (e) {}
+  try { flushSettings(); } catch (e) {}
+}
+function reloadSafely(delay = 800) {
+  flushAllSaves();
+  setTimeout(() => window.location.reload(), delay);
+}
+function showUpdateReady() {
+  const b = document.getElementById('update-pill-btn');
+  if (b) b.textContent = 'Update ready — applies when you leave. Tap to update now';
+  showUpdatePill(true);
+}
+function applyWaitingReload() {
+  if (!updateWaiting) return;
+  updateWaiting = false;
+  showUpdatingScreen(pendingDeployedVersion);
+  reloadSafely(800);
+}
+
 // Activate a newly-downloaded service worker as soon as it's ready —
 // no user action required. The 'controllerchange' listener below reloads
 // the page once the new worker takes over, so the update is picked up
@@ -17465,6 +17525,7 @@ function armUpdatePill() {
 }
 const updatePillBtn = document.getElementById('update-pill-btn');
 if (updatePillBtn) updatePillBtn.addEventListener('click', async () => {
+  if (updateWaiting) { applyWaitingReload(); return; }   // v2026.12.12-0917
   updatePillBtn.textContent = 'Updating\u2026';
   showUpdatingScreen(pendingDeployedVersion);
   try { if (swReg) await swReg.update(); } catch (e) {}
@@ -17472,7 +17533,7 @@ if (updatePillBtn) updatePillBtn.addEventListener('click', async () => {
   // If a worker was waiting it takes over and controllerchange reloads us.
   // If not, reload anyway: a plain reload re-requests the shell, which is the
   // last thing left to try.
-  setTimeout(() => window.location.reload(), 800);
+  reloadSafely(800);
 });
 
 // ---------- deploy check ----------
@@ -17559,7 +17620,7 @@ if (refreshBtn) {
     if (refreshBtn.classList.contains('spinning')) return;
     refreshBtn.classList.add('spinning');
     try { if (swReg) await swReg.update(); } catch (e) {}
-    setTimeout(() => window.location.reload(), 400);
+    reloadSafely(600);
   });
 }
 
@@ -17568,8 +17629,10 @@ if ('serviceWorker' in navigator) {
   // No controller at load = first install: that takeover isn't an update.
   const hadSwController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // Not under an open note or invoice (v2026.12.12-0917): the update waits until you leave it.
+    if (hadSwController && editingNow()) { updateWaiting = true; showUpdateReady(); return; }
     if (hadSwController) showUpdatingScreen(pendingDeployedVersion);
-    window.location.reload();
+    reloadSafely(hadSwController ? 800 : 0);
   });
 
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {

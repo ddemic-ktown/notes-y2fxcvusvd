@@ -4082,3 +4082,6 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .pos-row { display: flex; align-items: center; gap: 6px; }
 .pos-row .pos-name { flex: 1; min-width: 0; margin: 0; }
 .inv-key-labour { display: contents; }
+
+/* v2026.12.12-0917: a long message (the other version of a note) scrolls inside the box */
+.ask-modal-message { max-height: 60vh; overflow-y: auto; }
