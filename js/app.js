@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2200', 'Invoice editor adds lines with the standard round blue + (its menu pops up above it and never zooms)'],
   ['v2026.12.11-2150', 'Invoices: one + Add menu (Item, Several items, Labour, Group, Blank line); Labour takes calendar hours or hours not in it; Several items = price table or pasted list; lines show only the main boxes (tap for U/M, markup, type); typing a description suggests labour and price table items'],
   ['v2026.12.11-1625', 'Invoices: Preview, Email invoice (Settings → Invoices: subject and message with {name} and {number}), payment instructions on the PDF, + Blank line, long descriptions grow, PDF marked read-only, pasted $ amounts are line totals, city on its own line; price table: the price box scrolls into view and the last row can scroll up to mid-screen'],
   ['v2026.12.10-2238', 'Invoice group fold arrow is a big chevron filling its button'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1548', 'Price cell: opening one adds a price — date starts at today, a Last: line shows the current entry, and the button reads Add price'],
   ['v2026.10.03-1044', 'Tour: fixed two out-of-date steps and the Install part (its target had gone); now covers Navigate, map pins, the lowest-price ✓, Layout ticks, weekly hours totals, Refresh, customer sort and What’s new'],
   ['v2026.10.03-1039', 'Sample data: No work day, overnight job, hand-typed hours, non-billable and repeated crew lines with notes, hours history, 16 price items across trades; no more dead hour records'],
-  ['v2026.10.03-1029', 'Price table sort cycles Custom → A–Z → Latest; A–Z is view-only like Latest'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7403,7 +7403,7 @@ function invLeave() {
   invPreviewClose();   // v2026.12.11-1625
   invSuggestClose();   // v2026.12.11-2150
   invOpenRows.clear();
-  { const m = document.getElementById('inv-add-menu'); if (m) m.hidden = true; }
+  { const m = document.getElementById('inv-fab-menu'); if (m) m.hidden = true; }
   invPickClose();
   invCloseCardMenu();
   if (!invEdit) return;
@@ -7505,7 +7505,7 @@ function renderInvoiceEditor() {
   });
   const date = document.getElementById('inv-date');
   date.addEventListener('change', () => { d.date = date.value; invChanged(); });
-  document.getElementById('inv-add-row').hidden = ro;
+  { const f = document.getElementById('inv-fab'); if (f) f.hidden = ro; }   // the + (v2026.12.11-2200)
   renderInvPrev();
   renderInvLines();
   refreshInvComputed();
@@ -8075,19 +8075,20 @@ function invEndDrag(drop) {
   on('inv-add-group', 'click', () => invAddGroup());
   on('inv-add-blank', 'click', () => invAddBlank());   // v2026.12.11-1625
   on('inv-add-several', 'click', () => invOpenSeveral());   // v2026.12.11-2150
-  on('inv-add-btn', 'click', (e) => {
+  // The standard round + (v2026.12.11-2200), outside the zooming part, with its menu above it.
+  on('inv-fab', 'click', (e) => {
     e.stopPropagation();
-    const m = document.getElementById('inv-add-menu');
+    const m = document.getElementById('inv-fab-menu');
     if (m) m.hidden = !m.hidden;
   });
-  on('inv-add-menu', 'click', (e) => {
-    if (!e.target.closest('.inv-add-opt')) return;
-    const m = document.getElementById('inv-add-menu');
+  on('inv-fab-menu', 'click', (e) => {
+    if (!e.target.closest('.fab-menu-item')) return;
+    const m = document.getElementById('inv-fab-menu');
     if (m) m.hidden = true;
   });
   document.addEventListener('click', (e) => {
-    const m = document.getElementById('inv-add-menu');
-    if (m && !m.hidden && !e.target.closest('.inv-add-wrap')) m.hidden = true;
+    const m = document.getElementById('inv-fab-menu');
+    if (m && !m.hidden && !e.target.closest('#inv-fab, #inv-fab-menu')) m.hidden = true;
   });
   on('inv-preview-btn', 'click', () => invPreview());
   on('inv-preview-close', 'click', () => invPreviewClose());

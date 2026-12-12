@@ -727,24 +727,20 @@
         </div>
       </div>
     </header>
+    <!-- v2026.12.11-2200: the standard +, outside the zoom, and its menu. -->
+    <div id="inv-fab-menu" class="fab-menu inv-fab-menu" hidden>
+      <button id="inv-add-item" class="fab-menu-item" type="button">Item<em>One line — type to find a price table item or labour</em></button>
+      <button id="inv-add-several" class="fab-menu-item" type="button">Several items<em>Tick from the price table, or paste a list</em></button>
+      <button id="inv-add-hours" class="fab-menu-item" type="button">Labour<em>Calendar hours, or hours not in the calendar</em></button>
+      <button id="inv-add-group" class="fab-menu-item" type="button">Group</button>
+      <button id="inv-add-blank" class="fab-menu-item" type="button">Blank line</button>
+    </div>
+    <button id="inv-fab" class="fab" aria-label="Add a line">+</button>
     <!-- v2026.12.09-1345: magnify wrapper — the invoice zooms, the toolbar doesn't. -->
     <div id="invoice-zoom-pan" class="zoom-pan"><div class="zoom-sizer">
     <main class="inv-main">
       <div id="inv-fields" class="inv-fields"></div>
       <div id="inv-lines" class="inv-lines"></div>
-      <!-- v2026.12.11-2150: one + Add menu instead of a row of buttons. -->
-      <div id="inv-add-row" class="inv-add-row">
-        <div class="inv-add-wrap">
-          <button id="inv-add-btn" class="primary" type="button" aria-haspopup="true">+ Add</button>
-          <div id="inv-add-menu" class="inv-add-menu" hidden>
-            <button id="inv-add-item" class="inv-add-opt" type="button">Item<em>One line — type to find a price table item or labour</em></button>
-            <button id="inv-add-several" class="inv-add-opt" type="button">Several items<em>Tick from the price table, or paste a list</em></button>
-            <button id="inv-add-hours" class="inv-add-opt" type="button">Labour<em>Calendar hours, or hours not in the calendar</em></button>
-            <button id="inv-add-group" class="inv-add-opt" type="button">Group</button>
-            <button id="inv-add-blank" class="inv-add-opt" type="button">Blank line</button>
-          </div>
-        </div>
-      </div>
       <div id="inv-totals" class="inv-totals"></div>
     </main>
     </div></div>
