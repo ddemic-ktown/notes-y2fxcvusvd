@@ -400,8 +400,8 @@ export function parseHoursNote(text, customers, employees, range = {}) {
 export const DEFAULT_ITEM_APPRENTICE = 'Service Rates:Labour Rate';
 export const DEFAULT_ITEM_JOURNEYMAN = 'Service Rates:Standard Labour';
 
-// employeeTypeMap: lowercased employee name → 'apprentice' | 'journeyman'
-// items: { apprentice, journeyman } — blank or missing falls back to the
+// employeeTypeMap: lowercased employee name → position id
+// items: { positionId: item } — blank or missing falls back to the
 // defaults above rather than writing an empty ITEM, which QuickBooks would
 // reject with a less obvious error than a wrong name.
 // payrollMap (v2026.10.01-2229): lowercased employee name → QuickBooks PAYROLL item.
@@ -431,7 +431,9 @@ export function generateIIF(entries, employeeTypeMap = {}, companyName = 'Compan
     if (!e.employees.length || !e.hours || !e.customerMatched) continue;
     const billing = e.billable === false ? 0 : 1;
     for (const emp of e.employees) {
-      const item = employeeTypeMap[emp.toLowerCase()] === 'apprentice' ? ITEM_APPRENTICE : ITEM_JOURNEYMAN;
+      // items is { positionId: item } (v2026.12.12-0801); an unknown position falls back as before.
+      const t = employeeTypeMap[emp.toLowerCase()];
+      const item = String(items[t] || '').trim() || (t === 'apprentice' ? ITEM_APPRENTICE : ITEM_JOURNEYMAN);
       // NOTE stays EMPTY. The crew line's note ("travel", "warranty") is
       // internal — it explains the hours to you, not to QuickBooks. The entry
       // still carries `e.note` if that decision is ever revisited.

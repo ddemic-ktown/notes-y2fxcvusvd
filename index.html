@@ -718,9 +718,7 @@
             <!-- v2026.12.09-1630: what the line colours mean. -->
             <div class="inv-key" aria-label="Colour key">
               <span class="inv-key-title">Colour key</span>
-              <span class="inv-key-row"><i class="inv-swatch inv-k-labour inv-t-journeyman"></i>Journeyman labour</span>
-              <span class="inv-key-row"><i class="inv-swatch inv-k-labour inv-t-apprentice"></i>Apprentice labour</span>
-              <span class="inv-key-row"><i class="inv-swatch inv-k-labour inv-t-service"></i>Service call</span>
+              <span id="inv-key-labour" class="inv-key-labour"></span>
               <span class="inv-key-row"><i class="inv-swatch inv-k-material"></i>Material</span>
               <span class="inv-key-row"><i class="inv-swatch inv-swatch-group"></i>Group</span>
               <span class="inv-key-row"><i class="inv-swatch inv-swatch-own"></i>Markup typed on the line (not the group's)</span>
@@ -887,10 +885,7 @@
           <p class="muted setting-hint">Names you can schedule on a job and record hours against.</p>
           <div class="keyword-add employee-add">
             <input id="employee-input" type="text" placeholder="Add an employee" autocomplete="off" />
-            <select id="employee-type-input" aria-label="Classification">
-              <option value="journeyman">Journeyman</option>
-              <option value="apprentice">Apprentice</option>
-            </select>
+            <select id="employee-type-input" aria-label="Position"></select>
             <button id="employee-add-btn">Add</button>
           </div>
           <!-- Own class as well as keyword-list: employees stack as full-width
@@ -899,6 +894,14 @@
           <p class="muted setting-hint">Jobs scheduled before a name was linked to an app account don't carry that account, so the person can't see them. Run this once after linking.</p>
           <button id="employee-relink-btn" class="secondary setting-wide-btn">Re-link accounts to existing jobs</button>
           <p id="employee-relink-status" class="muted setting-hint"></p>
+          <!-- v2026.12.12-0801: what each crew member is — picks their QuickBooks item and invoice labour line -->
+          <h4 class="setting-sub-title">Positions</h4>
+          <p class="muted setting-hint">Each crew member has one. It picks their QuickBooks service item and their labour line on invoices. Renaming keeps everything attached.</p>
+          <ul id="position-list" class="pos-list"></ul>
+          <div class="keyword-add">
+            <input id="position-input" type="text" placeholder="Add a position" autocomplete="off" />
+            <button id="position-add-btn">Add</button>
+          </div>
 
       </div>
 
@@ -944,15 +947,9 @@
         <div data-staff-only>
           <div id="qb-items-block">
           <h4 class="setting-sub-title">QuickBooks service items</h4>
-          <p class="muted setting-hint">Which QuickBooks Service item each classification bills against. These must match your item list <strong>exactly</strong> — QuickBooks compares them character for character, and a single wrong character fails every row of the import. A sub-item is written parent:child. Leave blank to use the built-in default.</p>
-          <label class="employee-field">
-            <span class="employee-field-label">Journeyman item</span>
-            <input id="iif-item-journeyman" type="text" class="signin-input" autocomplete="off" spellcheck="false" placeholder="Service Rates:Standard Labour" />
-          </label>
-          <label class="employee-field">
-            <span class="employee-field-label">Apprentice item</span>
-            <input id="iif-item-apprentice" type="text" class="signin-input" autocomplete="off" spellcheck="false" placeholder="Service Rates:Labour Rate" />
-          </label>
+          <p class="muted setting-hint">Which QuickBooks Service item each position bills against. These must match your item list <strong>exactly</strong> — QuickBooks compares them character for character, and a single wrong character fails every row of the import. A sub-item is written parent:child. Leave blank to use the built-in default.</p>
+          <!-- v2026.12.12-0801: one box per position -->
+          <div id="iif-item-list"></div>
           </div>
         </div>
         <div id="hours-export-block" data-role-iif>
@@ -994,6 +991,14 @@
         <h3 class="setting-list-title">Invoices</h3>
         <p class="muted setting-hint">Hourly rates for hours added to an invoice, and the name each prints under. A customer's invoice starts at the rate you charged them last time; any rate can still be changed on the invoice.</p>
         <div id="inv-rate-list"></div>
+        <!-- v2026.12.12-0801: billing that isn't a person's position -->
+        <h4 class="setting-sub-title">Other labour</h4>
+        <p class="muted setting-hint">Labour that isn't a crew member's position — a service call, a call-out fee. Each gets a rate row above.</p>
+        <ul id="other-labour-list" class="pos-list"></ul>
+        <div class="keyword-add">
+          <input id="other-labour-input" type="text" placeholder="Add other labour" autocomplete="off" />
+          <button id="other-labour-add-btn">Add</button>
+        </div>
         <!-- v2026.12.07-0450: numbering and the invoice look. -->
         <label class="inv-field inv-set-gap"><span class="inv-label">Next invoice number</span>
           <input id="inv-start-number" class="inv-input inv-start" inputmode="numeric" placeholder="1001" autocomplete="off" /></label>

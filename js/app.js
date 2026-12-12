@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0801', 'Settings → Crew: Positions — an editable list (starts with Journeyman and Apprentice) that picks each person’s QuickBooks item and invoice labour line; Settings → Invoices: Other labour — an editable list starting with Service call; colours and the colour key follow both'],
   ['v2026.12.12-0720', 'Calendar button in the calendar: another month → this month; this month → today’s day; a day → its month. Back still leaves the calendar'],
   ['v2026.12.12-0704', 'Plain screen titles instead of breadcrumb trails; a customer’s note is titled with the customer’s name'],
   ['v2026.12.12-0659', 'Invoice: a line with no quantity or price is a memo (no 0s); descriptions continue - and ☐ lists, a tap ticks a box, ☐ Checkbox in description in ⋯, boxes print on the PDF; Invoice visible to customer on the right; room to scroll at any zoom (invoice and note). Shared-with pills show who opened the note last first. Nav buttons outlined inside a section; one ⋯ or + menu at a time, and a tap outside only closes it; pinned notes move with ↑ ↓ in Layout (Done Layout); a second nav tap gives the starting view without an extra Back step'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2117', 'Setting a password after an older sign-in sends a fresh link instead of an error; “couldn’t be loaded” now says which step failed'],
   ['v2026.10.03-2042', 'Privacy pass: customers and employees no longer see other accounts’ emails, payroll details or account links; customers read a safe copy of their jobs; customers can be allowed to see their own billable hours (My hours) from a Job started date'],
   ['v2026.10.03-2017', 'Customer ⋯ → See hours opens the Hours chart for that customer, from their first recorded hours to today'],
-  ['v2026.10.03-2013', 'Hours: pick one customer, and switch the totals between By person and By customer (billable, not billable, total; tap for who)'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -263,7 +263,8 @@ function getKeywords() {
 async function setKeywords(list) { await Storage.setSetting('keywords', list); }
 
 // ---------- employees (Time Logger) ----------
-// Employees are { name, type } where type is 'apprentice' or 'journeyman'.
+// Employees are { name, type } where type is a position id (Settings → Crew → Positions, v2026.12.12-0801;
+// 'journeyman' and 'apprentice' are the two every company starts with).
 // Legacy entries were plain strings — normalized here as journeyman.
 // A stored colour is only honoured if it's a real #rrggbb — it goes straight
 // into a style attribute, and a junk value would either do nothing or, worse,
@@ -273,7 +274,7 @@ function normalizeEmployee(e) {
   if (typeof e === 'string') return { name: e, type: 'journeyman', colour: null };
   return {
     name: e.name,
-    type: e.type === 'apprentice' ? 'apprentice' : 'journeyman',
+    type: typeof e.type === 'string' && e.type ? e.type : 'journeyman',   // a position id (v2026.12.12-0801)
     colour: validHex(e.colour),
     // QuickBooks payroll item (v2026.10.01-2229); blank = not on payroll.
     payrollItem: typeof e.payrollItem === 'string' ? e.payrollItem.trim() : '',
@@ -303,46 +304,178 @@ function getEmployeeTypeMap() {
   getEmployees().forEach(e => { map[e.name.toLowerCase()] = e.type; });
   return map;
 }
+// ---------- POSITIONS AND OTHER LABOUR (v2026.12.12-0801) ----------
+// Positions (Settings → Crew) are what a crew member IS — Journeyman, Apprentice, or whatever the
+// trade uses. A position picks the person's QuickBooks service item and their labour line on an
+// invoice. Other labour (Settings → Invoices) is billing that isn't a person's position — Service
+// call to start with. Both are lists of { id, name, removed? } in PRIVATE settings (staff only, like
+// the crew's types). The ids 'journeyman', 'apprentice' and 'service' are the ones the app used
+// before the lists existed, so no stored data had to change. A removed entry is kept, flagged, so
+// old invoices and hours still print its name and rate; it only leaves the pickers.
+const DEFAULT_POSITIONS = [{ id: 'journeyman', name: 'Journeyman' }, { id: 'apprentice', name: 'Apprentice' }];
+const DEFAULT_OTHER_LABOUR = [{ id: 'service', name: 'Service call' }];
+function cleanTypeList(raw, dflt) {
+  const list = (Array.isArray(raw) && raw.length ? raw : dflt)
+    .filter(p => p && typeof p.id === 'string' && /^[a-z0-9]+$/i.test(p.id))
+    .map(p => ({ id: p.id, name: String(p.name || '').trim() || p.id, ...(p.removed ? { removed: true } : {}) }));
+  return list.length ? list : dflt.map(p => ({ ...p }));
+}
+function getPositions(all = false) {
+  const l = cleanTypeList(Storage.getSettings().positions, DEFAULT_POSITIONS);
+  const live = l.filter(p => !p.removed);
+  return all ? l : (live.length ? live : [l[0]]);
+}
+function getOtherLabour(all = false) {
+  const l = cleanTypeList(Storage.getSettings().otherLabour, DEFAULT_OTHER_LABOUR);
+  return all ? l : l.filter(p => !p.removed);
+}
+function positionName(id) { const p = getPositions(true).find(x => x.id === id); return p ? p.name : id; }
+const newTypeId = (prefix) => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+// One list editor for both: rename on change, ↑ ↓, ✕ (with an undo bubble), add.
+function renderTypeListEditor(boxId, list, opts) {
+  const box = document.getElementById(boxId);
+  const ae = document.activeElement;
+  if (!box || (box.contains(ae) && ae.tagName === 'INPUT')) return;   // don't yank the cursor mid-rename
+  const live = list.filter(p => !p.removed);
+  box.innerHTML = live.map((p, i) => `<li class="pos-row" data-id="${escapeHtml(p.id)}">
+      <input class="signin-input pos-name" value="${escapeHtml(p.name)}" aria-label="Name" autocomplete="off" />
+      <button type="button" class="section-ctrl" data-pos-dir="-1" aria-label="Move up"${i ? '' : ' disabled'}>↑</button>
+      <button type="button" class="section-ctrl" data-pos-dir="1" aria-label="Move down"${i < live.length - 1 ? '' : ' disabled'}>↓</button>
+      <button type="button" class="employee-remove" data-pos-del aria-label="Remove ${escapeHtml(p.name)}">×</button>
+    </li>`).join('') || '<li class="keyword-empty">None.</li>';
+  if (box.dataset.wired) return;
+  box.dataset.wired = '1';
+  box.addEventListener('change', (e) => {
+    const inp = e.target.closest('.pos-name'); if (!inp) return;
+    const id = inp.closest('[data-id]').dataset.id;
+    const name = inp.value.trim();
+    const cur = opts.get(true);
+    if (!name) { inp.value = (cur.find(p => p.id === id) || {}).name || ''; return; }
+    opts.save(cur.map(p => p.id === id ? { ...p, name } : p));
+  });
+  box.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-id]'); if (!row) return;
+    const id = row.dataset.id;
+    const cur = opts.get(true);
+    const mv = e.target.closest('[data-pos-dir]');
+    if (mv && !mv.disabled) {
+      const liveIds = cur.filter(p => !p.removed).map(p => p.id);
+      const j = liveIds.indexOf(id) + Number(mv.dataset.posDir);
+      if (j < 0 || j >= liveIds.length) return;
+      const a = cur.findIndex(p => p.id === id), b = cur.findIndex(p => p.id === liveIds[j]);
+      [cur[a], cur[b]] = [cur[b], cur[a]];
+      opts.save(cur);
+      return;
+    }
+    if (e.target.closest('[data-pos-del]')) {
+      const why = opts.canRemove ? opts.canRemove(id, cur) : '';
+      if (why) { showActionToast(why); return; }
+      const name = (cur.find(p => p.id === id) || {}).name || '';
+      opts.save(cur.map(p => p.id === id ? { ...p, removed: true } : p));
+      showActionToast(`${name} removed — tap to undo`, () => opts.save(opts.get(true).map(p => p.id === id ? (({ removed, ...rest }) => rest)(p) : p)));
+    }
+  });
+  const add = document.getElementById(opts.addInput), btn = document.getElementById(opts.addBtn);
+  const doAdd = () => {
+    const name = (add.value || '').trim(); if (!name) return;
+    const cur = opts.get(true);
+    const back = cur.find(p => p.removed && p.name.toLowerCase() === name.toLowerCase());
+    if (cur.some(p => !p.removed && p.name.toLowerCase() === name.toLowerCase())) { add.value = ''; return; }
+    opts.save(back ? cur.map(p => p === back ? { id: p.id, name } : p) : [...cur, { id: newTypeId(opts.prefix), name }]);
+    add.value = '';
+  };
+  if (btn) btn.addEventListener('click', doAdd);
+  if (add) add.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+}
+async function savePositions(list) { await Storage.setSetting('positions', list); refreshTypeViews(); }
+async function saveOtherLabour(list) { await Storage.setSetting('otherLabour', list); refreshTypeViews(); }
+function refreshTypeViews() {
+  renderEmployeeList(); renderIifItemFields(); renderInvRateSettings(); applyLabourColours();
+  if (invEdit) { renderInvLines(); renderInvKey(); }
+}
+function renderPositionList() {
+  renderTypeListEditor('position-list', getPositions(true), {
+    get: (all) => getPositions(all), save: savePositions, prefix: 'p',
+    addInput: 'position-input', addBtn: 'position-add-btn',
+    canRemove: (id, cur) => {
+      if (cur.filter(p => !p.removed).length <= 1) return 'Keep at least one position.';
+      const who = getEmployees().filter(e => e.type === id).map(e => e.name);
+      return who.length ? `Change ${who.join(', ')}’s position first.` : '';
+    },
+  });
+  const sel = document.getElementById('employee-type-input');
+  if (sel && document.activeElement !== sel) {
+    const keep = sel.value;
+    sel.innerHTML = getPositions().map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    if (getPositions().some(p => p.id === keep)) sel.value = keep;
+  }
+}
+function renderOtherLabourList() {
+  renderTypeListEditor('other-labour-list', getOtherLabour(true), {
+    get: (all) => getOtherLabour(all), save: saveOtherLabour, prefix: 'o',
+    addInput: 'other-labour-input', addBtn: 'other-labour-add-btn',
+  });
+}
+// Colours for positions and other labour beyond the three the stylesheet already knows.
+const LABOUR_SHADES = [['#7c3aed', '#a78bfa'], ['#db2777', '#f472b6'], ['#0891b2', '#22d3ee'], ['#ca8a04', '#facc15'],
+  ['#4f46e5', '#818cf8'], ['#be123c', '#fb7185'], ['#15803d', '#4ade80'], ['#9333ea', '#c084fc']];
+function applyLabourColours() {
+  let st = document.getElementById('inv-type-colours');
+  if (!st) { st = document.createElement('style'); st.id = 'inv-type-colours'; document.head.appendChild(st); }
+  const extra = [...getPositions(true), ...getOtherLabour(true)].filter(p => !['journeyman', 'apprentice', 'service'].includes(p.id));
+  st.textContent = extra.map((p, i) => {
+    const [l, d] = LABOUR_SHADES[i % LABOUR_SHADES.length];
+    return `#invoice-view .inv-t-${p.id}, .inv-key .inv-t-${p.id} { --k: ${l}; } body.dark-mode #invoice-view .inv-t-${p.id}, body.dark-mode .inv-key .inv-t-${p.id} { --k: ${d}; }`;
+  }).join('\n');
+}
+function renderInvKey() {
+  const box = document.getElementById('inv-key-labour');
+  if (!box) return;
+  box.innerHTML = invRateTypes().map(t => `<span class="inv-key-row"><i class="inv-swatch inv-k-labour inv-t-${escapeHtml(t.key)}"></i>${escapeHtml(t.label)}${t.other ? '' : ' labour'}</span>`).join('');
+}
+
 // ---------- QuickBooks service items ----------
-// Which QB Service item each classification bills against. Stored per company
-// because it describes THEIR QuickBooks file, not the app. Empty means "use the
-// built-in default" — see generateIIF.
+// Which QB Service item each POSITION bills against (v2026.12.12-0801: one per position, private key iifItems
+// { positionId: item }). Stored per company because it describes THEIR QuickBooks file. Empty means
+// "use the built-in default" — see generateIIF. Until iifItems is first written, the two old keys
+// (iifItemJourneyman / iifItemApprentice) are read instead.
 function getIifItems() {
   const st = Storage.getSettings();
-  return {
-    apprentice: (st.iifItemApprentice || '').trim() || DEFAULT_ITEM_APPRENTICE,
-    journeyman: (st.iifItemJourneyman || '').trim() || DEFAULT_ITEM_JOURNEYMAN,
-  };
+  const saved = st.iifItems && typeof st.iifItems === 'object' ? st.iifItems : null;
+  const out = {};
+  getPositions(true).forEach(p => {
+    const legacy = p.id === 'apprentice' ? st.iifItemApprentice : (p.id === 'journeyman' ? st.iifItemJourneyman : '');
+    const v = saved ? saved[p.id] : legacy;
+    out[p.id] = String(v || '').trim() || (p.id === 'apprentice' ? DEFAULT_ITEM_APPRENTICE : DEFAULT_ITEM_JOURNEYMAN);
+  });
+  return out;
 }
 function renderIifItemFields() {
-  const a = document.getElementById('iif-item-apprentice');
-  const j = document.getElementById('iif-item-journeyman');
+  const box = document.getElementById('iif-item-list');
+  // Only when not focused: this runs on every settings render, and the settings listener fires
+  // on your own write — so it would otherwise yank the cursor out of the field you are typing in.
+  if (!box || box.contains(document.activeElement)) return;
   const items = getIifItems();
-  // Only when not focused: this runs on every settings render, and the settings
-  // listener fires on your own write — so it would otherwise yank the cursor
-  // out of the field you are typing in.
-  if (a && document.activeElement !== a) a.value = items.apprentice;
-  if (j && document.activeElement !== j) j.value = items.journeyman;
+  box.innerHTML = getPositions().map(p => `<label class="employee-field">
+      <span class="employee-field-label">${escapeHtml(p.name)} item</span>
+      <input type="text" class="signin-input" data-iif-pos="${escapeHtml(p.id)}" value="${escapeHtml(items[p.id])}" autocomplete="off" spellcheck="false"
+        placeholder="${escapeHtml(p.id === 'apprentice' ? DEFAULT_ITEM_APPRENTICE : DEFAULT_ITEM_JOURNEYMAN)}" />
+    </label>`).join('');
 }
 function wireIifItemFields() {
-  const pairs = [
-    ['iif-item-apprentice', 'iifItemApprentice'],
-    ['iif-item-journeyman', 'iifItemJourneyman'],
-  ];
-  for (const [id, key] of pairs) {
-    const el = document.getElementById(id);
-    if (!el || el.dataset.wired) continue;
-    el.dataset.wired = '1';       // wired once; the field is never re-created
-    // 'change', not 'input': one Firestore write when you finish, not one per
-    // keystroke. Same reasoning as the employee colour picker.
-    el.addEventListener('change', async () => {
-      const v = el.value.trim();
-      await Storage.setSetting(key, v);
-      // Cleared means "back to the default" — show what will actually be
-      // written rather than leaving the box misleadingly blank.
-      if (!v) renderIifItemFields();
-    });
-  }
+  const box = document.getElementById('iif-item-list');
+  if (!box || box.dataset.wired) return;
+  box.dataset.wired = '1';
+  // 'change', not 'input': one Firestore write when you finish, not one per keystroke.
+  box.addEventListener('change', async (e) => {
+    const el = e.target.closest('[data-iif-pos]'); if (!el) return;
+    const all = getIifItems();
+    const v = el.value.trim();
+    if (v) all[el.dataset.iifPos] = v; else delete all[el.dataset.iifPos];
+    await Storage.setSetting('iifItems', all);
+    // Cleared means "back to the default" — show what will actually be written.
+    if (!v) { el.blur(); renderIifItemFields(); }
+  });
 }
 
 // FEATURE FLAG. Set to false and the rename button disappears everywhere; the
@@ -360,7 +493,7 @@ async function addEmployee(name, type) {
   // Save exactly as typed — the name must match QuickBooks' employee list verbatim
   await setEmployees([...list, {
     name: n,
-    type: type === 'apprentice' ? 'apprentice' : 'journeyman',
+    type: getPositions().some(p => p.id === type) ? type : getPositions()[0].id,
     colour: pickNewEmployeeColour(list),
   }]);
   return true;
@@ -409,6 +542,7 @@ async function setEmployeeType(name, type) {
 }
 function renderEmployeeList() {
   const list = getEmployees();
+  renderPositionList();   // v2026.12.12-0801
   if (!employeeListEl) return;
   // One-time: give pre-existing employees distinct colours. Fire-and-forget —
   // the settings listener re-renders this list when the write lands.
@@ -439,10 +573,10 @@ function renderEmployeeList() {
       </div>
       <div class="employee-card-fields">
         <label class="employee-field">
-          <span class="employee-field-label">Classification</span>
-          <select class="employee-type-select" data-emp-type="${escapeHtml(e.name)}" aria-label="Classification for ${escapeHtml(e.name)}">
-            <option value="journeyman" ${e.type === 'journeyman' ? 'selected' : ''}>Journeyman</option>
-            <option value="apprentice" ${e.type === 'apprentice' ? 'selected' : ''}>Apprentice</option>
+          <span class="employee-field-label">Position</span>
+          <select class="employee-type-select" data-emp-type="${escapeHtml(e.name)}" aria-label="Position for ${escapeHtml(e.name)}">
+            ${(getPositions().some(p => p.id === e.type) ? getPositions() : [...getPositions(), { id: e.type, name: positionName(e.type) }])
+              .map(p => `<option value="${escapeHtml(p.id)}" ${e.type === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
           </select>
         </label>
         <label class="employee-field">
@@ -7829,6 +7963,7 @@ function renderInvoiceEditor() {
     { label: `INV ${d.number || '—'}` }]);
   const delBtn = document.getElementById('inv-delete-btn');
   if (delBtn) delBtn.hidden = ro;
+  applyLabourColours(); renderInvKey();   // v2026.12.12-0801
   { const cb = document.getElementById('inv-desc-box-btn'); if (cb) cb.hidden = ro; }   // v2026.12.12-0659   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
   const dis = ro ? 'disabled' : '';
   document.getElementById('inv-fields').innerHTML = `
@@ -7981,14 +8116,14 @@ function invItemHtml(it, path, ro) {
   // Hours lines (v2026.12.09-2220): Type, Name and Date as three fields instead of one long
   // description. Name and Date come from the calendar and can't be changed here.
   // Labour added by hand (v2026.12.11-2150): no calendar link, so a type and the description.
-  const typeSel = (extra) => `<label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+  const typeSel = (extra) => `<label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${invTypeOptions(it.hrs.type).map(t =>
           `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}${extra}</select></label>`;
   const descBox = `<textarea class="inv-input inv-desc c-desc" data-f="desc" rows="1" placeholder="Description" ${dis}>${escapeHtml(it.desc || '')}</textarea>`;
   const top = it.hrs && !it.hrs.jobId
     ? `<div class="inv-hrs inv-hrs-manual">${descBox}${typeSel('<option value="item">Not labour</option>')}</div>`
     : it.hrs
     ? `<div class="inv-hrs">
-        <label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+        <label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${invTypeOptions(it.hrs.type).map(t =>
           `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>
         <label class="c-name"><span class="inv-lab">Name</span><span class="inv-input inv-ro">${escapeHtml(it.hrs.name || '')}</span></label>
         <label class="c-date"><span class="inv-lab">Date</span><span class="inv-input inv-ro">${escapeHtml(invDateLabel(it.hrs.date))}</span></label>
@@ -8777,15 +8912,24 @@ async function invCreatePdf() {
 // which crew line of which job it bills (ci = index into jobCrew(job)), and its rate
 // type. "Already invoiced" is worked out from the invoices themselves, so jobs are
 // never written to.
-const INV_RATE_TYPES = [
-  { key: 'journeyman', label: 'Journeyman', name: 'Standard Labour' },
-  { key: 'apprentice', label: 'Apprentice', name: 'Apprentice Labour' },
-  { key: 'service', label: 'Service call', name: 'Service Call' },
-];
+// Labour types (v2026.12.12-0801): the positions, then other labour. all = removed ones too, for old invoices.
+const INV_TYPE_NAMES = { journeyman: 'Standard Labour', apprentice: 'Apprentice Labour', service: 'Service Call' };
+function invRateTypes(all = false) {
+  return [
+    ...getPositions(all).map(p => ({ key: p.id, label: p.name, name: INV_TYPE_NAMES[p.id] || `${p.name} Labour`, removed: !!p.removed })),
+    ...getOtherLabour(all).map(p => ({ key: p.id, label: p.name, name: INV_TYPE_NAMES[p.id] || p.name, removed: !!p.removed, other: true })),
+  ];
+}
+// The pickers on a line: the live types, plus the line's own if it has since been removed.
+function invTypeOptions(cur) {
+  const live = invRateTypes();
+  const own = cur && !live.some(t => t.key === cur) ? invRateTypes(true).find(t => t.key === cur) : null;
+  return own ? [...live, own] : live;
+}
 function invRates() {
   const s = Storage.getSettings().invRates || {};
   const out = {};
-  INV_RATE_TYPES.forEach(t => {
+  invRateTypes(true).forEach(t => {
     const v = s[t.key] || {};
     const r = Number(v.rate);
     out[t.key] = {
@@ -8800,12 +8944,17 @@ function renderInvRateSettings() {
   if (!box) return;
   const s = Storage.getSettings().invRates || {};
   const r = invRates();
-  box.innerHTML = INV_RATE_TYPES.map(t => `<div class="inv-rate-row" data-type="${t.key}">
+  renderOtherLabourList();   // v2026.12.12-0801
+  if (box.contains(document.activeElement)) return;
+  box.innerHTML = invRateTypes().map(t => `<div class="inv-rate-row" data-type="${t.key}">
       <span class="inv-rate-type">${escapeHtml(t.label)}</span>
       <input class="inv-input" data-k="name" placeholder="${escapeHtml(t.name)}" value="${escapeHtml((s[t.key] || {}).name || '')}" aria-label="${escapeHtml(t.label)} name on the invoice" />
       <input class="inv-input" data-k="rate" inputmode="decimal" placeholder="$/hr" value="${r[t.key].rate == null ? '' : r[t.key].rate}" aria-label="${escapeHtml(t.label)} hourly rate" />
     </div>`).join('');
-  box.querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => {
+  if (box.dataset.wired) return;
+  box.dataset.wired = '1';
+  box.addEventListener('change', (e) => {
+    const inp = e.target.closest('input'); if (!inp) return;
     const cur = JSON.parse(JSON.stringify(Storage.getSettings().invRates || {}));
     const type = inp.closest('[data-type]').dataset.type;
     cur[type] = cur[type] || {};
@@ -8817,11 +8966,11 @@ function renderInvRateSettings() {
       else { inp.value = cur[type].rate == null ? '' : cur[type].rate; return; }
     }
     Storage.setSetting('invRates', cur);
-  }));
+  });
 }
-function invEmpType(name) {
+function invEmpType(name) {   // the person's position (v2026.12.12-0801)
   const e = getEmployees().find(x => x.name === name);
-  return e && e.type === 'apprentice' ? 'apprentice' : 'journeyman';
+  return e && getPositions(true).some(p => p.id === e.type) ? e.type : getPositions()[0].id;
 }
 const invShortName = (n) => String(n || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
 function invAllItems(inv) {
@@ -8925,7 +9074,7 @@ function invHoursGroup(type) {
   let g = lines.find(l => l.kind === 'group' && l.hrsGroup === type);
   if (g) return g;
   g = { id: invNewId(), kind: 'group', desc: invRates()[type].name, markup: null, total: null, items: [], hrsGroup: type, mkV: 2 };
-  const order = INV_RATE_TYPES.map(t => t.key);
+  const order = invRateTypes(true).map(t => t.key);
   const after = lines.map((l, i) => (l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) < order.indexOf(type)) ? i : -1)
     .filter(i => i >= 0).pop();
   const before = lines.findIndex(l => l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) > order.indexOf(type));
@@ -8943,7 +9092,7 @@ async function invOpenHours() {
   const body = invPickOpen('Add labour', 'Add', `<div class="inv-man">
       <span class="inv-label">Hours not in the calendar</span>
       <div class="inv-man-row">
-        <select id="inv-man-type" class="inv-input">${INV_RATE_TYPES.map(t => `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join('')}</select>
+        <select id="inv-man-type" class="inv-input">${invRateTypes().map(t => `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join('')}</select>
         <input id="inv-man-hrs" class="inv-input" inputmode="decimal" placeholder="Hours" autocomplete="off" />
       </div>
     </div>
@@ -9097,7 +9246,7 @@ function invSuggestFor(ta) {
   const words = q.split(/\s+/).filter(Boolean);
   const rates = invRates();
   const opts = [];
-  if (!it.hrs) INV_RATE_TYPES.forEach(t => {
+  if (!it.hrs) invRateTypes().forEach(t => {
     const hay = `${t.label} ${rates[t.key].name} labour labor hours`.toLowerCase();
     if (!words.every(w => hay.includes(w))) return;
     const r = invDefaultRate(t.key, invEdit.data.customerId, invEdit.id);
@@ -16748,7 +16897,7 @@ function tutorialSteps(part) {
       step(() => document.getElementById('org-name-input'),
         'Your company name, shown at the top of this Signed in as section. Change it whenever you like.'),
       step(() => document.getElementById('employee-list'),
-        'Your crew — the names you schedule on jobs. Link a name to someone’s account and they can open JobPilot and see their own jobs; leave it unlinked for a subcontractor who doesn’t use the app. Apprentice or journeyman is not just a label — it picks which QuickBooks item their hours are billed against, so getting it wrong makes the import land in the wrong place. Anyone on payroll needs their QuickBooks payroll item typed in exactly, or QuickBooks rejects their hours — and an overtime item if they get it: hours past 8 in a day go there. Rename fixes a spelling everywhere at once, including on jobs from last year.'),
+        'Your crew — the names you schedule on jobs. Link a name to someone’s account and they can open JobPilot and see their own jobs; leave it unlinked for a subcontractor who doesn’t use the app. Their position (from the Positions list below the crew) is not just a label — it picks which QuickBooks item their hours are billed against and their labour line on invoices, so getting it wrong makes the import land in the wrong place. Anyone on payroll needs their QuickBooks payroll item typed in exactly, or QuickBooks rejects their hours — and an overtime item if they get it: hours past 8 in a day go there. Rename fixes a spelling everywhere at once, including on jobs from last year.'),
       step(() => document.getElementById('members-list'),
         'Everyone with access to this company, and what each can do. Admin does everything. Bookkeeper sees everything but changes nothing. Employee sees only the notes and jobs given to them. Customer sees only their own. You can change your own role too, as long as somebody else is an admin — the last admin is locked so the company can never be left without one.'),
       step(() => document.getElementById('view-as-btn'),

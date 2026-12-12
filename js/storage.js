@@ -113,7 +113,7 @@ let _invLook = null;   // settings/invoice, loaded on first use   // v2026.12.07
 function privateSettingsDoc() { return doc(db, `orgs/${_orgId}/settings/private`); }
 function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
-const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber'];
+const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems'];
 let _custBackfill = false;
 let _jobPhonesFor = null;   // customerId -> phones, set by app.js
 let _privLoaded = false;
