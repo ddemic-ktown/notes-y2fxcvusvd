@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0011', 'Invoice: Status, History, then Invoice visible to customer'],
   ['v2026.12.12-0006', 'Invoices: Deposit received under the totals, with Balance due on the invoice, PDF, preview and list; Visible to customer sits beside the status and turns on when the invoice is Sent. Back closes the PDF preview, an open ⋯ or + menu, and calendar search results first; Back from a customer opened on Home returns Home'],
   ['v2026.12.11-2320', 'Employees see the job address first on notes (cards and inside the note), the customer’s name under it; invoice status history; Earlier invoices shows while typing the number, highest first'],
   ['v2026.12.11-2308', 'Invoice status (Not sent, Sent, Paid, Past 14 days): emailing marks it Sent, 14 days later it shows Past 14 days, change it any time; status tags and a status Filter on the list; customers see Paid. Every nav button returns to where you were in it (Settings: how many minutes), and a second tap gives its starting view'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2008', 'Home + menu has New job — opens the job editor over Home; after saving, a bubble offers the calendar'],
   ['v2026.10.03-1909', 'Deleting a note, customer, price item, supplier, price or file no longer asks — it happens at once with a tap to undo'],
   ['v2026.10.03-1749', 'Job editor: closing with unsaved changes or deleting no longer asks — a bubble offers tap to go back / tap to undo'],
-  ['v2026.10.03-1734', 'Job editor: full screen on phones, customer first as a chip, times stacked, slimmer sections, + note per crew line, title shows customer and date, asks before discarding changes, Save/Cancel pinned to the bottom'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7754,8 +7754,8 @@ function renderInvoiceEditor() {
       <span class="inv-label">Status</span>
       <div class="inv-status-line">
         <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
-        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} /><span>Visible to customer</span></label>
         <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
+        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} /><span>Invoice visible to customer</span></label>
       </div>
       <div id="inv-status-hist" class="inv-status-hist" hidden></div>
     </div>
