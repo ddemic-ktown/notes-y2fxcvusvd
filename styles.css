@@ -4048,3 +4048,16 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 #inv-filter-btn.active { color: var(--accent); font-weight: 700; }
 .resume-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .resume-input { width: 90px; }
+
+/* v2026.12.11-2320 */
+.note-addr-head { font-weight: 700; font-size: 16px; color: var(--ink); margin-bottom: 1px; }
+.note-addr-cust { font-size: 13px; color: var(--ink-soft); margin-bottom: 4px; }
+.editor-addr-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 16px 0; }
+.editor-addr-line[hidden] { display: none; }
+.editor-addr { font-weight: 700; font-size: 17px; color: var(--ink); }
+.editor-addr-cust { font-size: 13px; color: var(--ink-soft); }
+.inv-status-line { display: flex; align-items: center; gap: 12px; }
+.inv-status-hist { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.inv-status-hist[hidden] { display: none; }
+.inv-hist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.inv-prev[hidden] { display: none; }

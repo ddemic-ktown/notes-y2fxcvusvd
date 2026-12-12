@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2320', 'Employees see the job address first on notes (cards and inside the note), the customer’s name under it; invoice status history; Earlier invoices shows while typing the number, highest first'],
   ['v2026.12.11-2308', 'Invoice status (Not sent, Sent, Paid, Past 14 days): emailing marks it Sent, 14 days later it shows Past 14 days, change it any time; status tags and a status Filter on the list; customers see Paid. Every nav button returns to where you were in it (Settings: how many minutes), and a second tap gives its starting view'],
   ['v2026.12.11-2253', 'Filters: a Filter button with Turn filter off beside it, no blue bars (calendar shows Filter (n)); group resize looks like the day view’s, and both use the corner arrow; invoice email To = first address, the rest CC, plus Always CC in Settings; invoices remember the open invoice, its zoom and spot for 10 minutes; Invoices button inside an invoice opens the list'],
   ['v2026.12.11-2233', 'Same layout on every screen: Ctrl + wheel or a trackpad pinch zooms on a computer (zoom buttons gone); invoice PDFs only from Preview, which also has Email; price table Layout in ⋯ and a Turn filter off bar; hours chart ⋯; calendar filter picks several customers and employees by typing; See invoices for a customer; help last in every ⋯; room to scroll the last line to mid-screen; invoice: tap empty space to finish typing'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1749', 'Job editor: closing with unsaved changes or deleting no longer asks — a bubble offers tap to go back / tap to undo'],
   ['v2026.10.03-1734', 'Job editor: full screen on phones, customer first as a chip, times stacked, slimmer sections, + note per crew line, title shows customer and date, asks before discarding changes, Save/Cancel pinned to the bottom'],
   ['v2026.10.03-1636', 'The calendar’s blue current-time line now shows the time'],
-  ['v2026.10.03-1634', 'Sharing a note or the price table now reads Share / unshare, with a count when shared; the boxes say untick to stop sharing'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6908,6 +6908,14 @@ function showEditor(record, type, cursorHint) {
   currentId = record.id;
   currentType = type;
   currentIsDefault = !!record.isDefault;
+  { // Employees: the job address at the top (v2026.12.11-2320)
+    const al = document.getElementById('editor-addr-line');
+    const addr = type === 'note' ? employeeNoteAddress(record) : '';
+    if (al) {
+      al.hidden = !addr;
+      al.innerHTML = addr ? `<span class="editor-addr">${escapeHtml(addr)}</span>${record.customerName ? `<span class="editor-addr-cust">${escapeHtml(record.customerName)}</span>` : ''}` : '';
+    }
+  }
   // Hand back the stack if this is the note we just left and nothing has
   // changed it since; otherwise start clean.
   if (!restoreUndoForNote(record, type)) resetUndo();
@@ -7401,23 +7409,36 @@ function invStatus(inv) {
   return INV_STATUS_LABEL[s] ? s : 'notsent';
 }
 function invStatusTag(st) { return `<span class="inv-status inv-st-${st}">${escapeHtml(INV_STATUS_LABEL[st] || '')}</span>`; }
-function invApplyStatus(d, st) {
+function invApplyStatus(d, st, how = 'manual') {
+  const at = new Date().toISOString();
   d.status = st;
-  if (st === 'sent') d.sentAt = new Date().toISOString();
+  if (st === 'sent') d.sentAt = at;
+  // History (v2026.12.11-2320): every change, newest last; how = manual | emailed.
+  d.statusLog = (Array.isArray(d.statusLog) ? d.statusLog : []).concat({ st, at, how }).slice(-50);
+}
+function invStatusHistoryHtml(d) {
+  const rows = (Array.isArray(d.statusLog) ? d.statusLog : []).slice().reverse()
+    .map(e => ({ st: e.st, at: e.at, note: e.how === 'emailed' ? 'emailed' : 'by hand' }));
+  if ((d.status || '') === 'sent' && invStatus(d) === 'late' && d.sentAt)
+    rows.unshift({ st: 'late', at: new Date(Date.parse(d.sentAt) + 14 * 86400000).toISOString(), note: '14 days after it was sent' });
+  if (!rows.length) return '<p class="muted setting-hint">No changes yet.</p>';
+  return rows.map(r => `<div class="inv-hist-row">${invStatusTag(r.st)}<span>${escapeHtml(formatDateTime(r.at))}</span><span class="muted">${escapeHtml(r.note)}</span></div>`).join('');
 }
 // From anywhere: the open invoice, or a saved one (its customer copy kept in step).
-function invSetStatusById(id, st) {
+function invSetStatusById(id, st, how = 'manual') {
   if (!id || !invCanEdit() || !INV_STATUS_LABEL[st]) return;
   if (invEdit && invEdit.id === id) {
-    invApplyStatus(invEdit.data, st);
+    invApplyStatus(invEdit.data, st, how);
     const sel = document.getElementById('inv-status');
     if (sel) sel.value = invStatus(invEdit.data);
+    const hb = document.getElementById('inv-status-hist');
+    if (hb && !hb.hidden) hb.innerHTML = invStatusHistoryHtml(invEdit.data);
     invChanged();
   } else {
     const src = Storage.getInvoice(id);
     if (!src) return;
     const copy = JSON.parse(JSON.stringify(src));
-    invApplyStatus(copy, st);
+    invApplyStatus(copy, st, how);
     invSyncCustCopy(copy);
     Storage.saveInvoice(copy);
   }
@@ -7709,8 +7730,14 @@ function renderInvoiceEditor() {
         <div id="inv-cust-results" class="inv-cust-results"></div>
       </div>
     </div>
-    <label class="inv-field"><span class="inv-label">Status</span>
-      <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="inv-field">
+      <span class="inv-label">Status</span>
+      <div class="inv-status-line">
+        <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
+      </div>
+      <div id="inv-status-hist" class="inv-status-hist" hidden></div>
+    </div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">Invoice #</span>
         <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(d.number || '')}" ${dis} /></label>
@@ -7718,7 +7745,7 @@ function renderInvoiceEditor() {
         <input id="inv-date" class="inv-input" type="date" value="${escapeHtml(d.date || '')}" ${dis} /></label>
     </div>
     <p id="inv-number-warn" class="inv-warn" hidden></p>
-    <div id="inv-prev" class="inv-prev"></div>
+    <div id="inv-prev" class="inv-prev" hidden></div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">P.O. No.</span>
         <input id="inv-po" class="inv-input" autocomplete="off" value="${escapeHtml(d.po || '')}" ${dis} /></label>
@@ -7737,7 +7764,20 @@ function renderInvoiceEditor() {
   const shared = document.getElementById('inv-shared');
   shared.addEventListener('change', () => { d.shared = shared.checked; invChanged(); });
   const stSel = document.getElementById('inv-status');   // v2026.12.11-2308
-  if (stSel) stSel.addEventListener('change', () => { invApplyStatus(d, stSel.value); invChanged(); });
+  if (stSel) stSel.addEventListener('change', () => {
+    invApplyStatus(d, stSel.value);
+    const hb = document.getElementById('inv-status-hist');
+    if (hb && !hb.hidden) hb.innerHTML = invStatusHistoryHtml(d);
+    invChanged();
+  });
+  const hBtn = document.getElementById('inv-status-hist-btn');   // v2026.12.11-2320
+  if (hBtn) hBtn.addEventListener('click', () => {
+    const hb = document.getElementById('inv-status-hist');
+    if (!hb) return;
+    hb.hidden = !hb.hidden;
+    hBtn.textContent = hb.hidden ? 'History' : 'Hide history';
+    if (!hb.hidden) hb.innerHTML = invStatusHistoryHtml(d);
+  });
   const custBtn = document.getElementById('inv-cust-btn');
   const pick = document.getElementById('inv-cust-pick');
   const search = document.getElementById('inv-cust-search');
@@ -7747,6 +7787,12 @@ function renderInvoiceEditor() {
   });
   search.addEventListener('input', () => renderInvCustResults(search.value));
   const num = document.getElementById('inv-number');
+  // Earlier invoices show while you're in the number box (v2026.12.11-2320).
+  num.addEventListener('focus', () => { const b = document.getElementById('inv-prev'); if (b) { b.hidden = false; renderInvPrev(); } });
+  num.addEventListener('blur', () => setTimeout(() => {
+    const b = document.getElementById('inv-prev');
+    if (b && document.activeElement !== num) b.hidden = true;
+  }, 150));
   num.addEventListener('input', () => {
     d.number = num.value.trim();
     renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
@@ -7792,13 +7838,19 @@ function renderInvPrev() {
   if (dupe) warn.textContent = `INV ${dupe.number} is already used (${dupe.customerName || 'no customer'}, ${invDateLabel(dupe.date)}).`;
   const box = document.getElementById('inv-prev');
   if (!others.length) { box.innerHTML = ''; return; }
+  // Highest number first (v2026.12.11-2320), so the next free one is plain to see.
+  const numOf = (i) => { const v = parseInt(String(i.number || '').replace(/\D+/g, ''), 10); return Number.isFinite(v) ? v : -1; };
+  others.sort((a, b) => numOf(b) - numOf(a));
   const showAll = box.dataset.all === '1';
   const rows = (showAll ? others : others.slice(0, 5)).map(i =>
     `<div class="inv-prev-row"><span>${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invDateLabel(i.date))}</span><span>${escapeHtml(i.customerName || '')}</span></div>`).join('');
   box.innerHTML = `<div class="inv-label">Earlier invoices</div>${rows}`
     + (others.length > 5 ? `<button type="button" class="inv-link" id="inv-prev-more">${showAll ? 'Show fewer' : `Show all ${others.length}`}</button>` : '');
   const more = document.getElementById('inv-prev-more');
-  if (more) more.addEventListener('click', () => { box.dataset.all = showAll ? '' : '1'; renderInvPrev(); });
+  if (more) {
+    more.addEventListener('pointerdown', (e) => e.preventDefault());   // keeps the number box focused
+    more.addEventListener('click', () => { box.dataset.all = showAll ? '' : '1'; renderInvPrev(); });
+  }
 }
 
 function invNumStr(v) { return v === null || v === undefined || v === '' ? '' : escapeHtml(String(v)); }
@@ -8413,7 +8465,7 @@ async function invEmail(d) {
     if (to) { try { await navigator.clipboard.writeText(to); copied = true; } catch (e) {} }
     try { await navigator.share({ files: [file], title: subject, text: body }); }
     catch (e) { if (e && e.name === 'AbortError') return; }
-    if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent');   // v2026.12.11-2308
+    if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent', 'emailed');   // v2026.12.11-2308
     const ccNote = cc.length ? ` · CC ${cc.join(', ')}` : '';
     showActionToast((copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note')) + ccNote, null, cc.length ? 9000 : 5000);
     return;
@@ -8424,7 +8476,7 @@ async function invEmail(d) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent');   // v2026.12.11-2308
+  if (d.id && invStatus(d) === 'notsent') invSetStatusById(d.id, 'sent', 'emailed');   // v2026.12.11-2308
   showActionToast(`Downloaded ${name} — attach it to the email`, null, 5000);
 }
 // PREVIEW (v2026.12.11-1625): the invoice drawn from the same layout as the PDF, in the app.
@@ -9711,6 +9763,23 @@ function wireGettingStartedCards(root) {
   });
 }
 
+// EMPLOYEES SEE THE ADDRESS FIRST (v2026.12.11-2320), like their calendar: from the customer's
+// default note when it's shared with them, else that customer's jobs they can see (the
+// next one, else the latest).
+function employeeNoteAddress(n) {
+  if (!n || Storage.getRole() !== 'employee') return '';
+  if (n.isDefault) {
+    const a = extractContacts(n.body || '').addresses[0];
+    if (a && a.full) return String(a.full).split(/\s*\n\s*/).filter(Boolean).join(', ');
+  }
+  if (!n.customerId) return '';
+  const today = ymd(new Date());
+  const jobs = Storage.listJobs().filter(j => j.customerId === n.customerId && !j.noWork && (j.address || '').trim() && j.date);
+  const next = jobs.filter(j => j.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+  const last = jobs.filter(j => j.date < today).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const j = next || last;
+  return j ? j.address.trim() : '';
+}
 function renderNoteCard(n) {
   const { title, body } = splitTitleAndBody(n.body);
   const safeTitle = title.trim()
@@ -9725,6 +9794,8 @@ function renderNoteCard(n) {
       ? Storage.getCustomerNameSnapshot(n.customerId)
       : (n.customerName || '');
     customerTag = `<span class="customer-tag">${escapeHtml(name || 'Unnamed customer')}</span>`;
+    const addr = employeeNoteAddress(n);   // v2026.12.11-2320
+    if (addr) customerTag = `<div class="note-addr-head">${escapeHtml(addr)}</div><div class="note-addr-cust">${escapeHtml(name || 'Unnamed customer')}</div>`;
   }
   // Shared badge for admin/bookkeeper: this note is visible to assigned users
   const sharedBadge = canViewAllRole() ? sharedPillsHtml(n) : '';
