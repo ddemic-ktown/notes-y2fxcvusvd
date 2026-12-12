@@ -235,7 +235,7 @@ export class PdfDoc {
 // a totals box and the GST/HST number. Measurements are in points from the TOP
 // of a Letter page (612 × 792) and flipped when drawn.
 // m: { number, date, po, project, billTo: [lines], rows: [{ qty, desc, um, unit, amount }]
-//      (strings), subtotal, gstLabel, gst, total }
+//      (strings), subtotal, gstLabel, gst, total, deposit?, balance? }
 // look: { logo: { bytes, w, h } | null, address, website, contacts: [text, text], gstNo }
 export function invoicePdf(m, look = {}) { return invoiceDoc(m, look).output(); }
 // The drawn invoice, before it becomes a file (v2026.12.11-1625): the PDF and the preview share it.
@@ -339,6 +339,18 @@ export function invoiceDoc(m, look = {}) {
     // Totals
     d.box(L, Y(730), R - L, 109);
     d.line(414, Y(621), 414, Y(730), 0.6, 0.45);
+    if (m.balance) {
+      // A deposit (v2026.12.12-0006): five rows in the same box — Less deposit and Balance due under Total.
+      const tr = [['Subtotal', m.subtotal, 11], [m.gstLabel || 'Total GST (5%)', m.gst, 11], ['Total', m.total, 11],
+        ['Less deposit', m.deposit, 11], ['Balance due', m.balance, 14]];
+      const h = 109 / tr.length;
+      tr.forEach(([lab, val, sz], i) => {
+        const top = 621 + i * h;
+        if (i) d.line(414, Y(top), R, Y(top), 0.6, 0.45);
+        d.text(426, Y(top + h * 0.68), lab, sz, true);
+        d.textRight(R - 8, Y(top + h * 0.68), val || '', 10);
+      });
+    } else {
     d.line(414, Y(657), R, Y(657), 0.6, 0.45);
     d.line(414, Y(693), R, Y(693), 0.6, 0.45);
     d.text(426, Y(644), 'Subtotal', 12, true);
@@ -347,6 +359,7 @@ export function invoiceDoc(m, look = {}) {
     d.textRight(R - 8, Y(680), m.gst || '', 10);
     d.text(426, Y(718), 'Total', 16, true);
     d.textRight(R - 8, Y(718), m.total || '', 10);
+    }
     // How to pay (v2026.12.11-1625), in the empty left part of the totals box.
     const pay = [];
     lines(look.payment).forEach(t => pay.push(...wrapText(t, 9.5, 414 - L - 22)));

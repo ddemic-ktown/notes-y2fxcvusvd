@@ -742,6 +742,11 @@
       <div id="inv-fields" class="inv-fields"></div>
       <div id="inv-lines" class="inv-lines"></div>
       <div id="inv-totals" class="inv-totals"></div>
+      <!-- v2026.12.12-0006: deposit paid ahead (GST included) and what's left to pay -->
+      <div class="inv-totals inv-deposit-box">
+        <label class="inv-deposit-row"><span>Deposit received</span><input id="inv-deposit" class="inv-input inv-deposit" inputmode="decimal" placeholder="$0.00" autocomplete="off" /></label>
+        <div id="inv-balance" class="inv-grand" hidden><span>Balance due</span><span id="inv-balance-amt"></span></div>
+      </div>
     </main>
     </div></div>
   </section>

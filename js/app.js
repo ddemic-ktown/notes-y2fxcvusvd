@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0006', 'Invoices: Deposit received under the totals, with Balance due on the invoice, PDF, preview and list; Visible to customer sits beside the status and turns on when the invoice is Sent. Back closes the PDF preview, an open ⋯ or + menu, and calendar search results first; Back from a customer opened on Home returns Home'],
   ['v2026.12.11-2320', 'Employees see the job address first on notes (cards and inside the note), the customer’s name under it; invoice status history; Earlier invoices shows while typing the number, highest first'],
   ['v2026.12.11-2308', 'Invoice status (Not sent, Sent, Paid, Past 14 days): emailing marks it Sent, 14 days later it shows Past 14 days, change it any time; status tags and a status Filter on the list; customers see Paid. Every nav button returns to where you were in it (Settings: how many minutes), and a second tap gives its starting view'],
   ['v2026.12.11-2253', 'Filters: a Filter button with Turn filter off beside it, no blue bars (calendar shows Filter (n)); group resize looks like the day view’s, and both use the corner arrow; invoice email To = first address, the rest CC, plus Always CC in Settings; invoices remember the open invoice, its zoom and spot for 10 minutes; Invoices button inside an invoice opens the list'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1909', 'Deleting a note, customer, price item, supplier, price or file no longer asks — it happens at once with a tap to undo'],
   ['v2026.10.03-1749', 'Job editor: closing with unsaved changes or deleting no longer asks — a bubble offers tap to go back / tap to undo'],
   ['v2026.10.03-1734', 'Job editor: full screen on phones, customer first as a chip, times stacked, slimmer sections, + note per crew line, title shows customer and date, asks before discarding changes, Save/Cancel pinned to the bottom'],
-  ['v2026.10.03-1636', 'The calendar’s blue current-time line now shows the time'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1062,9 +1062,12 @@ function applyBackPos() {
 }
 // Every screen change routes through pushState/replaceState; wrap them so the
 // depth count stays honest without touching each call site.
+// What Back just left (v2026.12.12-0006): a Back that only closes a menu puts that entry back.
+let histTop = history.state, histPrev = null;
 const _pushState = history.pushState.bind(history);
 history.pushState = (...args) => {
   const state = args[0];
+  histTop = state;
   if (state && state.screen === 'home') appHistoryDepth = 0;
   else appHistoryDepth++;
   _pushState(...args);
@@ -1073,11 +1076,13 @@ history.pushState = (...args) => {
 const _replaceState = history.replaceState.bind(history);
 history.replaceState = (...args) => {
   const state = args[0];
+  histTop = state;
   if (state && state.screen === 'home') appHistoryDepth = 0;
   _replaceState(...args);
   updateAppBackButtons();
 };
 window.addEventListener('popstate', () => {
+  histPrev = histTop; histTop = history.state;
   appHistoryDepth = Math.max(0, appHistoryDepth - 1);
   updateAppBackButtons();
 });
@@ -1093,6 +1098,7 @@ window.addEventListener('popstate', () => {
   _replaceState({ screen: 'floor' }, '');
   _pushState({ screen: 'home' }, '');
 })();
+histTop = history.state;
 
 // ---------- modals own the back press ----------
 // A sheet used to stay open while the SCREEN BEHIND IT navigated, because
@@ -1107,7 +1113,8 @@ window.addEventListener('popstate', () => {
 const modalStack = [];
 let modalBackSwallow = 0;   // history.back() calls we issued ourselves
 let modalSyncing = false;   // we are the ones changing .hidden — don't echo
-document.querySelectorAll('.modal-overlay').forEach(el => {
+// The invoice PDF preview (v2026.12.12-0006) owns a back press like a sheet: Back returns to the invoice.
+document.querySelectorAll('.modal-overlay, #inv-preview').forEach(el => {
   new MutationObserver(() => {
     // Mid-navigation, hideAllScreens closes the job modal. Consuming an entry
     // then would eat a second screen off the stack.
@@ -7233,7 +7240,7 @@ function renderHomeSearchResults(term) {
     card.addEventListener('click', () => {
       // A customer row goes to their note list, the same as tapping them on
       // the Customers screen — not into an editor.
-      if (card.dataset.kind === 'customer') { showCustomerNotes(card.dataset.id); return; }
+      if (card.dataset.kind === 'customer') { showCustomerNotes(card.dataset.id, { screen: 'home' }); return; }   // Back returns Home (v2026.12.12-0006)
       const note = Storage.getNote(card.dataset.id);
       if (note) {
         returnScreen = note.customerId ? 'customer-notes' : 'notes';
@@ -7291,7 +7298,14 @@ function invLineAmount(l) { return l.kind === 'group' ? invGroupTotal(l) : invIt
 function invTotals(inv) {
   const subtotal = invRound((inv.lines || []).reduce((t, l) => t + invLineAmount(l), 0));
   const gst = invRound(subtotal * INV_GST_RATE);
-  return { subtotal, gst, total: invRound(subtotal + gst) };
+  const total = invRound(subtotal + gst);
+  // Deposit (v2026.12.12-0006): what was paid ahead, GST included — it comes off the total.
+  const deposit = invRound(Math.max(0, invVal(inv.deposit)));
+  return { subtotal, gst, total, deposit, balance: invRound(total - deposit) };
+}
+function invCardAmount(i) {   // with a deposit, the list shows what's still owed (v2026.12.12-0006)
+  const t = invTotals(i);
+  return t.deposit ? invMoney(t.balance) + ' due' : invMoney(t.total);
 }
 function invDateLabel(s) {
   const d = parseYmd(s);
@@ -7352,7 +7366,7 @@ function renderInvoicesList() {
   if (isCustomerRole()) {
     const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
     box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
-        <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.total || '')}</span></div>
+        <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.balance ? i.balance + ' due' : (i.total || ''))}</span></div>
         <div class="inv-card-sub">${i.paid ? invStatusTag('paid') + ' ' : ''}${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
       </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
     box.querySelectorAll('[data-cinv]').forEach(c => c.addEventListener('click', () => {
@@ -7375,7 +7389,7 @@ function renderInvoicesList() {
     return;
   }
   box.innerHTML = list.map(i => `<article class="note-card inv-card" data-inv="${escapeHtml(i.id)}">
-      <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invMoney(invTotals(i).total))}</span></div>
+      <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
       <div class="inv-card-sub">${invStatusTag(invStatus(i))} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
   box.querySelectorAll('.inv-card').forEach(c => {
@@ -7411,6 +7425,12 @@ function invStatus(inv) {
 function invStatusTag(st) { return `<span class="inv-status inv-st-${st}">${escapeHtml(INV_STATUS_LABEL[st] || '')}</span>`; }
 function invApplyStatus(d, st, how = 'manual') {
   const at = new Date().toISOString();
+  // Becoming Sent makes it Visible to customer (v2026.12.12-0006) — once, on the change; untick it after if you like.
+  if (st === 'sent' && (d.status || 'notsent') !== 'sent') {
+    d.shared = true;
+    const box = document.getElementById('inv-shared');
+    if (box && invEdit && invEdit.data === d) box.checked = true;
+  }
   d.status = st;
   if (st === 'sent') d.sentAt = at;
   // History (v2026.12.11-2320): every change, newest last; how = manual | emailed.
@@ -7734,6 +7754,7 @@ function renderInvoiceEditor() {
       <span class="inv-label">Status</span>
       <div class="inv-status-line">
         <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} /><span>Visible to customer</span></label>
         <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
       </div>
       <div id="inv-status-hist" class="inv-status-hist" hidden></div>
@@ -7751,12 +7772,14 @@ function renderInvoiceEditor() {
         <input id="inv-po" class="inv-input" autocomplete="off" value="${escapeHtml(d.po || '')}" ${dis} /></label>
       <label class="inv-field"><span class="inv-label">Project</span>
         <input id="inv-project" class="inv-input" autocomplete="off" value="${escapeHtml(d.project || '')}" ${dis} /></label>
-    </div>
-    <label class="setting-check inv-share">
-      <input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} />
-      <span>Customer can see this invoice
-        <em class="setting-check-hint">In their app, if they have an account. Leave it off while you're still working on it.</em></span>
-    </label>`;
+    </div>`;
+  const depIn = document.getElementById('inv-deposit');   // v2026.12.12-0006
+  if (depIn) {
+    depIn.value = d.deposit === null || d.deposit === undefined || d.deposit === '' ? '' : String(d.deposit);
+    depIn.disabled = ro;
+    const row = depIn.closest('.inv-deposit-row');
+    if (row) row.hidden = ro && !invVal(d.deposit);
+  }
   [['inv-po', 'po'], ['inv-project', 'project']].forEach(([id, k]) => {
     const el = document.getElementById(id);
     el.addEventListener('input', () => { d[k] = el.value; invChanged(); });
@@ -8005,7 +8028,20 @@ function refreshInvComputed() {
   if (box) box.innerHTML = `<div><span>Subtotal</span><span>${invMoney(t.subtotal)}</span></div>
     <div><span>GST 5%</span><span>${invMoney(t.gst)}</span></div>
     <div class="inv-grand"><span>Total</span><span>${invMoney(t.total)}</span></div>`;
+  const bal = document.getElementById('inv-balance');   // v2026.12.12-0006
+  if (bal) bal.hidden = !t.deposit;
+  const balAmt = document.getElementById('inv-balance-amt');
+  if (balAmt) balAmt.textContent = invMoney(t.balance);
 }
+{ const dep = document.getElementById('inv-deposit');   // v2026.12.12-0006
+  if (dep) dep.addEventListener('input', () => {
+    if (!invEdit || !invCanEdit()) return;
+    const raw = dep.value.trim().replace(/[$,\s]/g, '');
+    if (raw === '') invEdit.data.deposit = null;
+    else if (Number.isFinite(Number(raw)) && Number(raw) >= 0) invEdit.data.deposit = Number(raw);
+    else return;   // half-typed — keep the last good value
+    invChanged();
+  }); }
 // A markup typed (v2026.12.09-1707): on a group, it fills into the lines following it (their boxes
 // updated in place, so typing isn't interrupted); on a line in a group, the line keeps it.
 function invMarkupTyped(obj, inp) {
@@ -9106,6 +9142,7 @@ function invPrintModel(d) {
     number: String(d.number || ''), date: d.date || '', po: d.po || '', project: d.project || '',
     customerName: d.customerName || '', billTo: invBillTo(d), rows: clean,
     subtotal: invMoney(t.subtotal), gstLabel: 'Total GST (5%)', gst: invMoney(t.gst), total: invMoney(t.total),
+    deposit: t.deposit ? invMoney(-t.deposit) : '', balance: t.deposit ? invMoney(t.balance) : '',   // v2026.12.12-0006
   };
 }
 function invCustCopy(d) {
@@ -11503,9 +11540,17 @@ window.addEventListener('popstate', (e) => {
   if (modalStack.length) {
     const el = modalStack.pop();
     modalSyncing = true;            // don't let the observer echo this hide
-    el.hidden = true;
+    if (el.id === 'inv-preview') invPreviewClose(); else el.hidden = true;
     modalSyncing = false;
     if (el.id === 'trash-modal') renderTrashButton();
+    return;
+  }
+
+  // An open ⋯ or + menu, or calendar search results (v2026.12.12-0006): Back closes them and the
+  // screen stays. They have no history entry of their own (a menu item that navigates
+  // would race it), so the entry Back just left is put back.
+  if (closeMenusForBack() || calSearchBack()) {
+    if (histPrev) { _pushState(histPrev, ''); histTop = histPrev; appHistoryDepth++; updateAppBackButtons(); }
     return;
   }
 
@@ -11520,6 +11565,7 @@ window.addEventListener('popstate', (e) => {
       } finally { handlingPopstate = false; }
       _replaceState({ screen: 'floor' }, '');   // …so restore the floor
       _pushState({ screen: 'home' }, '');
+      histTop = { screen: 'home' };
       appHistoryDepth = 0;
       updateAppBackButtons();
     }
@@ -11584,6 +11630,7 @@ window.addEventListener('popstate', (e) => {
   if (customerNotesView.classList.contains('active')) {
     const ret = customerNotesReturnTo;
     if (ret && ret.screen === 'aggregator' && ret.keyword) showAggregator(ret.keyword);
+    else if (ret && ret.screen === 'home') showNotes();
     else showCustomers();
     handlingPopstate = false; return;
   }
@@ -11613,6 +11660,17 @@ window.addEventListener('popstate', (e) => {
   showNotes();
   handlingPopstate = false;
 });
+
+function closeMenusForBack() {   // v2026.12.12-0006
+  const open = Array.from(document.querySelectorAll('.editor-more-dropdown, .fab-menu')).filter(m => !m.hidden);
+  open.forEach(m => { m.hidden = true; });
+  return open.length > 0;
+}
+function calSearchBack() {   // v2026.12.12-0006
+  if (!calendarView || !calendarView.classList.contains('active') || !calSearchTerm.trim()) return false;
+  clearCalSearch();
+  return true;
+}
 
 // ---------- Cancel (discard a just-created note/customer) ----------
 const editorCancelBtn = document.getElementById('editor-cancel-btn');

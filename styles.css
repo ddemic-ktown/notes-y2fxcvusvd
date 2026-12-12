@@ -4061,3 +4061,12 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-status-hist[hidden] { display: none; }
 .inv-hist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
 .inv-prev[hidden] { display: none; }
+
+/* v2026.12.12-0006: deposit and Visible to customer */
+.inv-deposit-box { margin-top: 6px; }
+.inv-totals > [hidden] { display: none; }
+.inv-deposit-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.inv-deposit { width: 110px; text-align: right; }
+.inv-status-line { flex-wrap: wrap; gap: 8px 12px; }
+.inv-share-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.inv-share-inline input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
