@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2253', 'Filters: a Filter button with Turn filter off beside it, no blue bars (calendar shows Filter (n)); group resize looks like the day view’s, and both use the corner arrow; invoice email To = first address, the rest CC, plus Always CC in Settings; invoices remember the open invoice, its zoom and spot for 10 minutes; Invoices button inside an invoice opens the list'],
   ['v2026.12.11-2233', 'Same layout on every screen: Ctrl + wheel or a trackpad pinch zooms on a computer (zoom buttons gone); invoice PDFs only from Preview, which also has Email; price table Layout in ⋯ and a Turn filter off bar; hours chart ⋯; calendar filter picks several customers and employees by typing; See invoices for a customer; help last in every ⋯; room to scroll the last line to mid-screen; invoice: tap empty space to finish typing'],
   ['v2026.12.11-2200', 'Invoice editor adds lines with the standard round blue + (its menu pops up above it and never zooms)'],
   ['v2026.12.11-2150', 'Invoices: one + Add menu (Item, Several items, Labour, Group, Blank line); Labour takes calendar hours or hours not in it; Several items = price table or pasted list; lines show only the main boxes (tap for U/M, markup, type); typing a description suggests labour and price table items'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1636', 'The calendar’s blue current-time line now shows the time'],
   ['v2026.10.03-1634', 'Sharing a note or the price table now reads Share / unshare, with a count when shared; the boxes say untick to stop sharing'],
   ['v2026.10.03-1548', 'Price cell: opening one adds a price — date starts at today, a Last: line shows the current entry, and the button reads Add price'],
-  ['v2026.10.03-1044', 'Tour: fixed two out-of-date steps and the Install part (its target had gone); now covers Navigate, map pins, the lowest-price ✓, Layout ticks, weekly hours totals, Refresh, customer sort and What’s new'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1789,15 +1789,20 @@ function saveCalFilter() {
     else localStorage.removeItem('na-cal-filter');
   } catch (e) {}
 }
+// No bar since v2026.12.11-2253: the Filter button says how many are ticked (names on hover), and
+// Turn filter off sits beside it while a filter is on — same as the price table.
 function renderCalFilterBars() {
   const on = calFilterOn();
-  const parts = [];
-  if (on) parts.push(...calFilter.custs.map(id => customerCrumbLabel(id) || 'Customer'), ...calFilter.emps);
-  document.querySelectorAll('.cal-filter-bar:not(.price-filter-bar)').forEach(bar => {
-    bar.hidden = !on;
-    const label = bar.querySelector('.cal-filter-label');
-    if (label) label.textContent = on ? 'Showing: ' + parts.join(' · ') : '';
+  const n = on ? calFilter.emps.length + calFilter.custs.length : 0;
+  const names = on ? [...calFilter.custs.map(id => customerCrumbLabel(id) || 'Customer'), ...calFilter.emps] : [];
+  ['cal-filter-btn', 'calday-filter-btn'].forEach(id => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.textContent = n ? `Filter (${n})` : 'Filter';
+    b.title = names.length ? 'Showing: ' + names.join(', ') : '';
+    b.classList.toggle('active', !!n);
   });
+  document.querySelectorAll('.cal-filter-off').forEach(b => { b.hidden = !on; });
 }
 function rerenderCalendarScreens() {
   renderCalFilterBars();
@@ -1875,7 +1880,7 @@ function drawCalFilterLists() {
     close();
     rerenderCalendarScreens();
   });
-  document.querySelectorAll('.cal-filter-clear').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.cal-filter-off').forEach(b => b.addEventListener('click', () => {
     calFilter = { emps: [], custs: [] };
     saveCalFilter();
     rerenderCalendarScreens();
@@ -4587,8 +4592,8 @@ function renderPriceTable() {
       : priceFilterMode === 'picking' ? 'Apply filter' : 'Filter';
     filterBtn.classList.toggle('active', priceFilterMode === 'on');
   }
-  const filterBar = document.getElementById('price-filter-bar');   // v2026.12.11-2233
-  if (filterBar) filterBar.hidden = priceFilterMode !== 'on';
+  const filterOffBtn = document.getElementById('price-filter-off');   // beside Filter again (v2026.12.11-2253)
+  if (filterOffBtn) filterOffBtn.hidden = priceFilterMode !== 'on';
   // Say so when the search only looks inside the filter (v2026.12.09-1607).
   const pSearch = document.getElementById('price-search');
   if (pSearch) pSearch.placeholder = priceFilterMode === 'on' ? 'Search filtered items only…' : 'Search items…';
@@ -6199,6 +6204,7 @@ function resetPageZoom() {
 });
 function hideAllScreens() {
   resetPageZoom();
+  saveInvMemory();     // before the zoom is reset (v2026.12.11-2253)
   resetMagnifiers();   // v2026.12.04-2355
   saveCalMemory();   // v2026.11.25-2104
   rememberScroll();
@@ -7316,6 +7322,7 @@ function showInvoices() {
   hideAllScreens();
   view.classList.add('active');
   renderCrumbs('crumbs-invoices', [{ label: 'Home', go: 'home' }, { label: 'Invoices' }]);
+  forgetInvMemory();   // went to the list: no going back to the last invoice (v2026.12.11-2253)
   const fab = document.getElementById('invoices-fab');
   if (fab) fab.style.display = invCanEdit() ? '' : 'none';
   renderInvoicesList();
@@ -7450,8 +7457,42 @@ function openInvoice(id, isNew = false) {
   if (converted) invChanged();
   const pan = document.getElementById('invoice-zoom-pan');
   if (pan) pan.scrollTop = 0;
-  requestAnimationFrame(() => { if (invMagnify) invMagnify.restore(); });   // Keep invoice zoom (v2026.12.09-1345)
+  // Back within 10 minutes: the same zoom and spot (v2026.12.11-2253); otherwise Keep invoice zoom.
+  const mem = invMemory();
+  requestAnimationFrame(() => {
+    if (mem && mem.id === id && pan) {
+      if (invMagnify && mem.z && mem.z !== 1) invMagnify.set(mem.z);
+      pan.scrollTop = mem.top || 0;
+      pan.scrollLeft = mem.left || 0;
+    } else if (invMagnify) invMagnify.restore();   // Keep invoice zoom (v2026.12.09-1345)
+  });
   if (!handlingPopstate) history.pushState({ screen: 'invoice', id }, '');
+}
+// THE OPEN INVOICE IS REMEMBERED FOR 10 MINUTES (v2026.12.11-2253), like the calendar: the
+// Invoices button brings you back to it — same zoom, same spot — until then. Going to
+// the list on purpose forgets it.
+function saveInvMemory() {
+  const v = document.getElementById('invoice-view');
+  if (!invEdit || !v || !v.classList.contains('active')) return;
+  const pan = document.getElementById('invoice-zoom-pan');
+  try {
+    localStorage.setItem('na-inv-memory', JSON.stringify({ id: invEdit.id, at: Date.now(),
+      z: invMagnify && invMagnify.level ? invMagnify.level() : 1, top: pan ? pan.scrollTop : 0, left: pan ? pan.scrollLeft : 0 }));
+  } catch (e) {}
+}
+function invMemory() {
+  try {
+    const m = JSON.parse(localStorage.getItem('na-inv-memory') || 'null');
+    return m && m.id && Date.now() - (Number(m.at) || 0) < CAL_MEMORY_MS ? m : null;
+  } catch (e) { return null; }
+}
+function forgetInvMemory() { try { localStorage.removeItem('na-inv-memory'); } catch (e) {} }
+function openInvoicesNav() {
+  const iv = document.getElementById('invoice-view');
+  if (iv && iv.classList.contains('active')) { showInvoices(); return; }
+  const mem = invMemory();
+  if (mem && canViewAllRole() && Storage.getInvoice(mem.id)) { openInvoice(mem.id); return; }
+  showInvoices();
 }
 // Called on every screen change (hideAllScreens). A brand-new invoice left with no
 // customer and no lines was never really started, so it goes without asking.
@@ -7910,9 +7951,12 @@ function invStartResize(groupEl, pointerId) {
   const h = rows.findIndex(r => r.head && r.obj === g);
   if (h < 0) return;
   const member = new Set(g.items || []);
-  const mark = document.createElement('div');
-  mark.className = 'inv-drop-mark';
-  box.appendChild(mark);
+  // Like resizing a job in the day view (v2026.12.11-2253): the group's outline itself stretches
+  // live, lifted, and everything else fades.
+  const frame = document.createElement('div');
+  frame.className = 'inv-resize-frame';
+  box.appendChild(frame);
+  groupEl.classList.add('inv-resizing');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {}
   invDrag = { resize: true };   // keeps the line drag and the card hold out of the way
@@ -7921,12 +7965,18 @@ function invStartResize(groupEl, pointerId) {
   const show = () => {
     const r = box.getBoundingClientRect();
     const scale = box.offsetHeight ? r.height / box.offsetHeight : 1;
-    mark.style.top = ((rows[k].el.getBoundingClientRect().bottom - r.top) / (scale || 1) + 1) + 'px';
-    mark.style.left = '0';
+    const gr = groupEl.getBoundingClientRect();
+    const bottom = rows[k].el.getBoundingClientRect().bottom + 8;
+    frame.style.top = ((gr.top - r.top) / scale) + 'px';
+    frame.style.left = ((gr.left - r.left) / scale) + 'px';
+    frame.style.width = (gr.width / scale) + 'px';
+    frame.style.height = (Math.max(24, bottom - gr.top) / scale) + 'px';
     rows.forEach((row, i) => {
       const covered = i > h && i <= k && !row.hidden && !row.head;
-      row.el.classList.toggle('inv-resize-in', covered && !member.has(row.obj));
-      row.el.classList.toggle('inv-resize-out', !covered && member.has(row.obj));
+      const isMember = member.has(row.obj);
+      row.el.classList.toggle('inv-resize-in', covered && !isMember);
+      row.el.classList.toggle('inv-resize-out', !covered && isMember);
+      row.el.classList.toggle('inv-resize-dim', i !== h && !covered && !isMember);
     });
   };
   const pick = (y) => {
@@ -7953,8 +8003,9 @@ function invStartResize(groupEl, pointerId) {
     document.removeEventListener('pointercancel', onUp);
     invDrag = null;
     invDragEndedAt = Date.now();
-    mark.remove();
-    rows.forEach(row => row.el.classList.remove('inv-resize-in', 'inv-resize-out'));
+    frame.remove();
+    groupEl.classList.remove('inv-resizing');
+    rows.forEach(row => row.el.classList.remove('inv-resize-in', 'inv-resize-out', 'inv-resize-dim'));
     if (ev.type === 'pointerup') invApplyResize(g, rows, h, k);
   };
   document.addEventListener('pointermove', onMove);
@@ -8197,7 +8248,10 @@ async function invEmail(d) {
   const fill = (t) => String(t || '').replace(/\{name\}/gi, who).replace(/\{number\}/gi, String(d.number || ''));
   const subject = fill(raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
   const body = fill(raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
-  const to = invCustomerEmail(d);
+  const all = invCustomerEmails(d);
+  const to = all[0] || '';
+  const always = String(raw.emailCc || '').split(/[\s,;]+/).filter(x => /@/.test(x));
+  const cc = [...all.slice(1), ...always].filter((x, i, arr) => x && x !== to && arr.indexOf(x) === i);   // v2026.12.11-2253
   const { file, name } = invPdfFile(invPrintModel(d), look);
   const touch = window.matchMedia('(pointer: coarse)').matches;
   if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -8205,12 +8259,13 @@ async function invEmail(d) {
     if (to) { try { await navigator.clipboard.writeText(to); copied = true; } catch (e) {} }
     try { await navigator.share({ files: [file], title: subject, text: body }); }
     catch (e) { if (e && e.name === 'AbortError') return; }
-    showActionToast(copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note'), null, 5000);
+    const ccNote = cc.length ? ` · CC ${cc.join(', ')}` : '';
+    showActionToast((copied ? `${to} copied — paste it in To` : (to ? `Send it to ${to}` : 'No email in this customer’s note')) + ccNote, null, cc.length ? 9000 : 5000);
     return;
   }
   invDownload(file, name);
   const a = document.createElement('a');
-  a.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  a.href = `mailto:${to}?${cc.length ? 'cc=' + encodeURIComponent(cc.join(',')) + '&' : ''}subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -8880,10 +8935,13 @@ function invDefaultPayment(raw) {
 }
 const INV_EMAIL_SUBJECT = 'Invoice {number}';
 const INV_EMAIL_BODY = 'Hi {name},\n\nPlease find invoice {number} attached.\n\nThank you!';
-function invCustomerEmail(d) {
-  if (!d || !d.customerId) return '';
+function invCustomerEmail(d) { return invCustomerEmails(d)[0] || ''; }
+// Every email in the customer's default note, in order (v2026.12.11-2253): the first is To,
+// the rest CC.
+function invCustomerEmails(d) {
+  if (!d || !d.customerId) return [];
   const def = Storage.getDefaultNoteForCustomer(d.customerId);
-  return def ? (extractContacts(def.body || '').emails[0] || '') : '';
+  return def ? extractContacts(def.body || '').emails.slice() : [];
 }
 function invPdfFile(m, look) {
   const bytes = invoicePdf(m, look);
@@ -8939,6 +8997,7 @@ async function renderInvLookSettings() {
   set('inv-look-gst', raw.gstNo);
   set('inv-look-payment', raw.payment === undefined ? invDefaultPayment(raw) : raw.payment);   // v2026.12.11-1625
   set('inv-email-subject', raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
+  set('inv-email-cc', raw.emailCc || '');   // v2026.12.11-2253
   set('inv-email-body', raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
   const img = document.getElementById('inv-logo-img');
   const rm = document.getElementById('inv-logo-remove');
@@ -8951,6 +9010,7 @@ function invSaveLookText() {
     address: v('inv-look-address').trim(), website: v('inv-look-website').trim(),
     contacts: [v('inv-look-contact1').trim(), v('inv-look-contact2').trim()], gstNo: v('inv-look-gst').trim(),
     payment: v('inv-look-payment').trim(), emailSubject: v('inv-email-subject').trim(), emailBody: v('inv-email-body'),
+    emailCc: v('inv-email-cc').trim(),
   });
 }
 // A logo becomes a JPEG on white, at most 900 px wide — small enough for the settings
@@ -8984,7 +9044,7 @@ function invLogoFromFile(file) {
     Storage.setSetting('invStartNumber', v);
   });
   ['inv-look-address', 'inv-look-website', 'inv-look-contact1', 'inv-look-contact2', 'inv-look-gst',
-    'inv-look-payment', 'inv-email-subject', 'inv-email-body'].forEach(id => {
+    'inv-look-payment', 'inv-email-subject', 'inv-email-body', 'inv-email-cc'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => { clearTimeout(invLookTimer); invLookTimer = setTimeout(invSaveLookText, 700); });
   });
@@ -9113,14 +9173,15 @@ function getScreenNavs() {
         showCalendarDay(today.startsWith(ym) ? today : (calSelectedDate && calSelectedDate.startsWith(ym) ? calSelectedDate : ym + '-01'));
         return;
       }
-      if (!b || (b.classList.contains('active') && !dayToGrid)) return;
+      const invToList = b && b.dataset.nav === 'invoices' && document.getElementById('invoice-view') && document.getElementById('invoice-view').classList.contains('active');   // v2026.12.11-2253
+      if (!b || (b.classList.contains('active') && !dayToGrid && !invToList)) return;
       if (b.dataset.nav !== 'home' && editorView.classList.contains('active')) rememberNoteForBack();
       if (b.dataset.nav === 'home') { if (editorView.classList.contains('active')) commitAndCleanupEditor(); goHome(); return; }
       if (b.dataset.nav === 'customers') setTimeout(showCustomers, 0);
       else if (b.dataset.nav === 'calendar') { if (dayToGrid) showCalendar(); else openCalendar(); }
       else if (b.dataset.nav === 'price') showPriceTable();
       else if (b.dataset.nav === 'myhours') showMyHours();
-      else if (b.dataset.nav === 'invoices') showInvoices();
+      else if (b.dataset.nav === 'invoices') openInvoicesNav();
     });
     return n;
   }).filter(Boolean);
@@ -9184,7 +9245,7 @@ document.querySelectorAll('.screen').forEach(sec => {
     else if (b.dataset.nav === 'calendar') openCalendar();
     else if (b.dataset.nav === 'price') showPriceTable();
     else if (b.dataset.nav === 'myhours') showMyHours();
-    else if (b.dataset.nav === 'invoices') showInvoices();
+    else if (b.dataset.nav === 'invoices') openInvoicesNav();
   });
 })();
 
@@ -9851,6 +9912,8 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     if (!tx) sizer.style.width = Math.max(base.w, content.offsetWidth * z) + 'px';
   }).observe(content);
   return {
+    level() { return z; },   // v2026.12.11-2253: for the invoice's 10-minute memory
+    set(v) { if (Number.isFinite(v) && v > 0 && pan.clientWidth) apply(v, pan.clientWidth / 2, 0); },
     restore() {
       if (!keeping()) return;
       const v = parseFloat(localStorage.getItem(keepKey + '-level') || '1');
@@ -15934,8 +15997,8 @@ function tutorialSteps(part) {
         // Admin/bookkeeper only — the Filter item is hidden for anyone else.
         screen: 'calendar',
         requires: () => isAdminRole() || isBookkeeperRole(),
-        target: () => document.getElementById('cal-more-btn'),
-        text: 'Filter, in this ⋯ menu, shows only the jobs of the customers and employees you tick — type a name to find them, and tick as many as you like. A bar above the calendar says what you’re looking at, and the filter stays on until you tap Turn filter off on that bar.',
+        target: () => document.getElementById('cal-filter-btn'),
+        text: 'Filter shows only the jobs of the customers and employees you tick — type a name to find them, and tick as many as you like. While it’s on, the button says how many you ticked, and it stays on until you tap Turn filter off beside it.',
       },
       {
         screen: 'calendar-day',
@@ -15986,7 +16049,7 @@ function tutorialSteps(part) {
         setup: goDay,
         target: () => document.getElementById('calday-more-btn'),
         text: (isAdminRole() || isBookkeeperRole())
-          ? 'The day has its own ⋯ menu: Jump to today, and the same Filter as the month.'
+          ? 'The day has its own ⋯ menu with Jump to today, and the same Filter button as the month.'
           : 'The day has its own ⋯ menu, with Jump to today.',
       },
       {

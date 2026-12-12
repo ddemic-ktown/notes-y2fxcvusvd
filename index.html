@@ -287,7 +287,6 @@
             <!-- Replaced Week view (v2026.11.11-1914). Label set by applyCalSwipeButton. -->
             <!-- Dormant (v2026.11.19-2156): every device uses Scroll view; see CAL_SWIPE_DORMANT. -->
             <button id="cal-scroll-btn" class="editor-more-item" type="button" hidden>Scroll view</button>
-            <button id="cal-filter-btn" class="editor-more-item" type="button">Filter…</button>
             <!-- Hours feature on + admin/bookkeeper only; set as the menu opens. (v2026.10.01-2308) -->
             <button id="cal-hours-btn" class="editor-more-item" type="button" hidden>Hours</button>
             <button class="editor-more-item" type="button" data-tutorial-part="5" data-tutorial-skip-home data-tutorial-solo>How the calendar works</button>
@@ -304,10 +303,12 @@
           <button class="search-clear" type="button" aria-label="Clear search" hidden>✕</button>
           <button class="search-open icon-btn" type="button" aria-label="Open search">🔍</button>
         </div>
+        <!-- v2026.12.11-2253: Filter as a button, Turn filter off beside it while on. -->
+        <button id="cal-filter-btn" class="icon-btn date-btn" type="button">Filter</button>
+        <button class="icon-btn date-btn cal-filter-off" type="button" hidden>Turn filter off</button>
       </div>
     </header>
     <main class="cal-main">
-      <div class="cal-filter-bar" hidden><span class="cal-filter-label"></span><button class="cal-filter-clear" type="button">Turn filter off</button></div>
       <div id="cal-results" class="cal-results" hidden></div>
       <!-- v2026.12.04-2355: magnify wrapper — see setupMagnify(). -->
       <div id="cal-zoom-pan" class="zoom-pan"><div class="zoom-sizer">
@@ -324,13 +325,14 @@
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <nav class="crumbs" id="crumbs-calendar-day" aria-label="Breadcrumb"></nav>
         <!-- Day zoom: pinch, or Ctrl + wheel on a computer (buttons gone v2026.12.11-2233). -->
+        <button id="calday-filter-btn" class="icon-btn date-btn" type="button">Filter</button>
+        <button class="icon-btn date-btn cal-filter-off" type="button" hidden>Turn filter off</button>
         <!-- Day view's own ⋯ (v2026.11.10-2054): it had none, so today / filter / help meant
              going back to the month first. -->
         <div class="editor-more-wrap">
           <button id="calday-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More day options">⋯</button>
           <div id="calday-more-dropdown" class="editor-more-dropdown" hidden>
             <button id="calday-today" class="editor-more-item" type="button">Jump to today</button>
-            <button id="calday-filter-btn" class="editor-more-item" type="button">Filter…</button>
             <!-- v2026.12.09-1607: label set as the menu opens; staff only. -->
             <button id="calday-totals-btn" class="editor-more-item" type="button" hidden>Hide daily hour totals</button>
             <button class="editor-more-item" type="button" data-tutorial-part="5" data-tutorial-skip-home data-tutorial-solo>How the calendar works</button>
@@ -339,7 +341,6 @@
       </div>
     </header>
     <main class="cal-day-main">
-      <div class="cal-filter-bar" hidden><span class="cal-filter-label"></span><button class="cal-filter-clear" type="button">Turn filter off</button></div>
       <div class="cal-day-cues">
         <button type="button" id="cal-day-prev" class="cal-cue cal-cue-side" data-shift="-1"></button>
         <!-- The day you are ON, between the two destinations — without it the
@@ -520,6 +521,7 @@
              Filter reads Filter / Apply filter / Edit filter; Turn filter off shows
              only while a filter is on. Layout reads Finish layout while rearranging. -->
         <button id="price-filter-btn" class="icon-btn date-btn" type="button" hidden>Filter</button>
+        <button id="price-filter-off" class="icon-btn date-btn" type="button" hidden>Turn filter off</button>
         <!-- v2026.12.11-2233: Layout is in ⋯; this shows only while laying out, as Finish layout. -->
         <button id="price-reorder" class="icon-btn date-btn" type="button" aria-pressed="false" hidden>Layout</button>
         <div class="editor-more-wrap">
@@ -549,8 +551,6 @@
         </div>
       </div>
     </header>
-    <!-- v2026.12.11-2233: like the calendar's — shows while a filter is on. -->
-    <div id="price-filter-bar" class="cal-filter-bar price-filter-bar" hidden><span class="cal-filter-label">Filter is on</span><button id="price-filter-off" class="price-filter-clear" type="button">Turn filter off</button></div>
     <main class="price-main">
       <div class="price-search-row">
         <div class="search-wrap" style="flex:1;">
@@ -1010,6 +1010,8 @@
           <textarea id="inv-look-payment" class="inv-input" rows="3"></textarea></label>
         <span class="inv-label inv-set-gap">Email invoice</span>
         <p class="setting-check-hint">{name} becomes the customer’s name and {number} the invoice number. The customer’s email comes from their default note.</p>
+        <label class="inv-field"><span class="inv-label">Always CC (optional)</span>
+          <input id="inv-email-cc" class="inv-input" type="email" autocomplete="off" placeholder="e.g. office@…" /></label>
         <label class="inv-field"><span class="inv-label">Subject</span>
           <input id="inv-email-subject" class="inv-input" autocomplete="off" /></label>
         <label class="inv-field"><span class="inv-label">Message</span>
