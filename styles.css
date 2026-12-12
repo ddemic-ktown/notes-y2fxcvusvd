@@ -4101,3 +4101,13 @@ body.vv-zoomed-pinch #inv-fab, body.vv-zoomed-pinch #inv-fab-menu { display: non
 body button.danger-item:not(.primary), body .editor-more-item.editor-more-danger, body button.inv-danger { color: var(--danger); }
 body.dark-mode button.danger-item:not(.primary), body.dark-mode .editor-more-item.editor-more-danger, body.dark-mode button.inv-danger { color: #f87171; }
 body button.primary.danger-item { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+/* v2026.12.12-1224: locked invoices, revisions, void */
+.inv-lock-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; margin-bottom: 10px;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-weight: 600; }
+.inv-lock-bar .inv-revise-btn { margin-left: auto; padding: 6px 16px; }
+.inv-lock-bar.inv-lock-void { border-color: var(--ink-soft); background: color-mix(in srgb, var(--ink-soft) 10%, var(--surface)); }
+.inv-lock-bar.inv-lock-rev { font-weight: 500; }
+.inv-st-void { background: #6b7280; }
+.inv-card-void { opacity: 0.55; }
+.inv-hist-gap { margin-top: 10px; }

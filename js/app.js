@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1224', 'Invoices lock once Sent, Past 14 days or Paid; Revise makes “1042 Rev1” dated today and the old one becomes Void; deleting a sent invoice voids it; Void invoices hide unless filtered for, and a revision’s History shows the versions it replaced'],
   ['v2026.12.12-1114', 'Invoice preview: Share PDF on a phone, Download PDF on a computer — the button says what it does'],
   ['v2026.12.12-1108', 'Job editor: Date under When, title and ✕ stay put, Nobody on this job yet is plain text; a customer’s name on their note opens the customer; calendar search covers all jobs and fills the screen; invoice + stays up while typing; no markup on labour; a customer’s phone calendar says “{company} coming to work”; every Delete is red; invoice History opens a window showing each email and its addresses'],
   ['v2026.12.12-0952', 'Tour: a new Invoices part (8; Running your company is 9, Install 10); How … works in the invoice, invoice list, Home and Notes without a customer ⋯ menus; nav buttons, the Calendar button’s switching, Positions and Settings → Invoices explained; stale filter and classification wording fixed'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2135', 'The Settings tour now also covers QuickBooks export, Note keywords and Appearance & editing'],
   ['v2026.10.03-2132', 'The Settings tour now follows the new section order'],
   ['v2026.10.03-2131', 'Settings sections reordered: everyday ones first (Signed in as, Crew, Users & access), one-off ones later, What’s new last'],
-  ['v2026.10.03-2129', 'Settings: Time Logger split into Crew and QuickBooks export; customer accounts under Users & access; clearer headings (Signed in as, Note keywords, Backup & restore, Help & tours…)'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7533,6 +7533,89 @@ function invNextNumber() {
   return String(used === null ? 1001 : used);
 }
 function invCanEdit() { return isAdminRole(); }
+// LOCKED INVOICES (v2026.12.12-1224). Sent (and so Past 14 days), Paid and Void can't have what they bill
+// changed — only their status, History, Invoice visible to customer, Preview, PDF, Email and
+// Duplicate still work. A sent one changes through Revise: a copy numbered "1042 Rev1", dated
+// today, while the original becomes Void and stays as it was. invCanEdit() stays the role check
+// (status, saving); invCanEditLines() is what editing the bill itself asks.
+function invLocked(d) { return !!d && ['sent', 'paid', 'void'].includes(d.status || ''); }
+function invCanEditLines() { return invCanEdit() && !(invEdit && invLocked(invEdit.data)); }
+// The number as shown and printed: the base number, plus "RevN" on a revision.
+function invNo(d) { return !d ? '' : (d.rev ? `${d.number || ''} Rev${d.rev}` : String(d.number || '')); }
+function invLockBarHtml(d) {
+  const st = invStatus(d);
+  if (st === 'void') {
+    const r = d.replacedBy ? Storage.getInvoice(d.replacedBy) : null;
+    return `<div class="inv-lock-bar inv-lock-void">Void${r ? ` — replaced by INV ${escapeHtml(invNo(r))} <button type="button" class="inv-link" data-open-inv="${escapeHtml(r.id)}">Open</button>` : ''}</div>`;
+  }
+  if (!invLocked(d)) return d.rev ? `<div class="inv-lock-bar inv-lock-rev">Revision ${d.rev} of INV ${escapeHtml(String(d.number || ''))} — the earlier one is void</div>` : '';
+  return `<div class="inv-lock-bar">${escapeHtml(INV_STATUS_LABEL[st] || '')} — locked${st !== 'paid' && invCanEdit() ? ' <button type="button" class="primary inv-revise-btn" id="inv-revise-btn">Revise</button>' : ''}</div>`;
+}
+// The status picker: a sent or paid invoice can't go back to Not sent (that's what Revise is for);
+// a void one shows Void and nothing else.
+function invStatusOptions(d) {
+  const cur = invStatus(d);
+  if (cur === 'void') return '<option value="void" selected>Void</option>';
+  const sentBefore = ['sent', 'paid'].includes(d.status || '');
+  return INV_STATUS.filter(([k]) => !(sentBefore && k === 'notsent'))
+    .map(([k, l]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${l}</option>`).join('');
+}
+function invRevise() {
+  if (!invEdit || !invCanEdit() || !['sent'].includes(invEdit.data.status || '')) return;
+  invFlush();
+  const now = new Date().toISOString();
+  const orig = JSON.parse(JSON.stringify(invEdit.data));
+  const base = String(orig.number || '');
+  const rev = Math.max(0, ...Storage.listInvoices().filter(i => String(i.number || '') === base).map(i => Number(i.rev) || 0)) + 1;
+  const copy = JSON.parse(JSON.stringify(orig));
+  copy.id = invNewId(); copy.rev = rev; copy.revOf = orig.id; copy.date = ymd(new Date());
+  copy.status = 'notsent'; copy.shared = false; copy.custCopy = false; copy.revDraft = true;
+  delete copy.sentAt; delete copy.created; delete copy.updated;
+  copy.statusLog = [{ st: 'notsent', at: now, how: 'revised' }];
+  orig.voidPrev = orig.status; orig.status = 'void'; orig.voidedAt = now; orig.replacedBy = copy.id;
+  orig.statusLog = (Array.isArray(orig.statusLog) ? orig.statusLog : []).concat({ st: 'void', at: now, how: 'revised' }).slice(-50);
+  invEdit.data = orig; invEdit.dirty = false;   // so leaving it saves the void, not the old copy
+  Storage.saveInvoice(orig);
+  Storage.saveInvoice(copy);
+  navReplaceNext = true;   // the revision takes the original's Back step
+  try { openInvoice(copy.id); } finally { navReplaceNext = false; }
+  showActionToast(`Now INV ${invNo(copy)} — INV ${base} is void. Tap to undo`, () => invUndoRevise(copy.id), 8000);
+}
+// Undo a revision, or drop one left untouched: the copy goes, the original comes back as it was.
+function invUndoRevise(copyId, quiet = false) {
+  const copy = Storage.getInvoice(copyId);
+  if (!copy || !copy.revOf) return;
+  const o = Storage.getInvoice(copy.revOf);
+  const openHere = invEdit && invEdit.id === copyId;
+  if (openHere) invEdit = null;   // leaving must not save it back
+  Storage.deleteInvoice(copyId);
+  if (o && o.status === 'void') {
+    const back = JSON.parse(JSON.stringify(o));
+    back.status = back.voidPrev || 'sent';
+    delete back.voidPrev; delete back.voidedAt; delete back.replacedBy;
+    if (Array.isArray(back.statusLog) && back.statusLog.length && back.statusLog[back.statusLog.length - 1].st === 'void') back.statusLog.pop();
+    Storage.saveInvoice(back);
+    if (openHere) { navReplaceNext = true; try { openInvoice(back.id); } finally { navReplaceNext = false; } }
+  } else if (openHere) showInvoices();
+  const lv = document.getElementById('invoices-view');
+  if (lv && lv.classList.contains('active')) renderInvoicesList();
+  if (quiet) showActionToast(`No changes — INV ${(o && o.number) || ''} is back as it was`, null, 3500);
+}
+// Earlier versions a revision replaced, newest first.
+function invRevChain(d) {
+  const out = [];
+  let id = d && d.revOf;
+  while (id && out.length < 50) { const p = Storage.getInvoice(id); if (!p) break; out.push(p); id = p.revOf; }
+  return out;
+}
+// When a revision goes out, the versions it replaced leave the customer's app.
+function invRetirePrev(d) {
+  invRevChain(d).forEach(p => {
+    if (!p.custCopy && !p.shared) return;
+    Storage.deleteCustInvoice(p.id);
+    Storage.saveInvoice({ ...JSON.parse(JSON.stringify(p)), custCopy: false, shared: false });
+  });
+}
 function invBlankItem() { return { id: invNewId(), kind: 'item', desc: '', qty: 1, price: null, markup: null }; }
 function invBlankGroup() { return { id: invNewId(), kind: 'group', desc: '', markup: null, total: null, items: [], mkV: 2 }; }
 // GROUP MARKUP FILLS IN (v2026.12.09-1707).
@@ -7593,15 +7676,15 @@ function renderInvoicesList() {
   const sf = invStatusFilter();   // v2026.12.11-2308
   const list = Storage.listInvoices().filter(i => exact
     ? (exactIds.has(i.customerId) || String(i.customerName || '').toLowerCase() === exact.trim())
-    : (!q || [i.number, i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)))
-    .filter(i => !sf.size || sf.has(invStatus(i)));
+    : (!q || [invNo(i), i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)))
+    .filter(i => sf.size ? sf.has(invStatus(i)) : invStatus(i) !== 'void');   // Void hidden unless asked for (v2026.12.12-1224)
   if (!list.length) {
     box.innerHTML = `<p class="empty-state">${q ? 'No invoices match.'
       : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
     return;
   }
-  box.innerHTML = list.map(i => `<article class="note-card inv-card" data-inv="${escapeHtml(i.id)}">
-      <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
+  box.innerHTML = list.map(i => `<article class="note-card inv-card${i.status === 'void' ? ' inv-card-void' : ''}" data-inv="${escapeHtml(i.id)}">
+      <div class="inv-card-top"><span>INV ${escapeHtml(invNo(i) || '—')}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
       <div class="inv-card-sub">${invStatusTag(invStatus(i))} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
   box.querySelectorAll('.inv-card').forEach(c => {
@@ -7628,7 +7711,7 @@ function invWireHold(el, fn) {
 // STATUS (v2026.12.11-2308): notsent | sent | paid | late. A Sent invoice reads Past 14 days
 // once 14 days have gone by since sentAt; Paid always stands. Any of them can be set by hand.
 const INV_STATUS = [['notsent', 'Not sent'], ['sent', 'Sent'], ['paid', 'Paid'], ['late', 'Past 14 days']];
-const INV_STATUS_LABEL = Object.fromEntries(INV_STATUS);
+const INV_STATUS_LABEL = Object.fromEntries([...INV_STATUS, ['void', 'Void']]);   // Void (v2026.12.12-1224) is never picked by hand
 function invStatus(inv) {
   const s = (inv && inv.status) || 'notsent';
   if (s === 'sent' && inv.sentAt && Date.now() - Date.parse(inv.sentAt) >= 14 * 86400000) return 'late';
@@ -7640,6 +7723,8 @@ function invApplyStatus(d, st, how = 'manual', extra = null) {
   // Becoming Sent makes it Visible to customer (v2026.12.12-0006) — once, on the change; untick it after if you like.
   if (st === 'sent' && (d.status || 'notsent') !== 'sent') {
     d.shared = true;
+    if (d.revOf) setTimeout(() => invRetirePrev(d), 0);   // the replaced versions leave the customer's app (v2026.12.12-1224)
+    delete d.revDraft;
     const box = document.getElementById('inv-shared');
     if (box && invEdit && invEdit.data === d) box.checked = true;
   }
@@ -7661,7 +7746,9 @@ function invLogSend(id, how, to, cc) {
     else d.statusLog = (Array.isArray(d.statusLog) ? d.statusLog : []).concat({ st: 'sent', at: new Date().toISOString(), how, ...extra }).slice(-50);
   };
   if (invEdit && invEdit.id === id) {
+    const wasLocked = invLocked(invEdit.data);
     apply(invEdit.data);
+    if (wasLocked !== invLocked(invEdit.data)) setTimeout(() => { if (invEdit && invEdit.id === id) renderInvoiceEditor(); }, 0);
     const sel = document.getElementById('inv-status');
     if (sel) sel.value = invStatus(invEdit.data);
     const hb = document.getElementById('inv-status-hist');
@@ -7684,19 +7771,28 @@ function invStatusHistoryHtml(d) {
       const who = e.to ? ` — to ${e.to}` + (Array.isArray(e.cc) && e.cc.length ? `, CC ${e.cc.join(', ')}` : '') : '';
       const note = e.how === 'shared' ? 'shared from the phone' + who
         : e.how === 'emailed' ? (e.to !== undefined ? 'opened in the email app' + who : 'emailed')
+        : e.how === 'revised' ? (e.st === 'void' ? 'replaced by a revision' : 'revision started')
+        : e.how === 'voided' ? 'voided instead of deleted'
         : 'by hand';
       return { st: e.st, at: e.at, note };
     });
   if ((d.status || '') === 'sent' && invStatus(d) === 'late' && d.sentAt)
     rows.unshift({ st: 'late', at: new Date(Date.parse(d.sentAt) + 14 * 86400000).toISOString(), note: '14 days after it was sent' });
-  if (!rows.length) return '<p class="muted setting-hint">No changes yet.</p>';
-  return rows.map(r => `<div class="inv-hist-row">${invStatusTag(r.st)}<span>${escapeHtml(formatDateTime(r.at))}</span><span class="muted">${escapeHtml(r.note)}</span></div>`).join('');
+  const chain = invRevChain(d);   // v2026.12.12-1224
+  const prevHtml = chain.length ? `<div class="inv-label inv-hist-gap">Replaces</div>` + chain.map(p =>
+    `<div class="inv-hist-row">${invStatusTag(invStatus(p))}<span>INV ${escapeHtml(invNo(p))}</span><span class="muted">${escapeHtml(invDateLabel(p.date))}</span><button type="button" class="inv-link" data-view-inv="${escapeHtml(p.id)}">View</button></div>`).join('') : '';
+  if (!rows.length) return '<p class="muted setting-hint">No changes yet.</p>' + prevHtml;
+  return rows.map(r => `<div class="inv-hist-row">${invStatusTag(r.st)}<span>${escapeHtml(formatDateTime(r.at))}</span><span class="muted">${escapeHtml(r.note)}</span></div>`).join('') + prevHtml;
 }
 // From anywhere: the open invoice, or a saved one (its customer copy kept in step).
 function invSetStatusById(id, st, how = 'manual') {
-  if (!id || !invCanEdit() || !INV_STATUS_LABEL[st]) return;
+  if (!id || !invCanEdit() || !INV_STATUS_LABEL[st] || st === 'void') return;
+  { const cur = (invEdit && invEdit.id === id) ? invEdit.data : Storage.getInvoice(id);   // v2026.12.12-1224
+    if (cur && (cur.status === 'void' || (st === 'notsent' && ['sent', 'paid'].includes(cur.status || '')))) { showActionToast(cur.status === 'void' ? 'A void invoice stays void' : 'Use Revise to change a sent invoice'); return; } }
   if (invEdit && invEdit.id === id) {
+    const wasLocked = invLocked(invEdit.data);
     invApplyStatus(invEdit.data, st, how);
+    if (wasLocked !== invLocked(invEdit.data)) setTimeout(() => { if (invEdit && invEdit.id === id) renderInvoiceEditor(); }, 0);
     const sel = document.getElementById('inv-status');
     if (sel) sel.value = invStatus(invEdit.data);
     const hb = document.getElementById('inv-status-hist');
@@ -7725,7 +7821,7 @@ function invRenderStatusFilterBtns() {
 function invOpenStatusFilter() {
   const f = invStatusFilter();
   invPickOpen('Filter invoices', 'Show', '<p class="muted setting-hint">Show only invoices that are:</p>'
-    + INV_STATUS.map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${invStatusTag(k)}</span></label>`).join(''), null);
+    + [...INV_STATUS, ['void', 'Void']].map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${invStatusTag(k)}</span></label>`).join(''), null);
   invPickOk = () => {
     const picked = [...document.querySelectorAll('#inv-pick-body input[data-st]:checked')].map(cb => cb.dataset.st);
     try { localStorage.setItem('na-inv-status-filter', JSON.stringify(picked)); } catch (e) {}
@@ -7738,7 +7834,7 @@ function invOpenCardMenu(id) {
   const m = document.getElementById('inv-card-modal');
   if (!inv || !m) return;
   invMenuId = id;
-  document.getElementById('inv-card-title').textContent = `INV ${inv.number || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
+  document.getElementById('inv-card-title').textContent = `INV ${invNo(inv) || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
   document.getElementById('inv-card-dup').hidden = !invCanEdit();
   document.getElementById('inv-card-del').hidden = !invCanEdit();
   const stBox = document.getElementById('inv-card-status');   // v2026.12.11-2308
@@ -7771,12 +7867,31 @@ function invDuplicate(id) {
 function invDeleteWithUndo(id) {
   const src = Storage.getInvoice(id);
   if (!src || !invCanEdit()) return;
+  // A sent invoice is never simply gone (v2026.12.12-1224): it becomes Void, still there to look at.
+  if (src.status === 'void') { showActionToast('A void invoice stays, so every number you sent can be seen'); return; }
+  if (['sent', 'paid'].includes(src.status || '')) {
+    const kept = JSON.parse(JSON.stringify(src));
+    const v = JSON.parse(JSON.stringify(src));
+    v.voidPrev = v.status; v.status = 'void'; v.voidedAt = new Date().toISOString();
+    v.statusLog = (Array.isArray(v.statusLog) ? v.statusLog : []).concat({ st: 'void', at: v.voidedAt, how: 'voided' }).slice(-50);
+    if (v.custCopy) { Storage.deleteCustInvoice(v.id); v.custCopy = false; }
+    Storage.saveInvoice(v);
+    const lv0 = document.getElementById('invoices-view');
+    if (lv0 && lv0.classList.contains('active')) renderInvoicesList();
+    showActionToast(`INV ${invNo(kept)} is void — tap to undo`, () => {
+      Storage.restoreInvoice(kept);
+      if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
+      const lv = document.getElementById('invoices-view');
+      if (lv && lv.classList.contains('active')) renderInvoicesList();
+    });
+    return;
+  }
   const kept = JSON.parse(JSON.stringify(src));
   Storage.deleteInvoice(kept.id);
   if (kept.custCopy) Storage.deleteCustInvoice(kept.id);
   const v = document.getElementById('invoices-view');
   if (v && v.classList.contains('active')) renderInvoicesList();
-  showActionToast(`INV ${kept.number || ''} deleted — tap to undo`, () => {
+  showActionToast(`INV ${invNo(kept)} deleted — tap to undo`, () => {
     Storage.restoreInvoice(kept);
     if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
     const lv = document.getElementById('invoices-view');
@@ -7965,11 +8080,14 @@ function invLeave() {
   invFlush();
   const d = invEdit.data;
   if (invEdit.isNew && invCanEdit() && !d.customerId && !(d.lines || []).length) Storage.deleteInvoice(invEdit.id);
+  // A revision left without a single change uses up no number (v2026.12.12-1224).
+  if (d.revDraft && d.revOf && invCanEdit()) { const cid = invEdit.id; invEdit = null; invUndoRevise(cid, true); return; }
   invEdit = null;
 }
 function invChanged() {
   if (!invEdit || !invCanEdit()) return;
   invEdit.dirty = true;
+  if (invEdit.data.revDraft) delete invEdit.data.revDraft;   // a real revision now (v2026.12.12-1224)
   refreshInvComputed();
   clearTimeout(invSaveTimer);
   invSaveTimer = setTimeout(invFlush, 600);
@@ -8002,15 +8120,16 @@ function invFindContainer(d, obj) {
 function renderInvoiceEditor() {
   if (!invEdit) return;
   const d = invEdit.data;
-  const ro = !invCanEdit();
+  const ro = !invCanEditLines();
+  const roMeta = !invCanEdit() || d.status === 'void';   // status and visibility still change on a locked one (v2026.12.12-1224)
   renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
     { label: `INV ${d.number || '—'}` }]);
   const delBtn = document.getElementById('inv-delete-btn');
-  if (delBtn) delBtn.hidden = ro;
+  if (delBtn) delBtn.hidden = !invCanEdit() || d.status === 'void';
   applyLabourColours(); renderInvKey();   // v2026.12.12-0801
   { const cb = document.getElementById('inv-desc-box-btn'); if (cb) cb.hidden = ro; }   // v2026.12.12-0659   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
   const dis = ro ? 'disabled' : '';
-  document.getElementById('inv-fields').innerHTML = `
+  document.getElementById('inv-fields').innerHTML = `${invLockBarHtml(d)}
     <div class="inv-field">
       <span class="inv-label">Customer</span>
       <button type="button" id="inv-cust-btn" class="secondary inv-cust-btn" ${dis}>${escapeHtml(d.customerName || 'Choose a customer…')}</button>
@@ -8022,14 +8141,14 @@ function renderInvoiceEditor() {
     <div class="inv-field">
       <span class="inv-label">Status</span>
       <div class="inv-status-line">
-        <select id="inv-status" class="inv-input inv-status-sel" ${dis}>${INV_STATUS.map(([k, l]) => `<option value="${k}"${invStatus(d) === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <select id="inv-status" class="inv-input inv-status-sel" ${roMeta ? 'disabled' : ''}>${invStatusOptions(d)}</select>
         <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
-        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${dis} /><span>Invoice visible to customer</span></label>
+        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${roMeta ? 'disabled' : ''} /><span>Invoice visible to customer</span></label>
       </div>
     </div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">Invoice #</span>
-        <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(d.number || '')}" ${dis} /></label>
+        <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(invNo(d))}" ${dis || (d.rev ? 'disabled' : '')} /></label>
       <label class="inv-field"><span class="inv-label">Date</span>
         <input id="inv-date" class="inv-input" type="date" value="${escapeHtml(d.date || '')}" ${dis} /></label>
     </div>
@@ -8054,9 +8173,14 @@ function renderInvoiceEditor() {
   });
   const shared = document.getElementById('inv-shared');
   shared.addEventListener('change', () => { d.shared = shared.checked; invChanged(); });
+  { const rb = document.getElementById('inv-revise-btn'); if (rb) rb.addEventListener('click', invRevise); }   // v2026.12.12-1224
+  document.querySelectorAll('#inv-fields [data-open-inv]').forEach(b => b.addEventListener('click', () => openInvoice(b.dataset.openInv)));
   const stSel = document.getElementById('inv-status');   // v2026.12.11-2308
   if (stSel) stSel.addEventListener('change', () => {
+    if (stSel.value === 'notsent' && ['sent', 'paid'].includes(d.status || '')) { stSel.value = invStatus(d); return; }
+    const wasLocked = invLocked(d);
     invApplyStatus(d, stSel.value);
+    if (wasLocked !== invLocked(d)) setTimeout(() => { renderInvoiceEditor(); }, 0);
     const hb = document.getElementById('inv-status-hist');
     if (hb) hb.innerHTML = invStatusHistoryHtml(d);
     invChanged();
@@ -8124,7 +8248,7 @@ function renderInvPrev() {
   const d = invEdit.data;
   const others = Storage.listInvoices().filter(i => i.id !== invEdit.id);
   const warn = document.getElementById('inv-number-warn');
-  const dupe = d.number ? others.find(i => String(i.number) === String(d.number)) : null;
+  const dupe = d.number && !d.rev ? others.find(i => String(i.number) === String(d.number)) : null;   // a revision shares its base number (v2026.12.12-1224)
   warn.hidden = !dupe;
   if (dupe) warn.textContent = `INV ${dupe.number} is already used (${dupe.customerName || 'no customer'}, ${invDateLabel(dupe.date)}).`;
   const box = document.getElementById('inv-prev');
@@ -8134,7 +8258,7 @@ function renderInvPrev() {
   others.sort((a, b) => numOf(b) - numOf(a));
   const showAll = box.dataset.all === '1';
   const rows = (showAll ? others : others.slice(0, 5)).map(i =>
-    `<div class="inv-prev-row"><span>${escapeHtml(i.number || '—')}</span><span>${escapeHtml(invDateLabel(i.date))}</span><span>${escapeHtml(i.customerName || '')}</span></div>`).join('');
+    `<div class="inv-prev-row"><span>${escapeHtml(invNo(i) || '—')}</span><span>${escapeHtml(invDateLabel(i.date))}</span><span>${escapeHtml(i.customerName || '')}</span></div>`).join('');
   box.innerHTML = `<div class="inv-label">Earlier invoices</div>${rows}`
     + (others.length > 5 ? `<button type="button" class="inv-link" id="inv-prev-more">${showAll ? 'Show fewer' : `Show all ${others.length}`}</button>` : '');
   const more = document.getElementById('inv-prev-more');
@@ -8341,7 +8465,7 @@ function invApplyView() {
 function renderInvLines() {
   const box = document.getElementById('inv-lines');
   if (!box || !invEdit) return;
-  const ro = !invCanEdit();
+  const ro = !invCanEditLines();
   const lines = invEdit.data.lines;
   invApplyView();
   const head = invTableView() && lines.length
@@ -8378,7 +8502,7 @@ function refreshInvComputed() {
     const off = invGroupOff(g);
     warn.hidden = !off;
     if (off) warn.innerHTML = `Items add up to ${escapeHtml(invMoney(invGroupAuto(g)))}`
-      + (invCanEdit() ? ' — <button type="button" class="inv-link inv-sync-fix">use that</button>' : '');
+      + (invCanEditLines() ? ' — <button type="button" class="inv-link inv-sync-fix">use that</button>' : '');
   });
   const t = invTotals(invEdit.data);
   const box = document.getElementById('inv-totals');
@@ -8392,7 +8516,7 @@ function refreshInvComputed() {
 }
 { const dep = document.getElementById('inv-deposit');   // v2026.12.12-0006
   if (dep) dep.addEventListener('input', () => {
-    if (!invEdit || !invCanEdit()) return;
+    if (!invEdit || !invCanEditLines()) return;
     const raw = dep.value.trim().replace(/[$,\s]/g, '');
     if (raw === '') invEdit.data.deposit = null;
     else if (Number.isFinite(Number(raw)) && Number(raw) >= 0) invEdit.data.deposit = Number(raw);
@@ -8417,7 +8541,7 @@ function invMarkupTyped(obj, inp) {
   }
 }
 function invAddLine(group) {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   const it = invBlankItem();
   if (group) { invJoinGroup(group, it); group.items.push(it); } else invEdit.data.lines.push(it);
   renderInvLines();
@@ -8429,13 +8553,13 @@ function invAddLine(group) {
   if (inp) inp.focus();
 }
 function invAddBlank() {   // v2026.12.11-1625
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   invEdit.data.lines.push({ id: invNewId(), kind: 'item', blank: true, desc: '', qty: null, price: null, markup: null });
   renderInvLines();
   invChanged();
 }
 function invAddGroup() {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   invEdit.data.lines.push(invBlankGroup());
   renderInvLines();
   invChanged();
@@ -8445,7 +8569,7 @@ function invAddGroup() {
 // No question: gone at once, and the bubble puts it back where it was — even if the
 // invoice has been left by then (the stored copy is changed instead).
 function invDeleteLine(path) {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   const d = invEdit.data;
   const obj = invGet(path);
   const cont = obj && invFindContainer(d, obj);
@@ -8666,7 +8790,7 @@ function invEndDrag(drop) {
   lines.addEventListener('input', (e) => {
     if (e.target.matches && e.target.matches('textarea.inv-desc')) { invGrow(e.target); invSuggestFor(e.target); }   // v2026.12.11-1625; suggestions v2026.12.11-2150
     const inp = e.target.closest('[data-f]');
-    if (!inp || !invEdit || !invCanEdit()) return;
+    if (!inp || !invEdit || !invCanEditLines()) return;
     const obj = invGet(inp.closest('[data-path]').dataset.path);
     if (!obj) return;
     const f = inp.dataset.f;
@@ -8684,7 +8808,7 @@ function invEndDrag(drop) {
   // Erasing a line's own markup and leaving the box rejoins the group (v2026.12.09-1707).
   lines.addEventListener('focusout', (e) => {
     const inp = e.target.closest('[data-f="markup"]');
-    if (!inp || !invEdit || !invCanEdit() || inp.value.trim() !== '') return;
+    if (!inp || !invEdit || !invCanEditLines() || inp.value.trim() !== '') return;
     const row = inp.closest('.inv-item');
     if (!row) return;
     const it = invGet(row.dataset.path);
@@ -8701,7 +8825,7 @@ function invEndDrag(drop) {
   });
   lines.addEventListener('click', (e) => {
     if (Date.now() - invDragEndedAt < 350) { e.stopPropagation(); e.preventDefault(); return; }
-    if (!invEdit || !invCanEdit()) return;
+    if (!invEdit || !invCanEditLines()) return;
     const del = e.target.closest('.inv-del');
     if (del) { invDeleteLine(del.closest('[data-path]').dataset.path); return; }
     const add = e.target.closest('.inv-add-sub');
@@ -8752,12 +8876,12 @@ function invEndDrag(drop) {
   // Corner handle (v2026.12.09-2220).
   lines.addEventListener('pointerdown', (e) => {
     const h = e.target.closest('.inv-resize');
-    if (!h || !invEdit || !invCanEdit() || invDrag || (e.button && e.button > 0)) return;
+    if (!h || !invEdit || !invCanEditLines() || invDrag || (e.button && e.button > 0)) return;
     e.preventDefault();
     invStartResize(h.closest('.inv-group'), e.pointerId);
   });
   lines.addEventListener('pointerdown', (e) => {
-    if (!invEdit || !invCanEdit() || invDrag || (e.button && e.button > 0)) return;
+    if (!invEdit || !invCanEditLines() || invDrag || (e.button && e.button > 0)) return;
     const row = e.target.closest('.inv-line');
     if (!row) return;
     const onGrip = !!e.target.closest('.inv-grip');
@@ -8802,7 +8926,11 @@ function invEndDrag(drop) {
   on('inv-preview-email', 'click', () => { if (invPreviewCtx && invPreviewCtx.d) invEmail(invPreviewCtx.d); });
   on('inv-desc-box-btn', 'click', () => invCheckboxInDesc());
   { const m = document.getElementById('inv-hist-modal');   // v2026.12.12-1108
-    if (m) m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('#inv-hist-close')) m.hidden = true; }); }
+    if (m) m.addEventListener('click', (e) => {
+      if (e.target === m || e.target.closest('#inv-hist-close')) { m.hidden = true; return; }
+      const v = e.target.closest('[data-view-inv]');   // an earlier version (v2026.12.12-1224)
+      if (v) { const p = Storage.getInvoice(v.dataset.viewInv); if (p) { m.hidden = true; invPreview(invPrintModel(p), null); } }
+    }); }
   // The + is above the keyboard while typing (v2026.12.12-1108): keep the box focused so the keyboard
   // doesn't drop and move the + out from under the finger.
   { const f = document.getElementById('inv-fab'); if (f) f.addEventListener('pointerdown', (e) => { if (document.body.classList.contains('kb-up')) e.preventDefault(); }); }   // v2026.12.12-0659
@@ -8850,7 +8978,7 @@ async function invEmail(d) {
   const raw = await Storage.loadInvoiceLook();
   const look = await invLoadLook();
   const who = d.customerId ? customerCrumbLabel(d.customerId) : (d.customerName || '');
-  const fill = (t) => String(t || '').replace(/\{name\}/gi, who).replace(/\{number\}/gi, String(d.number || ''));
+  const fill = (t) => String(t || '').replace(/\{name\}/gi, who).replace(/\{number\}/gi, invNo(d));
   const subject = fill(raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
   const body = fill(raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
   const all = invCustomerEmails(d);
@@ -9033,7 +9161,7 @@ function invAllItems(inv) {
 function invDefaultRate(type, customerId, exceptId) {
   if (customerId) {
     const prev = Storage.listInvoices()
-      .filter(i => i.customerId === customerId && i.id !== exceptId)
+      .filter(i => i.customerId === customerId && i.id !== exceptId && i.status !== 'void')
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     for (const inv of prev) {
       const hit = invAllItems(inv).find(l => l.hrs && l.hrs.type === type && l.price !== null && l.price !== undefined && l.price !== '');
@@ -9046,7 +9174,7 @@ function invDefaultRate(type, customerId, exceptId) {
 function invBilledHours() {
   const map = new Map();
   const add = (inv, label) => invAllItems(inv).forEach(it => { if (it.hrs && it.hrs.jobId) map.set(`${it.hrs.jobId}|${it.hrs.ci}`, label); });
-  Storage.listInvoices().forEach(inv => { if (!invEdit || inv.id !== invEdit.id) add(inv, `INV ${inv.number || '—'}`); });
+  Storage.listInvoices().forEach(inv => { if (inv.status !== 'void' && (!invEdit || inv.id !== invEdit.id)) add(inv, `INV ${invNo(inv) || '—'}`); });   // void never counts (v2026.12.12-1224)
   if (invEdit) add(invEdit.data, 'this invoice');
   return map;
 }
@@ -9137,7 +9265,7 @@ function invHoursGroup(type) {
 // LABOUR (v2026.12.11-2150): one sheet — hours not in the calendar at the top, the customer's
 // calendar hours to tick below.
 async function invOpenHours() {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   const d = invEdit.data;
   const rates = invRates();
   const body = invPickOpen('Add labour', 'Add', `<div class="inv-man">
@@ -9211,7 +9339,7 @@ async function invOpenHours() {
 
 // SEVERAL ITEMS (v2026.12.11-2150): one sheet, two tabs — tick from the price table, or paste a list.
 async function invOpenSeveral() {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   let tab = 'pt';
   try { if (localStorage.getItem('na-inv-several-tab') === 'paste') tab = 'paste'; } catch (e) {}
   const body = invPickOpen('Add several items', 'Add', `<div class="inv-tabs">
@@ -9290,7 +9418,7 @@ function invSuggestClose() {
 }
 function invSuggestFor(ta) {
   const row = ta && ta.closest('.inv-item');
-  if (!row || !invEdit || !invCanEdit()) { invSuggestClose(); return; }
+  if (!row || !invEdit || !invCanEditLines()) { invSuggestClose(); return; }
   const it = invGet(row.dataset.path);
   const q = String(ta.value || '').trim().toLowerCase();
   if (!it || it.blank || (it.hrs && it.hrs.jobId) || q.length < 2) { invSuggestClose(); return; }
@@ -9348,7 +9476,7 @@ function invSuggestPick(i) {
 }
 
 async function invOpenMaterial() {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   const body = invPickOpen('Add material', 'Add',
     '<input id="inv-mat-search" class="inv-input" type="search" placeholder="Search the price table…" autocomplete="off" />'
     + '<div id="inv-mat-list" class="inv-pick-list"><p class="muted setting-hint">Loading…</p></div>', null);
@@ -9378,7 +9506,7 @@ async function invOpenMaterial() {
 }
 
 function invOpenPaste() {
-  if (!invEdit || !invCanEdit()) return;
+  if (!invEdit || !invCanEditLines()) return;
   invPickOpen('Paste a list', 'Add',
     '<p class="muted setting-hint">One item per line — “3x 15A breaker”, “15A breaker x3” or “3 15A breaker”. A “$” amount is the line’s total (“5x wire nuts $12.50” is 5 at $2.50); otherwise a name that matches the price table gets its price.</p>'
     + '<textarea id="inv-paste-text" class="inv-input inv-paste" rows="8"></textarea>', null);
@@ -9426,7 +9554,7 @@ function invOpenPaste() {
   const lines = document.getElementById('inv-lines');
   if (lines) lines.addEventListener('change', (e) => {
     const sel = e.target.closest('select[data-f="hrsType"]');
-    if (!sel || !invEdit || !invCanEdit()) return;
+    if (!sel || !invEdit || !invCanEditLines()) return;
     const obj = invGet(sel.closest('[data-path]').dataset.path);
     if (!obj || !obj.hrs) return;
     if (sel.value === 'item') {   // hand-added labour back to a plain line (v2026.12.11-2150)
@@ -9520,7 +9648,7 @@ function invPrintModel(d) {
   const clean = rows.map(r => (r.q === undefined ? r : { qty: String(invRound(r.q)), desc: r.desc, um: r.um, unit: invMoney2(r.u), amount: invMoney2(r.a) }));
   const t = invTotals(d);
   return {
-    number: String(d.number || ''), date: d.date || '', po: d.po || '', project: d.project || '',
+    number: invNo(d), date: d.date || '', po: d.po || '', project: d.project || '',
     customerName: d.customerName || '', billTo: invBillTo(d), rows: clean,
     subtotal: invMoney(t.subtotal), gstLabel: 'Total GST (5%)', gst: invMoney(t.gst), total: invMoney(t.total),
     deposit: t.deposit ? invMoney(-t.deposit) : '', balance: t.deposit ? invMoney(t.balance) : '',   // v2026.12.12-0006
@@ -16994,7 +17122,7 @@ function tutorialSteps(part) {
         screen: 'invoices',
         setup: goList,
         target: () => document.getElementById('inv-filter-btn'),
-        text: 'Every invoice shows its status: Not sent, Sent, Paid, or Past 14 days once a sent one has waited two weeks. Filter shows only the statuses you tick; Turn filter off appears beside it while it is on.',
+        text: 'Every invoice shows its status: Not sent, Sent, Paid, or Past 14 days once a sent one has waited two weeks — and Void for one that was replaced or deleted after sending. Filter shows only the statuses you tick; void ones are hidden unless you tick Void.',
       },
       {
         screen: 'invoices',
@@ -17002,6 +17130,14 @@ function tutorialSteps(part) {
         setup: goList,
         target: () => document.querySelector('#invoices-list .inv-card'),
         text: 'Tap an invoice to open it. Press and hold it for Preview, Duplicate and Delete — a deleted invoice has an undo bubble.',
+      },
+      {
+        // v2026.12.12-1224: only on a locked invoice — isTargetVisible skips it otherwise.
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.querySelector('#inv-fields .inv-lock-bar'),
+        text: 'Once an invoice is Sent, Past 14 days or Paid it is locked — the bill can’t change by accident. Revise makes a copy numbered like “1042 Rev1”, dated today, to edit and send; the original becomes Void and stays here to look at. Deleting a sent invoice voids it too.',
       },
       {
         screen: 'invoice',
