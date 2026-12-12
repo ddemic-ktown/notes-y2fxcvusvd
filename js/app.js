@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0952', 'Tour: a new Invoices part (8; Running your company is 9, Install 10); How … works in the invoice, invoice list, Home and Notes without a customer ⋯ menus; nav buttons, the Calendar button’s switching, Positions and Settings → Invoices explained; stale filter and classification wording fixed'],
   ['v2026.12.12-0917', 'Notes never lose typing to an update (it waits until you leave the note or invoice) or to a device left open (a note saves only what you typed; a change from elsewhere comes in with a bubble, and if you were typing too yours is kept and theirs is a tap away); Refresh and Update save first'],
   ['v2026.12.12-0801', 'Settings → Crew: Positions — an editable list (starts with Journeyman and Apprentice) that picks each person’s QuickBooks item and invoice labour line; Settings → Invoices: Other labour — an editable list starting with Service call; colours and the colour key follow both'],
   ['v2026.12.12-0720', 'Calendar button in the calendar: another month → this month; this month → today’s day; a day → its month. Back still leaves the calendar'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2129', 'Settings: Time Logger split into Crew and QuickBooks export; customer accounts under Users & access; clearer headings (Signed in as, Note keywords, Backup & restore, Help & tours…)'],
   ['v2026.10.03-2119', 'First sign-in is smoother: it waits for the new membership and quietly retries instead of failing until the app is restarted'],
   ['v2026.10.03-2117', 'Setting a password after an older sign-in sends a fresh link instead of an error; “couldn’t be loaded” now says which step failed'],
-  ['v2026.10.03-2042', 'Privacy pass: customers and employees no longer see other accounts’ emails, payroll details or account links; customers read a safe copy of their jobs; customers can be allowed to see their own billable hours (My hours) from a Job started date'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -5773,6 +5773,7 @@ const moreMenus = [
   ['home-more-btn', 'home-more-dropdown'],   // v2026.10.01-1904: Refresh, Layout
   ['customer-more-btn', 'customer-more-dropdown'],
   ['invoice-more-btn', 'invoice-more-dropdown'],   // v2026.12.07-0415
+  ['invoices-more-btn', 'invoices-more-dropdown'],   // the list's ⋯ (tour entry)
   ['orphan-more-btn', 'orphan-more-dropdown'],   // v2026.09.21-2331 (sort)
 ].map(([btnId, dropId]) => ({
   btn: document.getElementById(btnId),
@@ -6431,7 +6432,7 @@ function hideAllScreens() {
   // reappear over whatever screen you came back to.
   ['cal-more-dropdown', 'calday-more-dropdown', 'hours-more-dropdown',
    'customers-more-dropdown', 'customer-more-dropdown',
-   'orphan-more-dropdown', 'invoice-more-dropdown'].forEach(id => {
+   'orphan-more-dropdown', 'invoice-more-dropdown', 'invoices-more-dropdown'].forEach(id => {
     const d = document.getElementById(id);
     if (d) d.hidden = true;
   });
@@ -16296,7 +16297,7 @@ let tutorialStartPart = 1; // the part the user launched — back never goes bef
 // them, and left the tour feeling like nine leaflets rather than one manual.
 // Now a launch point only decides where you COME IN; Next and Back roam the
 // whole tour from there.
-const TUTORIAL_PARTS = 9;
+const TUTORIAL_PARTS = 10;   // v2026.12.12-0952: Invoices became 8; Running your company 9; Install 10
 // Which parts a role can actually reach. A part whose screen this person never
 // sees is SKIPPED rather than shown as empty bubbles — the price table, the
 // calendar, hours and the admin screen are each gated, and walking an employee
@@ -16309,7 +16310,8 @@ function tutorialPartApplies(part) {
   // 8 admin, 9 Install. The buttons in index.html carry the same numbers.
   if (part === 5 || part === 6) return role !== 'customer';
   if (part === 7) return isAdminRole() || isBookkeeperRole();
-  if (part === 8) return isAdminRole();
+  if (part === 8) return isAdminRole() || isBookkeeperRole();   // invoices (v2026.12.12-0952)
+  if (part === 9) return isAdminRole();
   return true;
 }
 // The next/previous part this person can actually use, or null at the ends.
@@ -16391,8 +16393,9 @@ function tutorialSteps(part) {
       requires: () => Storage.listCustomers().length > 0,
       target: () => document.getElementById('customer-more-btn'),
       text: isAdminRole()
-        ? 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off on its bar — and See hours, the Hours chart for just this customer from when their job started (or their first recorded hours) to today. Job started… sets that date. Copy customer starts a new customer from this one’s default note and opens it to edit. Delete customer sends them and all their notes to Trash, in Settings, where you can put them back for 30 days.'
-        : 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off on its bar — and See hours, the Hours chart for just this customer from their first recorded hours to today.',
+        ? 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off beside its Filter button — See hours, the Hours chart for just this customer from when their job started (or their first recorded hours) to today, and See invoices, just their invoices. Job started… sets that date. Copy customer starts a new customer from this one’s default note and opens it to edit. Delete customer sends them and all their notes to Trash, in Settings, where you can put them back for 30 days.'
+        : 'The ⋯ menu has See customer in calendar — the calendar showing only this customer’s jobs, until you tap Turn filter off beside its Filter button — See hours, the Hours chart for just this customer from their first recorded hours to today'
+          + (isBookkeeperRole() ? ', and See invoices, just their invoices.' : '.'),
     },
     {
       // Hidden when the first note has no address, phone or email — and
@@ -16454,7 +16457,7 @@ function tutorialSteps(part) {
         },
         {
           screen: 'home',
-          target: () => document.querySelector('#notes-list .home-pinned'),
+          target: () => document.querySelector('#notes-list .note-card[data-kind="note"]'),   // not an aggregator card
           text: 'Tap any card to open the note. Press and hold a note to pin it to the top of its section — 📌 marks it; hold again to unpin. In Layout (⋯ menu), the ↑ ↓ arrows on a pinned note change the order of your pins.',
         },
       ],
@@ -16471,7 +16474,13 @@ function tutorialSteps(part) {
       target: () => document.getElementById('home-more-btn'),
       // Layout is explained HERE (v2026.11.10-2040): its controls are hidden until Layout is
       // on, so a step pointing at them was always skipped.
-      text: 'The ⋯ menu has Refresh — it fetches the latest from the server and picks up an app update if there is one — and Layout, which puts controls on each section: − and + change how many items it shows, ↑ and ↓ reorder the sections. Done puts them away.',
+      text: 'The ⋯ menu has Refresh — it fetches the latest from the server and picks up an app update if there is one — and Layout, which puts controls on each section: − and + change how many items it shows, ↑ and ↓ reorder the sections, and ↑ ↓ on a pinned note reorder your pins. Done Layout puts them away.',
+    });
+    ordered.push({
+      // v2026.12.12-0952
+      screen: 'home',
+      target: () => document.getElementById('home-nav'),
+      text: 'The buttons along the top are the app’s sections. Each remembers where you were in it for a few minutes (Settings sets how long), so you can hop between a customer, the calendar and an invoice. Tap the one you’re in to go to its start. Solid blue: you’re on that section’s main screen; outlined: you’re inside it.',
     });
     ordered.push({
       screen: 'home',
@@ -16535,7 +16544,7 @@ function tutorialSteps(part) {
     },
   ];
 
-  if (part === 9) {
+  if (part === 10) {
     const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const android = /android/i.test(navigator.userAgent);
     // Was '.home-header-top h1' — that title went in the v2026.10.02-2217 header
@@ -16630,8 +16639,9 @@ function tutorialSteps(part) {
       {
         screen: 'calendar',
         setup: goMonth,
-        target: () => document.getElementById('cal-more-btn'),
-        text: 'This ⋯ menu has Jump to today, which brings you back to this month from wherever you’ve wandered.',
+        target: () => document.querySelector('#calendar-view .screen-nav [data-nav="calendar"]'),
+        // v2026.12.12-0952: the button switches views; Jump to today is explained once, on the day.
+        text: 'In the calendar, the Calendar button switches views: from another month it comes back to this one, from this month it opens today’s day, and from a day it goes to that day’s month. The ⋯ menu has Scroll view and Hours.',
       },
       {
         // Admin/bookkeeper only — isTargetVisible skips it for anyone else,
@@ -16696,8 +16706,8 @@ function tutorialSteps(part) {
         setup: goDay,
         target: () => document.getElementById('calday-more-btn'),
         text: (isAdminRole() || isBookkeeperRole())
-          ? 'The day has its own ⋯ menu with Jump to today, and the same Filter button as the month.'
-          : 'The day has its own ⋯ menu, with Jump to today.',
+          ? 'The day has its own ⋯ menu — Jump to today brings you back to today from wherever you’ve wandered, and Hide daily hour totals — and the same Filter button as the month.'
+          : 'The day has its own ⋯ menu — Jump to today brings you back to today from wherever you’ve wandered.',
       },
       {
         screen: 'calendar-day',
@@ -16897,7 +16907,105 @@ function tutorialSteps(part) {
     ];
   }
 
-  // part 8 — administration. Admin-only, and entirely on the Settings
+  // part 8 — invoices (v2026.12.12-0952). Admin and bookkeeper; a bookkeeper's + and editing controls are
+  // hidden, and isTargetVisible() skips those steps for them.
+  if (part === 8) {
+    const hasInv = () => Storage.listInvoices().length > 0;
+    // Navigate only when not already there: both screens push history.
+    const goList = () => {
+      if (!document.getElementById('invoices-view').classList.contains('active')) showInvoices();
+      return true;
+    };
+    const goInvoice = () => {
+      const inv = Storage.listInvoices()[0];
+      if (!inv) return false;
+      const open = document.getElementById('invoice-view').classList.contains('active') && invEdit && invEdit.id === inv.id;
+      if (!open) openInvoice(inv.id);
+      return true;
+    };
+    const noInv = {
+      target: () => document.querySelector('#home-nav [data-nav="invoices"]'),
+      text: 'Make an invoice first — tap Invoices, then + — and run this part again to see the rest.',
+    };
+    return [
+      {
+        screen: 'home',
+        setup: () => { goHome(); return true; },
+        target: () => document.querySelector('#home-nav [data-nav="invoices"]'),
+        text: 'Invoices are built from what is already in the app — hours from the calendar, prices from the price table — and print as your own invoice.',
+      },
+      {
+        screen: 'invoices',
+        setup: goList,
+        target: () => document.getElementById('invoices-fab'),
+        text: 'Tap + to start an invoice and pick the customer. The number carries on from your last one (Settings → Invoices sets where it starts).',
+      },
+      {
+        screen: 'invoices',
+        setup: goList,
+        target: () => document.getElementById('inv-filter-btn'),
+        text: 'Every invoice shows its status: Not sent, Sent, Paid, or Past 14 days once a sent one has waited two weeks. Filter shows only the statuses you tick; Turn filter off appears beside it while it is on.',
+      },
+      {
+        screen: 'invoices',
+        group: 'invs', requires: hasInv, fallback: noInv,
+        setup: goList,
+        target: () => document.querySelector('#invoices-list .inv-card'),
+        text: 'Tap an invoice to open it. Press and hold it for Preview, Duplicate and Delete — a deleted invoice has an undo bubble.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.querySelector('#inv-fields .inv-status-line'),
+        text: 'The status, its History, and Invoice visible to customer: ticked, the customer sees this invoice in their own app. It turns on by itself when the invoice is marked Sent, and you can untick it.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.getElementById('inv-fab'),
+        text: 'The + adds lines: an Item (type to find a price-table item or labour), Several items (tick from the price table, or paste a list), Labour (hours from the calendar, or hours not in it), a Group, or a blank line.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.querySelector('#inv-lines .inv-item'),
+        text: 'A line is a description, quantity and price; its ⋯ opens U/M, markup and type. A line with no quantity or no price is a memo — it prints as words only. Descriptions work like a note: - and ☐ lists carry on, and a tap ticks a box. Hold ⠿ to drag a line.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.querySelector('#inv-lines .inv-group'),
+        text: 'A group prints as one line. Its items add up, or type a total to quote a price — flagged while the items don’t match it. A markup on the group fills into its lines; a line whose markup you type keeps its own.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.getElementById('inv-totals'),
+        text: 'Subtotal, GST and Total. Deposit received, just under them, takes off a deposit — typed with GST included — and the invoice then shows Balance due.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.getElementById('inv-preview-btn'),
+        text: 'Preview shows the invoice exactly as it prints. Make the PDF or Email it from there — emailing marks it Sent.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
+        target: () => document.getElementById('invoice-more-btn'),
+        text: 'The ⋯ menu: Email invoice, ☐ Checkbox in description, Table view (one row per line), Delete invoice, and the colour key — each kind of labour and material has its own colour. Pinch to zoom the invoice; the toolbar stays put.',
+      },
+    ];
+  }
+
+  // part 9 — administration (part 8 until v2026.12.12-0952). Admin-only, and entirely on the Settings
   // screen. This was the whole missing category: the tour covered notes,
   // customers, prices, the calendar and hours, and said nothing about users,
   // roles, invites, trash, backup or sample data — which are most of what a new
@@ -16908,7 +17016,7 @@ function tutorialSteps(part) {
   // (the new-company block only exists for the founder). Letting that do the
   // work keeps the conditions in ONE place rather than duplicating each row's
   // visibility rule as a predicate that could drift out of step with it.
-  if (part === 8) {
+  if (part === 9) {
     // showSettings pushes history, so only call it when we aren't there —
     // otherwise the back button is buried under one entry per bubble.
     const goSettings = () => {
@@ -16928,6 +17036,8 @@ function tutorialSteps(part) {
         'Your company name, shown at the top of this Signed in as section. Change it whenever you like.'),
       step(() => document.getElementById('employee-list'),
         'Your crew — the names you schedule on jobs. Link a name to someone’s account and they can open JobPilot and see their own jobs; leave it unlinked for a subcontractor who doesn’t use the app. Their position (from the Positions list below the crew) is not just a label — it picks which QuickBooks item their hours are billed against and their labour line on invoices, so getting it wrong makes the import land in the wrong place. Anyone on payroll needs their QuickBooks payroll item typed in exactly, or QuickBooks rejects their hours — and an overtime item if they get it: hours past 8 in a day go there. Rename fixes a spelling everywhere at once, including on jobs from last year.'),
+      step(() => document.getElementById('position-list'),   // v2026.12.12-0952
+        'Positions — what each crew member is (Journeyman and Apprentice to start). Add the ones your trade uses; renaming keeps everything attached. A position someone still holds can’t be removed until you change theirs.'),
       step(() => document.getElementById('members-list'),
         'Everyone with access to this company, and what each can do. Admin does everything. Bookkeeper sees everything but changes nothing. Employee sees only the notes and jobs given to them. Customer sees only their own. You can change your own role too, as long as somebody else is an admin — the last admin is locked so the company can never be left without one.'),
       step(() => document.getElementById('view-as-btn'),
@@ -16939,7 +17049,9 @@ function tutorialSteps(part) {
       step(() => document.getElementById('customer-link-list'),
         'Link a customer to an app account and they can sign in to see the jobs you have booked for them — the date, the time, the address and who is coming. Tick Can see hours to also show them their hours — billable and no-charge time, marked as such, but never crew notes — and set Job started so those hours count from the start of their job.'),
       step(() => document.getElementById('qb-export-row'),
-        'QuickBooks export: the Service item each classification bills against — typed exactly as it is in QuickBooks, or the import fails. The Hours button opens the hours chart.'),
+        'QuickBooks export: the Service item each position bills against — typed exactly as it is in QuickBooks, or the import fails. The Hours button opens the hours chart.'),
+      step(() => document.getElementById('inv-rate-list'),   // v2026.12.12-0952
+        'Invoices: the hourly rate and the name each kind of labour prints under — one row per position, then Other labour such as a service call, which you can add to, rename or remove below. Further down: the next invoice number and the invoice’s look — logo, address, contacts, GST/HST number and payment instructions.'),
       step(row('keyword-input'),
         'Note keywords — the words the Home screen gathers paragraphs under. Add your own here.'),
       step(() => document.getElementById('feature-toggle-list'),
@@ -17172,8 +17284,8 @@ function tutorialSkipStep(index) {
     runTutorialStep(0);
     return;
   }
-  if (tutorialDirection < 0 && tutorialPart > tutorialStartPart) {
-    tutorialPart--;
+  if (tutorialDirection < 0 && tutorialPart > tutorialStartPart && tutorialStepPart(tutorialPart, -1) !== null) {
+    tutorialPart = tutorialStepPart(tutorialPart, -1);   // skip parts this person can't use (v2026.12.12-0952)
     runTutorialStep(Math.max(0, tutorialSteps(tutorialPart).length - 1));
     return;
   }

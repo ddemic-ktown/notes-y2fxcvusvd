@@ -131,6 +131,7 @@
           <div id="home-more-dropdown" class="editor-more-dropdown" hidden>
             <button id="refresh-btn" class="editor-more-item" type="button">Refresh</button>
             <button id="layout-btn" class="editor-more-item" type="button" aria-pressed="false">Layout</button>
+            <button class="editor-more-item" type="button" data-tutorial-part="2" data-tutorial-solo>How Home works</button>
           </div>
         </div>
         <button id="settings-btn" class="icon-btn" aria-label="Settings">⚙</button>
@@ -689,6 +690,13 @@
         <!-- v2026.12.11-2308: status filter -->
         <button id="inv-filter-btn" class="icon-btn date-btn" type="button">Filter</button>
         <button id="inv-filter-off" class="icon-btn date-btn" type="button" hidden>Turn filter off</button>
+        <!-- v2026.12.12-0952: ⋯ with its tour part, per the screen layout -->
+        <div class="editor-more-wrap">
+          <button id="invoices-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice list options">⋯</button>
+          <div id="invoices-more-dropdown" class="editor-more-dropdown" hidden>
+            <button class="editor-more-item" type="button" data-tutorial-part="8" data-tutorial-skip-home data-tutorial-solo>How invoices work</button>
+          </div>
+        </div>
       </div>
     </header>
     <main class="inv-main">
@@ -723,6 +731,7 @@
               <span class="inv-key-row"><i class="inv-swatch inv-swatch-group"></i>Group</span>
               <span class="inv-key-row"><i class="inv-swatch inv-swatch-own"></i>Markup typed on the line (not the group's)</span>
             </div>
+            <button class="editor-more-item" type="button" data-tutorial-part="8" data-tutorial-skip-home data-tutorial-solo>How invoices work</button>
           </div>
         </div>
       </div>
@@ -828,6 +837,7 @@
           <div id="orphan-more-dropdown" class="editor-more-dropdown" hidden>
             <button id="orphan-sort-alpha" class="editor-more-item" type="button" aria-pressed="false">A–Z</button>
             <button id="orphan-sort-recent" class="editor-more-item" type="button" aria-pressed="true">Recent</button>
+            <button class="editor-more-item" type="button" data-tutorial-part="1" data-tutorial-skip-home data-tutorial-solo>How customers work</button>
           </div>
         </div>
       </div>
@@ -1127,8 +1137,10 @@
           <button id="tutorial-btn-5" class="secondary" data-role-cal data-tutorial-part="5">Tutorial 5 — Calendar</button>
           <button id="tutorial-btn-6" class="secondary" data-role-cal data-tutorial-part="6">Tutorial 6 — Jobs</button>
           <button id="tutorial-btn-7" class="secondary" data-role-iif data-tutorial-part="7">Tutorial 7 — Hours</button>
-          <button id="tutorial-btn-8" class="secondary" data-staff-only data-tutorial-part="8">Tutorial 8 — Running your company</button>
-          <button id="tutorial-btn-9" class="secondary" data-tutorial-part="9">Tutorial 9 — Install on your phone</button>
+          <!-- v2026.12.12-0952: Invoices is 8; Running your company 9; Install 10 -->
+          <button id="tutorial-btn-inv" class="secondary" data-staff-only data-tutorial-part="8">Tutorial 8 — Invoices</button>
+          <button id="tutorial-btn-8" class="secondary" data-staff-only data-tutorial-part="9">Tutorial 9 — Running your company</button>
+          <button id="tutorial-btn-9" class="secondary" data-tutorial-part="10">Tutorial 10 — Install on your phone</button>
         </div>
       </div>
 
