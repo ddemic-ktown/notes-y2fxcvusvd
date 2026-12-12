@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-0720', 'Calendar button in the calendar: another month → this month; this month → today’s day; a day → its month. Back still leaves the calendar'],
   ['v2026.12.12-0704', 'Plain screen titles instead of breadcrumb trails; a customer’s note is titled with the customer’s name'],
   ['v2026.12.12-0659', 'Invoice: a line with no quantity or price is a memo (no 0s); descriptions continue - and ☐ lists, a tap ticks a box, ☐ Checkbox in description in ⋯, boxes print on the PDF; Invoice visible to customer on the right; room to scroll at any zoom (invoice and note). Shared-with pills show who opened the note last first. Nav buttons outlined inside a section; one ⋯ or + menu at a time, and a tap outside only closes it; pinned notes move with ↑ ↓ in Layout (Done Layout); a second nav tap gives the starting view without an extra Back step'],
   ['v2026.12.12-0011', 'Invoice: Status, History, then Invoice visible to customer'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2042', 'Privacy pass: customers and employees no longer see other accounts’ emails, payroll details or account links; customers read a safe copy of their jobs; customers can be allowed to see their own billable hours (My hours) from a Job started date'],
   ['v2026.10.03-2017', 'Customer ⋯ → See hours opens the Hours chart for that customer, from their first recorded hours to today'],
   ['v2026.10.03-2013', 'Hours: pick one customer, and switch the totals between By person and By customer (billable, not billable, total; tap for who)'],
-  ['v2026.10.03-2008', 'Home + menu has New job — opens the job editor over Home; after saving, a bubble offers the calendar'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7735,9 +7735,20 @@ function navTo(key) {
     if (key === 'home') { navMemSet('home', null); goHome(); window.scrollTo(0, 0); }
     else if (key === 'customers') { navMemSet('customers', null); setTimeout(() => { same(showCustomers); window.scrollTo(0, 0); }, 0); }
     else if (key === 'calendar') {
+      // THE CALENDAR BUTTON SWITCHES VIEWS (v2026.12.12-0720), as it did in v2026.12.10-2046: from another
+      // month to this one; from this month to today's day; from a day to its month.
       try { localStorage.removeItem('na-cal-memory'); } catch (e) {}
-      calCursor = new Date(); calScrollAnchor = null;
-      same(showCalendar); calBackToToday();
+      const now = new Date();
+      if (calendarDayView && calendarDayView.classList.contains('active')) {
+        const d = parseYmd(calSelectedDate);
+        const day = Number.isNaN(d.getTime()) ? now : d;
+        calCursor = new Date(day.getFullYear(), day.getMonth(), 1); calScrollAnchor = null;
+        same(showCalendar);
+        if (calScrollOn()) calScrollJumpTo(day);
+      } else if (calCursor.getFullYear() !== now.getFullYear() || calCursor.getMonth() !== now.getMonth()) {
+        calCursor = new Date(); calScrollAnchor = null;
+        same(showCalendar); calBackToToday();
+      } else same(() => showCalendarDay(ymd(now)));
     } else if (key === 'price') {
       same(showPriceTable);
       if (priceScrollEl) requestAnimationFrame(() => { priceScrollEl.scrollTop = 0; priceScrollEl.scrollLeft = 0; });
