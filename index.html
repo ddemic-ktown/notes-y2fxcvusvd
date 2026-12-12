@@ -732,13 +732,18 @@
     <main class="inv-main">
       <div id="inv-fields" class="inv-fields"></div>
       <div id="inv-lines" class="inv-lines"></div>
+      <!-- v2026.12.11-2150: one + Add menu instead of a row of buttons. -->
       <div id="inv-add-row" class="inv-add-row">
-        <button id="inv-add-item" class="secondary" type="button">+ Item</button>
-        <button id="inv-add-group" class="secondary" type="button">+ Group</button>
-        <button id="inv-add-blank" class="secondary" type="button">+ Blank line</button>
-        <button id="inv-add-hours" class="secondary" type="button">+ Hours</button>
-        <button id="inv-add-material" class="secondary" type="button">+ Material</button>
-        <button id="inv-add-paste" class="secondary" type="button">Paste list</button>
+        <div class="inv-add-wrap">
+          <button id="inv-add-btn" class="primary" type="button" aria-haspopup="true">+ Add</button>
+          <div id="inv-add-menu" class="inv-add-menu" hidden>
+            <button id="inv-add-item" class="inv-add-opt" type="button">Item<em>One line — type to find a price table item or labour</em></button>
+            <button id="inv-add-several" class="inv-add-opt" type="button">Several items<em>Tick from the price table, or paste a list</em></button>
+            <button id="inv-add-hours" class="inv-add-opt" type="button">Labour<em>Calendar hours, or hours not in the calendar</em></button>
+            <button id="inv-add-group" class="inv-add-opt" type="button">Group</button>
+            <button id="inv-add-blank" class="inv-add-opt" type="button">Blank line</button>
+          </div>
+        </div>
       </div>
       <div id="inv-totals" class="inv-totals"></div>
     </main>

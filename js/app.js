@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.11-2150', 'Invoices: one + Add menu (Item, Several items, Labour, Group, Blank line); Labour takes calendar hours or hours not in it; Several items = price table or pasted list; lines show only the main boxes (tap for U/M, markup, type); typing a description suggests labour and price table items'],
   ['v2026.12.11-1625', 'Invoices: Preview, Email invoice (Settings → Invoices: subject and message with {name} and {number}), payment instructions on the PDF, + Blank line, long descriptions grow, PDF marked read-only, pasted $ amounts are line totals, city on its own line; price table: the price box scrolls into view and the last row can scroll up to mid-screen'],
   ['v2026.12.10-2238', 'Invoice group fold arrow is a big chevron filling its button'],
   ['v2026.12.10-2046', 'Calendar icon shows a month grid or a day page to match the view, and tapping it in the calendar switches between them; bigger invoice group fold arrow'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-1044', 'Tour: fixed two out-of-date steps and the Install part (its target had gone); now covers Navigate, map pins, the lowest-price ✓, Layout ticks, weekly hours totals, Refresh, customer sort and What’s new'],
   ['v2026.10.03-1039', 'Sample data: No work day, overnight job, hand-typed hours, non-billable and repeated crew lines with notes, hours history, 16 price items across trades; no more dead hour records'],
   ['v2026.10.03-1029', 'Price table sort cycles Custom → A–Z → Latest; A–Z is view-only like Latest'],
-  ['v2026.10.03-1020', 'An update shows Updating to vX… on the loading screen instead of a silent reload'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7388,6 +7388,7 @@ function openInvoice(id, isNew = false) {
   invEdit = { id, data: JSON.parse(JSON.stringify(src)), isNew, dirty: false };
   if (!Array.isArray(invEdit.data.lines)) invEdit.data.lines = [];
   const converted = invMigrateMarkup(invEdit.data);   // v2026.12.09-1707
+  try { const pr = Storage.ensurePriceItems(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}   // for suggestions (v2026.12.11-2150)
   view.classList.add('active');
   renderInvoiceEditor();
   if (converted) invChanged();
@@ -7400,6 +7401,9 @@ function openInvoice(id, isNew = false) {
 // customer and no lines was never really started, so it goes without asking.
 function invLeave() {
   invPreviewClose();   // v2026.12.11-1625
+  invSuggestClose();   // v2026.12.11-2150
+  invOpenRows.clear();
+  { const m = document.getElementById('inv-add-menu'); if (m) m.hidden = true; }
   invPickClose();
   invCloseCardMenu();
   if (!invEdit) return;
@@ -7560,7 +7564,13 @@ function invItemHtml(it, path, ro) {
   const kind = it.hrs ? ` inv-k-labour inv-t-${it.hrs.type || 'journeyman'}` : (it.src === 'material' ? ' inv-k-material' : '');   // shade per labour type (v2026.12.09-1630)
   // Hours lines (v2026.12.09-2220): Type, Name and Date as three fields instead of one long
   // description. Name and Date come from the calendar and can't be changed here.
-  const top = it.hrs
+  // Labour added by hand (v2026.12.11-2150): no calendar link, so a type and the description.
+  const typeSel = (extra) => `<label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
+          `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}${extra}</select></label>`;
+  const descBox = `<textarea class="inv-input inv-desc c-desc" data-f="desc" rows="1" placeholder="Description" ${dis}>${escapeHtml(it.desc || '')}</textarea>`;
+  const top = it.hrs && !it.hrs.jobId
+    ? `<div class="inv-hrs inv-hrs-manual">${descBox}${typeSel('<option value="item">Not labour</option>')}</div>`
+    : it.hrs
     ? `<div class="inv-hrs">
         <label class="c-type"><span class="inv-lab">Type</span><select class="inv-input" data-f="hrsType" ${dis}>${INV_RATE_TYPES.map(t =>
           `<option value="${t.key}"${it.hrs.type === t.key ? ' selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}</select></label>
@@ -7568,21 +7578,28 @@ function invItemHtml(it, path, ro) {
         <label class="c-date"><span class="inv-lab">Date</span><span class="inv-input inv-ro">${escapeHtml(invDateLabel(it.hrs.date))}</span></label>
       </div>`
     : `<textarea class="inv-input inv-desc c-desc" data-f="desc" rows="1" placeholder="Description" ${dis}>${escapeHtml(it.desc || '')}</textarea>`;   // grows with its text (v2026.12.11-1625)
-  return `<div class="inv-line inv-item${kind}${it.hrs ? ' inv-hrs-line' : ''}" data-path="${path}">
+  // LEAN LINES (v2026.12.11-2150): in card view U/M, markup and type only show when tapped open,
+  // or when they hold something unusual.
+  const umShow = it.um && !['ea', 'hr', ''].includes(String(it.um).toLowerCase().trim());
+  const mkShow = invHasVal(it.markup) && Number(it.markup) !== 0 && (!String(path).includes('.') || it.mkOwn);
+  const open = invOpenRows.has(it.id) ? ' inv-open' : '';
+  return `<div class="inv-line inv-item${kind}${it.hrs ? ' inv-hrs-line' : ''}${it.hrs && !it.hrs.jobId ? ' inv-hrs-manual-line' : ''}${open}" data-path="${path}">
     ${ro ? '<span class="c-grip"></span>' : '<span class="inv-grip c-grip" title="Hold and drag to move" aria-hidden="true">⠿</span>'}
     <div class="inv-item-body">
       ${top}
       <div class="inv-nums">
         <label class="c-qty"><span class="inv-lab">${it.hrs ? 'Hours' : 'Qty'}</span><input class="inv-input" data-f="qty" inputmode="decimal" value="${invNumStr(it.qty)}" ${dis} /></label>
         <label class="c-price"><span class="inv-lab">${it.hrs ? 'Rate' : 'Price'}</span><input class="inv-input" data-f="price" inputmode="decimal" value="${invNumStr(it.price)}" ${dis} /></label>
-        <label class="inv-um c-um"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
-        <label class="c-mk"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
+        <label class="inv-um c-um${umShow ? ' inv-show' : ''}"><span class="inv-lab">U/M</span><input class="inv-input" data-f="um" autocomplete="off" value="${escapeHtml(it.um || '')}" ${dis} /></label>
+        <label class="c-mk${mkShow ? ' inv-show' : ''}"><span class="inv-lab">Markup %</span><input class="inv-input${it.mkOwn && String(path).includes('.') ? ' inv-mk-own' : ''}" data-f="markup" inputmode="decimal" placeholder="0" value="${invNumStr(it.markup)}" ${dis} /></label>
         <span class="inv-amount c-amt" data-amount></span>
+        <button type="button" class="inv-more-btn" aria-label="More boxes">⋯</button>
       </div>
     </div>
     ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete line">✕</button>'}
   </div>`;
 }
+var invOpenRows = new Set();   // lines tapped open (v2026.12.11-2150) — this visit only
 // A labour group takes its type's shade: the hours group's type, or the one type all its
 // lines share (v2026.12.09-1630).
 function invGroupKind(g) {
@@ -7941,7 +7958,7 @@ function invEndDrag(drop) {
   const lines = document.getElementById('inv-lines');
   if (!lines) return;
   lines.addEventListener('input', (e) => {
-    if (e.target.matches && e.target.matches('textarea.inv-desc')) invGrow(e.target);   // v2026.12.11-1625
+    if (e.target.matches && e.target.matches('textarea.inv-desc')) { invGrow(e.target); invSuggestFor(e.target); }   // v2026.12.11-1625; suggestions v2026.12.11-2150
     const inp = e.target.closest('[data-f]');
     if (!inp || !invEdit || !invCanEdit()) return;
     const obj = invGet(inp.closest('[data-path]').dataset.path);
@@ -7995,6 +8012,25 @@ function invEndDrag(drop) {
     }
   }, true);
   lines.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  // Suggestions (v2026.12.11-2150): shown as you type a description; a tap on one keeps focus.
+  lines.addEventListener('focusout', (e) => { if (e.target.matches && e.target.matches('textarea.inv-desc')) setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('textarea.inv-desc')) invSuggestClose(); }, 150); });
+  lines.addEventListener('keydown', (e) => { if (e.key === 'Escape') invSuggestClose(); });
+  lines.addEventListener('pointerdown', (e) => { if (e.target.closest('.inv-sug')) e.preventDefault(); });
+  lines.addEventListener('click', (e) => {
+    const sg = e.target.closest('.inv-sug');
+    if (sg) { e.preventDefault(); invSuggestPick(+sg.dataset.i); return; }
+    // Lean lines: tap a line (or its ⋯) to show U/M, markup and type — card view.
+    if (!invEdit || document.getElementById('inv-lines').classList.contains('inv-table')) return;
+    if (Date.now() - invDragEndedAt < 350) return;
+    const row = e.target.closest('.inv-item');
+    if (!row || row.classList.contains('inv-blank')) return;
+    const more = e.target.closest('.inv-more-btn');
+    if (!more && e.target.closest('input, textarea, select, button, label, a')) return;
+    const it = invGet(row.dataset.path);
+    if (!it) return;
+    if (invOpenRows.has(it.id)) invOpenRows.delete(it.id); else invOpenRows.add(it.id);
+    row.classList.toggle('inv-open', invOpenRows.has(it.id));
+  });
   // Fold arrow (v2026.12.09-2220) — anyone looking can fold; editors' choice is kept on the group.
   lines.addEventListener('click', (e) => {
     const f = e.target.closest('.inv-fold');
@@ -8038,6 +8074,21 @@ function invEndDrag(drop) {
   on('inv-add-item', 'click', () => invAddLine(null));
   on('inv-add-group', 'click', () => invAddGroup());
   on('inv-add-blank', 'click', () => invAddBlank());   // v2026.12.11-1625
+  on('inv-add-several', 'click', () => invOpenSeveral());   // v2026.12.11-2150
+  on('inv-add-btn', 'click', (e) => {
+    e.stopPropagation();
+    const m = document.getElementById('inv-add-menu');
+    if (m) m.hidden = !m.hidden;
+  });
+  on('inv-add-menu', 'click', (e) => {
+    if (!e.target.closest('.inv-add-opt')) return;
+    const m = document.getElementById('inv-add-menu');
+    if (m) m.hidden = true;
+  });
+  document.addEventListener('click', (e) => {
+    const m = document.getElementById('inv-add-menu');
+    if (m && !m.hidden && !e.target.closest('.inv-add-wrap')) m.hidden = true;
+  });
   on('inv-preview-btn', 'click', () => invPreview());
   on('inv-preview-close', 'click', () => invPreviewClose());
   on('inv-preview-pdf', 'click', () => invCreatePdf());
@@ -8244,7 +8295,7 @@ function invDefaultRate(type, customerId, exceptId) {
 // "jobId|ci" → the invoice number it is already on ('this invoice' for the open one).
 function invBilledHours() {
   const map = new Map();
-  const add = (inv, label) => invAllItems(inv).forEach(it => { if (it.hrs) map.set(`${it.hrs.jobId}|${it.hrs.ci}`, label); });
+  const add = (inv, label) => invAllItems(inv).forEach(it => { if (it.hrs && it.hrs.jobId) map.set(`${it.hrs.jobId}|${it.hrs.ci}`, label); });
   Storage.listInvoices().forEach(inv => { if (!invEdit || inv.id !== invEdit.id) add(inv, `INV ${inv.number || '—'}`); });
   if (invEdit) add(invEdit.data, 'this invoice');
   return map;
@@ -8333,47 +8384,36 @@ function invHoursGroup(type) {
   else lines.push(g);
   return g;
 }
+// LABOUR (v2026.12.11-2150): one sheet — hours not in the calendar at the top, the customer's
+// calendar hours to tick below.
 async function invOpenHours() {
   if (!invEdit || !invCanEdit()) return;
   const d = invEdit.data;
-  if (!d.customerId) { showActionToast('Choose a customer first', null, 3000); return; }
-  const body = invPickOpen('Add hours', 'Add', '<p class="muted setting-hint">Loading the last 12 months…</p>', null);
-  const now = new Date();
-  await ensureJobsForRange({ from: new Date(now.getFullYear(), now.getMonth() - 11, 1), to: now });
-  if (!invPickIsOpen() || !invEdit) return;
-  const billed = invBilledHours();
-  const rows = [];
-  Storage.listJobs().filter(j => j.customerId === d.customerId && !j.noWork && j.date).forEach(j => {
-    jobCrew(j).forEach((c, ci) => { if (c.hours && c.billable) rows.push({ j, c, ci, key: `${j.id}|${ci}` }); });
-  });
-  rows.sort((a, b) => b.j.date.localeCompare(a.j.date) || a.c.name.localeCompare(b.c.name));
-  if (!rows.length) {
-    body.innerHTML = '<p class="muted setting-hint">No billable hours for this customer in the last 12 months.</p>';
-    document.getElementById('inv-pick-ok').disabled = true;
-    return;
-  }
   const rates = invRates();
-  body.innerHTML = '<div class="inv-pick-links"><button type="button" class="inv-link" id="inv-hrs-all">Tick everything not yet invoiced</button>'
-    + '<button type="button" class="inv-link" id="inv-hrs-none">Clear all ticks</button></div>'
-    + rows.map((r, i) => {
-      const on = billed.get(r.key);
-      const type = invEmpType(r.c.name);
-      return `<label class="inv-pick-row">
-        <input type="checkbox" data-i="${i}" ${on ? '' : 'checked'} />
-        <span class="inv-pick-main">${escapeHtml(invDateLabel(r.j.date))} · <span class="cal-chip" style="${chipStyle(r.c.name)}">${escapeHtml(invShortName(r.c.name))}</span> · ${escapeHtml(String(r.c.hours))} h
-          <span class="inv-pick-sub">${escapeHtml(rates[type].name)}${r.j.description ? ' · ' + escapeHtml(String(r.j.description).split('\n')[0].slice(0, 80)) : ''}${on ? ` · <strong>on ${escapeHtml(on)}</strong>` : ''}</span></span>
-      </label>`;
-    }).join('');
-  document.getElementById('inv-hrs-all').addEventListener('click', () => {
-    body.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = !billed.get(rows[+cb.dataset.i].key); });
-  });
-  document.getElementById('inv-hrs-none').addEventListener('click', () => {
-    body.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = false; });
-  });
+  const body = invPickOpen('Add labour', 'Add', `<div class="inv-man">
+      <span class="inv-label">Hours not in the calendar</span>
+      <div class="inv-man-row">
+        <select id="inv-man-type" class="inv-input">${INV_RATE_TYPES.map(t => `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join('')}</select>
+        <input id="inv-man-hrs" class="inv-input" inputmode="decimal" placeholder="Hours" autocomplete="off" />
+      </div>
+    </div>
+    <span class="inv-label inv-set-gap">From the calendar</span>
+    <div id="inv-hrs-cal"><p class="muted setting-hint">${d.customerId ? 'Loading the last 12 months…' : 'Choose a customer to see their calendar hours.'}</p></div>`, null);
+  let rows = [];
+  const calBox = document.getElementById('inv-hrs-cal');
   invPickOk = () => {
-    const picked = [...body.querySelectorAll('input[data-i]:checked')].map(cb => rows[+cb.dataset.i])
+    const ty = document.getElementById('inv-man-type').value;
+    const h = Number(String(document.getElementById('inv-man-hrs').value || '').replace(/[^\d.]/g, ''));
+    const picked = [...calBox.querySelectorAll('input[data-i]:checked')].map(cb => rows[+cb.dataset.i])
       .sort((a, b) => a.j.date.localeCompare(b.j.date) || a.c.name.localeCompare(b.c.name));
+    if (!(h > 0) && !picked.length) return false;
     const rt = invRates();
+    if (h > 0 && rt[ty]) {
+      const price = invDefaultRate(ty, d.customerId, invEdit.id);
+      const hg = invHoursGroup(ty);
+      hg.items.push({ id: invNewId(), kind: 'item', desc: rt[ty].name, qty: h, price: price === undefined ? null : price, markup: null, um: 'hr', hrs: { type: ty, manual: true } });
+      invJoinGroup(hg, hg.items[hg.items.length - 1]);
+    }
     // One group per type (v2026.12.07-0526), made the first time and reused after.
     picked.forEach(r => {
       const type = invEmpType(r.c.name);
@@ -8387,6 +8427,174 @@ async function invOpenHours() {
     renderInvLines();
     invChanged();
   };
+  if (!d.customerId) return;
+  const now = new Date();
+  await ensureJobsForRange({ from: new Date(now.getFullYear(), now.getMonth() - 11, 1), to: now });
+  if (!invPickIsOpen() || !invEdit) return;
+  const billed = invBilledHours();
+  Storage.listJobs().filter(j => j.customerId === d.customerId && !j.noWork && j.date).forEach(j => {
+    jobCrew(j).forEach((c, ci) => { if (c.hours && c.billable) rows.push({ j, c, ci, key: `${j.id}|${ci}` }); });
+  });
+  rows.sort((a, b) => b.j.date.localeCompare(a.j.date) || a.c.name.localeCompare(b.c.name));
+  if (!rows.length) {
+    calBox.innerHTML = '<p class="muted setting-hint">No billable hours for this customer in the last 12 months.</p>';
+    return;
+  }
+  calBox.innerHTML = '<div class="inv-pick-links"><button type="button" class="inv-link" id="inv-hrs-all">Tick everything not yet invoiced</button>'
+    + '<button type="button" class="inv-link" id="inv-hrs-none">Clear all ticks</button></div>'
+    + rows.map((r, i) => {
+      const on = billed.get(r.key);
+      const type = invEmpType(r.c.name);
+      return `<label class="inv-pick-row">
+        <input type="checkbox" data-i="${i}" ${on ? '' : 'checked'} />
+        <span class="inv-pick-main">${escapeHtml(invDateLabel(r.j.date))} · <span class="cal-chip" style="${chipStyle(r.c.name)}">${escapeHtml(invShortName(r.c.name))}</span> · ${escapeHtml(String(r.c.hours))} h
+          <span class="inv-pick-sub">${escapeHtml(rates[type].name)}${r.j.description ? ' · ' + escapeHtml(String(r.j.description).split('\n')[0].slice(0, 80)) : ''}${on ? ` · <strong>on ${escapeHtml(on)}</strong>` : ''}</span></span>
+      </label>`;
+    }).join('');
+  document.getElementById('inv-hrs-all').addEventListener('click', () => {
+    calBox.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = !billed.get(rows[+cb.dataset.i].key); });
+  });
+  document.getElementById('inv-hrs-none').addEventListener('click', () => {
+    calBox.querySelectorAll('input[data-i]').forEach(cb => { cb.checked = false; });
+  });
+}
+
+// SEVERAL ITEMS (v2026.12.11-2150): one sheet, two tabs — tick from the price table, or paste a list.
+async function invOpenSeveral() {
+  if (!invEdit || !invCanEdit()) return;
+  let tab = 'pt';
+  try { if (localStorage.getItem('na-inv-several-tab') === 'paste') tab = 'paste'; } catch (e) {}
+  const body = invPickOpen('Add several items', 'Add', `<div class="inv-tabs">
+      <button type="button" class="inv-tab" data-tab="pt">Price table</button>
+      <button type="button" class="inv-tab" data-tab="paste">Paste list</button>
+    </div>
+    <div class="inv-tab-pane" data-pane="pt">
+      <input id="inv-mat-search" class="inv-input" type="search" placeholder="Search the price table…" autocomplete="off" />
+      <div id="inv-mat-list" class="inv-pick-list"><p class="muted setting-hint">Loading…</p></div>
+    </div>
+    <div class="inv-tab-pane" data-pane="paste">
+      <p class="muted setting-hint">One item per line — “3x 15A breaker”, “15A breaker x3” or “3 15A breaker”. A “$” amount is the line’s total (“5x wire nuts $12.50” is 5 at $2.50); otherwise a name that matches the price table gets its price.</p>
+      <textarea id="inv-paste-text" class="inv-input inv-paste" rows="8"></textarea>
+    </div>`, null);
+  const showTab = () => {
+    body.querySelectorAll('.inv-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    body.querySelectorAll('.inv-tab-pane').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+    try { localStorage.setItem('na-inv-several-tab', tab); } catch (e) {}
+    if (tab === 'paste') { const ta = document.getElementById('inv-paste-text'); if (ta) ta.focus(); }
+  };
+  body.querySelectorAll('.inv-tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; showTab(); }));
+  showTab();
+  const chosen = new Set();
+  invPickOk = async () => {
+    if (tab === 'paste') {
+      const ta = document.getElementById('inv-paste-text');
+      const parsed = String(ta.value || '').split(/\r?\n/).map(invParseLine).filter(Boolean);
+      if (!parsed.length) return false;
+      await Storage.ensurePriceItems();
+      let priced = 0;
+      const lines = parsed.map(p => {
+        let price = null;
+        if (p.total !== null && p.total !== undefined && p.qty) price = Math.round(p.total / p.qty * 10000) / 10000;
+        else {
+          const hit = invMatchPriceItem(p.name);
+          price = hit ? invBestPrice(hit) : null;
+          if (price !== null) priced++;
+        }
+        return { id: invNewId(), kind: 'item', desc: p.name, qty: p.qty, price, markup: null, um: 'ea', src: 'material' };
+      });
+      invAppend(lines);
+      showActionToast(`Added ${lines.length} line${lines.length === 1 ? '' : 's'}${priced ? ` — ${priced} priced from the price table` : ''}`, null, 3500);
+      return;
+    }
+    const items = Storage.listPriceItems().filter(i => chosen.has(i.id));
+    if (!items.length) return false;
+    invAppend(items.map(i => ({ id: invNewId(), kind: 'item', desc: i.name || '', qty: 1, price: invBestPrice(i), markup: null, um: 'ea', src: 'material' })));
+  };
+  const search = document.getElementById('inv-mat-search');
+  const list = document.getElementById('inv-mat-list');
+  await Storage.ensurePriceItems();
+  if (!invPickIsOpen()) return;
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const items = Storage.listPriceItems().filter(i => !q || String(i.name || '').toLowerCase().includes(q)).slice(0, 100);
+    list.innerHTML = items.length ? items.map(i => {
+      const p = invBestPrice(i);
+      return `<label class="inv-pick-row"><input type="checkbox" data-item="${escapeHtml(i.id)}" ${chosen.has(i.id) ? 'checked' : ''} />
+        <span class="inv-pick-main">${escapeHtml(i.name || '')}</span><span class="inv-pick-price">${p === null ? 'no price' : escapeHtml(invMoney(p))}</span></label>`;
+    }).join('') : '<p class="muted setting-hint">No items match.</p>';
+    list.querySelectorAll('input[data-item]').forEach(cb => cb.addEventListener('change', () => {
+      if (cb.checked) chosen.add(cb.dataset.item); else chosen.delete(cb.dataset.item);
+    }));
+  };
+  search.addEventListener('input', draw);
+  draw();
+}
+
+// SUGGESTIONS while typing a description (v2026.12.11-2150): the labour types and matching price
+// table items. Picking labour makes the line labour; picking an item fills name and price.
+var invSug = null;
+function invSuggestClose() {
+  const s = document.getElementById('inv-suggest');
+  if (s) s.remove();
+  invSug = null;
+}
+function invSuggestFor(ta) {
+  const row = ta && ta.closest('.inv-item');
+  if (!row || !invEdit || !invCanEdit()) { invSuggestClose(); return; }
+  const it = invGet(row.dataset.path);
+  const q = String(ta.value || '').trim().toLowerCase();
+  if (!it || it.blank || (it.hrs && it.hrs.jobId) || q.length < 2) { invSuggestClose(); return; }
+  const words = q.split(/\s+/).filter(Boolean);
+  const rates = invRates();
+  const opts = [];
+  if (!it.hrs) INV_RATE_TYPES.forEach(t => {
+    const hay = `${t.label} ${rates[t.key].name} labour labor hours`.toLowerCase();
+    if (!words.every(w => hay.includes(w))) return;
+    const r = invDefaultRate(t.key, invEdit.data.customerId, invEdit.id);
+    opts.push({ kind: 'labour', type: t.key, label: rates[t.key].name, sub: r === null || r === undefined ? t.label : `${t.label} · ${invMoney(r)}/hr` });
+  });
+  Storage.listPriceItems().filter(i => { const n = String(i.name || '').toLowerCase(); return words.every(w => n.includes(w)); })
+    .slice(0, 6).forEach(i => { const p = invBestPrice(i); opts.push({ kind: 'item', item: i, label: i.name || '', sub: p === null ? 'no price' : invMoney(p) }); });
+  if (!opts.length) { invSuggestClose(); return; }
+  const box = document.getElementById('inv-lines');
+  let s = document.getElementById('inv-suggest');
+  if (!s) { s = document.createElement('div'); s.id = 'inv-suggest'; s.className = 'inv-suggest'; box.appendChild(s); }
+  invSug = { path: row.dataset.path, opts };
+  s.innerHTML = opts.map((o, i) => `<button type="button" class="inv-sug" data-i="${i}"><span class="inv-sug-main">${o.kind === 'labour' ? '<span class="inv-sug-tag">Labour</span>' : ''}${escapeHtml(o.label)}</span><span class="inv-sug-sub">${escapeHtml(o.sub)}</span></button>`).join('');
+  const r = box.getBoundingClientRect();
+  const scale = box.offsetHeight ? r.height / box.offsetHeight : 1;
+  const t = ta.getBoundingClientRect();
+  s.style.top = ((t.bottom - r.top) / scale + 2) + 'px';
+  s.style.left = Math.max(0, (t.left - r.left) / scale) + 'px';
+  s.style.width = Math.max(240, t.width / scale) + 'px';
+}
+function invSuggestPick(i) {
+  if (!invSug || !invEdit) return;
+  const o = invSug.opts[i];
+  const path = invSug.path;
+  invSuggestClose();
+  const it = invGet(path);
+  if (!it || !o) return;
+  if (o.kind === 'labour') {
+    it.hrs = { type: o.type, manual: true };
+    it.um = 'hr';
+    it.desc = invRates()[o.type].name;
+    delete it.src;
+    const p = invDefaultRate(o.type, invEdit.data.customerId, invEdit.id);
+    if (!invHasVal(it.price) && p !== null && p !== undefined) it.price = p;
+  } else {
+    it.desc = o.item.name || '';
+    const p = invBestPrice(o.item);
+    if (p !== null) it.price = p;
+    it.src = 'material';
+    if (!it.um) it.um = 'ea';
+  }
+  renderInvLines();
+  invChanged();
+  requestAnimationFrame(() => {
+    const q = document.querySelector(`#inv-lines .inv-item[data-path="${path}"] [data-f="qty"]`);
+    if (q) { q.focus(); if (q.select) q.select(); }
+  });
 }
 
 async function invOpenMaterial() {
@@ -8471,6 +8679,10 @@ function invOpenPaste() {
     if (!sel || !invEdit || !invCanEdit()) return;
     const obj = invGet(sel.closest('[data-path]').dataset.path);
     if (!obj || !obj.hrs) return;
+    if (sel.value === 'item') {   // hand-added labour back to a plain line (v2026.12.11-2150)
+      if (!obj.hrs.jobId) { delete obj.hrs; obj.um = 'ea'; renderInvLines(); invChanged(); }
+      return;
+    }
     const rates = invRates();
     const old = rates[obj.hrs.type];
     const nt = sel.value;
