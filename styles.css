@@ -4138,3 +4138,15 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 
 /* v2026.12.12-1943: the Map button whose address the map tab is showing */
 .tidy-row .tidy-map.tidy-map-current { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* v2026.12.12-2026: Tidy address cards — top: name, address, Map; below: the box, full width.
+   (Replaces the five-column computer layout above.) */
+.tidy-table .tidy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name map" "addr addr" "box box";
+  gap: 4px 12px; align-items: center; padding: 10px 12px; }
+.tidy-table .tidy-row .tidy-name { grid-area: name; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
+.tidy-table .tidy-row .tidy-street { grid-area: addr; font-size: 14px; overflow-wrap: anywhere; white-space: normal; }
+.tidy-table .tidy-row .tidy-map { grid-area: map; justify-self: end; }
+.tidy-table .tidy-row .tidy-city { grid-area: box; width: 100%; box-sizing: border-box; margin: 2px 0 0; }
+@media (min-width: 700px) {
+  .tidy-table .tidy-row { grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) auto; grid-template-areas: "name addr map" "box box box"; }
+}

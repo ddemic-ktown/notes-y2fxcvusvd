@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-2026', 'Tidy addresses: neater cards — name, address and Map on top, the box full width underneath; no “needs …” text'],
   ['v2026.12.12-1947', 'Tidy addresses: the box starts empty; the row shows the address as the note has it now'],
   ['v2026.12.12-1943', 'Tidy addresses: Enter saves and opens the next customer’s map; every map opens in one reused tab, and the Map button now showing there is outlined'],
   ['v2026.12.12-1932', 'Tidy addresses: paste the whole address from the map — its street replaces the note’s (keeping the note’s unit), Canada is dropped; a row saves when you leave its box'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1143', 'One app-wide “Updating…” message at the bottom while saved data is being checked against the server; replaces the Price Table’s own note'],
   ['v2026.10.12-1137', 'Price Table rows load when you first open it instead of at every sign-in, with a faint “Updating…” note while saved prices are being checked against the server'],
   ['v2026.10.12-1123', 'Uses the database less: rebuilds and setting saves only write what changed, the Price Table no longer re-reads every row on open, and a sign-in race that could unshare notes is fixed'],
-  ['v2026.10.04-1847', 'Customers who can see hours now also see no-charge time, marked “(no charge)”, with Billable / No charge / Total'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -3750,7 +3750,6 @@ function tidyFindMissing() {
     return `<div class="tidy-row" data-note="${escapeHtml(note.id)}">
         <button type="button" class="inv-link tidy-name" data-cust="${escapeHtml(c.id)}">${escapeHtml(name(c))}</button>
         <span class="tidy-street">${escapeHtml(a.streetLine + (pre ? ', ' + pre : ''))}</span>
-        <span class="tidy-miss muted">needs ${escapeHtml(a.missing.join(', '))}</span>
         <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="jp-tidy-map">Map</a>
         <input class="inv-input tidy-city" value="" data-orig="" placeholder="Paste the address from the map, or type the city line" autocomplete="off" aria-label="Address for ${escapeHtml(name(c))}: paste it from the map, or type the city line" />
       </div>`;
