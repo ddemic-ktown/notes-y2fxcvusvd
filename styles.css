@@ -4119,3 +4119,19 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 .price-preset-apply { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
   background: none; border: 0; padding: 4px 2px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .price-preset-apply span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* v2026.12.12-1921: Tidy addresses */
+.tidy-find { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
+.tidy-count { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.tidy-count input { width: 70px; }
+.tidy-table { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.tidy-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
+.tidy-row .tidy-name { text-align: left; font-weight: 600; }
+.tidy-row .tidy-street, .tidy-row .tidy-miss { grid-column: 1 / -1; font-size: 13px; }
+.tidy-row .tidy-map { grid-column: 2; grid-row: 1; text-decoration: none; padding: 4px 12px; border-radius: var(--radius); }
+.tidy-row .tidy-city { grid-column: 1 / -1; }
+.tidy-row.tidy-done { opacity: 0.55; }
+@media (min-width: 900px) {
+  .tidy-row { grid-template-columns: 180px 1fr 150px 60px 260px; }
+  .tidy-row .tidy-street, .tidy-row .tidy-miss, .tidy-row .tidy-map, .tidy-row .tidy-city { grid-column: auto; grid-row: auto; }
+}

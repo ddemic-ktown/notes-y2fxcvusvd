@@ -21,6 +21,8 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1923', 'Tidy addresses: an all-lower-case or all-capitals street becomes “Main St” (directions like N or NW stay capitals), and a unit letter is a capital (12A)'],
+  ['v2026.12.12-1921', 'Settings → Tidy addresses: one button tidies every complete customer address (street line, then “City, BC V1Y 2B3”); Find missing info lists the ones missing a city, province or postal code, with a Map button and a box to finish each'],
   ['v2026.12.12-1609', 'Price table: Presets saves and re-applies a filter (missing items and vendors are skipped); the invoice hold menu and note cards no longer select text on a long press; customers don’t get Directions to their own job'],
   ['v2026.12.12-1224', 'Invoices lock once Sent, Past 14 days or Paid; Revise makes “1042 Rev1” dated today and the old one becomes Void; deleting a sent invoice voids it; Void invoices hide unless filtered for, and a revision’s History shows the versions it replaced'],
   ['v2026.12.12-1114', 'Invoice preview: Share PDF on a phone, Download PDF on a computer — the button says what it does'],
@@ -119,8 +121,6 @@ const CHANGELOG = [
   ['v2026.10.04-1840', 'Tapping a job opens a menu for everyone: add it to your calendar (Apple on iPhone, Google elsewhere), directions, and Edit for admins; the 📍 pin moved into it'],
   ['v2026.10.03-2159', 'Address, phone and email recognition is stricter and smarter: only lines that clearly are contact info count (suites before or after, city lines joined, extensions, labels), everything else in the note is ignored'],
   ['v2026.10.03-2145', 'Linking a customer account: search for the customer instead of scrolling a long list'],
-  ['v2026.10.03-2135', 'The Settings tour now also covers QuickBooks export, Note keywords and Appearance & editing'],
-  ['v2026.10.03-2132', 'The Settings tour now follows the new section order'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -3577,6 +3577,209 @@ function addressCandidates(customerId) {
   const def = customerId ? Storage.getDefaultNoteForCustomer(customerId) : null;
   return def ? parseContactInfo(def.body).addresses.map(x => x.full) : [];
 }
+
+// ---------- TIDY ADDRESSES (v2026.12.12-1921) ----------
+// Settings → Tidy addresses (admins). Reads each customer's details note with the same address
+// spotting as the contact buttons, and rewrites ONLY the address line(s) as
+//   [unit - ]number street-name-as-typed
+//   City, PR A1A 1A1
+// Street types stay exactly as typed. "Tidy complete addresses" does every address that has a
+// street number and name, city, province and postal code, with one undo for the lot. "Find missing
+// info" lists the next batch missing a city, province or postal code, each with a Map button (to
+// read the code off the map) and a box for the city line. Postal codes are not looked up: that
+// takes a paid address service. Anything it can't read is named, never touched.
+const TIDY_PROV = { 'british columbia': 'BC', alberta: 'AB', saskatchewan: 'SK', manitoba: 'MB', ontario: 'ON', quebec: 'QC',
+  'new brunswick': 'NB', 'nova scotia': 'NS', newfoundland: 'NL', yukon: 'YT', pei: 'PE' };
+function tidyCase(t) { return (t === t.toLowerCase() || t === t.toUpperCase()) ? t.toLowerCase().replace(/(^|[\s'’-])[a-z]/g, c => c.toUpperCase()) : t; }
+function tidyCityParts(text) {
+  let rest = String(text || '').replace(/\s{2,}/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '');
+  let postal = '';
+  const pm = rest.match(POSTAL_RE);
+  if (pm) {
+    const p = pm[0].toUpperCase().replace(/\s/g, '');
+    postal = p.slice(0, 3) + ' ' + p.slice(3);
+    rest = (rest.slice(0, pm.index) + ' ' + rest.slice(pm.index + pm[0].length)).replace(/^[,\s]+|[,\s]+$/g, '');
+  }
+  let prov = '';
+  const pr = rest.match(new RegExp(`(?:^|[\\s,])(${PROVINCES})\\.?$`, 'i'));
+  if (pr) { prov = TIDY_PROV[pr[1].toLowerCase()] || pr[1].toUpperCase(); rest = rest.slice(0, pr.index).replace(/[,\s]+$/, ''); }
+  return { city: rest ? tidyCase(rest.replace(/^[,\s]+/, '')) : '', prov, postal };
+}
+// The street's case (v2026.12.12-1923): all lower or all capitals → each word capitalized, directions in
+// capitals; mixed case ("McCurdy Rd") is left as typed. The street type stays the word typed.
+function tidyStreetCase(name) {
+  if (name !== name.toLowerCase() && name !== name.toUpperCase()) return name;
+  return name.toLowerCase().replace(/(^|[\s'’-])([a-z])/g, (m, a, b) => a + b.toUpperCase())
+    .replace(/\b(n|s|e|w|ne|nw|se|sw)\b\.?$/i, (d) => d.toUpperCase());
+}
+function tidyCityLine(cp) {
+  return `${cp.city}${cp.city && (cp.prov || cp.postal) ? ', ' : ''}${cp.prov}${cp.prov && cp.postal ? ' ' : ''}${cp.postal}`;
+}
+// "#12-345 Main St Suite 4, Kelowna" → { unit, number, name, rest }
+// whole: the line holds only the street (the city is on the next line) — never split it.
+function tidyStreet(line, whole = false) {
+  let s = String(line || '').replace(/\s{2,}/g, ' ').trim(), unit = '', rest = '';
+  let m = s.match(new RegExp(`^${UNIT_WORD}\\s*([a-z0-9]+)\\s*[,\\-–]?\\s*(?=\\d)`, 'i'));
+  if (m) { unit = m[1]; s = s.slice(m[0].length); }
+  else if ((m = s.match(/^(\d+[a-z]?)\s*[-–]\s*(?=\d+\s+\S)/i))) { unit = m[1]; s = s.slice(m[0].length); }
+  const comma = s.indexOf(',');
+  let street = comma >= 0 ? s.slice(0, comma) : s;
+  rest = comma >= 0 ? s.slice(comma + 1) : '';
+  const ua = street.match(new RegExp(`\\s+${UNIT_WORD}\\s*([\\w-]+)\\.?\\s*$`, 'i'));
+  if (ua && !unit) { unit = ua[1]; street = street.slice(0, ua.index); }
+  if (comma < 0 && !whole) {
+    // No comma: the street ends at its LAST street-type word (plus a direction); the rest is the city.
+    const mm = street.match(new RegExp(`^(\\d{1,6}[a-z]?\\s+.*\\b(?:${STREET_TYPES})\\b\\.?(?:\\s+(?:N|S|E|W|NE|NW|SE|SW)\\b\\.?)?)(.*)$`, 'i'));
+    if (!mm) return null;
+    street = mm[1]; rest = mm[2];
+    const u2 = rest.match(new RegExp(`^\\s*${UNIT_WORD}\\s*([\\w-]+)\\.?`, 'i'));
+    if (u2 && !unit) { unit = u2[1]; rest = rest.slice(u2[0].length); }
+  } else {
+    const u3 = rest.match(new RegExp(`^\\s*${UNIT_WORD}\\s*([\\w-]+)\\.?\\s*(?:,|$)`, 'i'));
+    if (u3 && !unit) { unit = u3[1]; rest = rest.slice(u3[0].length); }
+  }
+  const nm = street.trim().match(/^(\d{1,6}[a-z]?)\s+(.+)$/i);
+  if (!nm) return null;
+  return { unit: unit.replace(/^#/, '').toUpperCase(), number: nm[1].toUpperCase(), name: tidyStreetCase(nm[2].trim().replace(/,+$/, '')), rest: rest.trim() };
+}
+// One customer's details note → what tidying would do.
+//   { kind: 'none' } | { kind: 'unreadable', reason } | { kind: 'ok', start, len, streetLine, cp, missing }
+function tidyAnalyse(body) {
+  const all = String(body || '').split('\n');
+  const found = [];
+  for (let i = 1; i < all.length; i++) if (looksLikeAddress(all[i])) found.push(i);
+  if (!found.length) {
+    for (let i = 1; i < all.length; i++) {
+      const l = stripContactLabel(all[i]);
+      if (l && STREET_WORD_RE.test(l) && !/^\d/.test(l) && wordCount(l) <= 5 && !/[@]/.test(l) && !PHONE_FIND_RE.test(l)) { PHONE_FIND_RE.lastIndex = 0; return { kind: 'unreadable', reason: 'no street number' }; }
+      PHONE_FIND_RE.lastIndex = 0;
+    }
+    return { kind: 'none' };
+  }
+  if (found.length > 1) return { kind: 'unreadable', reason: 'more than one address' };
+  const i = found[0];
+  const raw = all[i].trim();
+  if (RURAL_RE.test(stripContactLabel(raw))) return { kind: 'unreadable', reason: 'rural route' };
+  const labelM = raw.match(CONTACT_LABEL_RE);
+  const next = (all[i + 1] || '').trim();
+  const plainCity = /^[A-Za-z][A-Za-z .'’-]{1,40}$/.test(next) && wordCount(next) <= 3 && !STREET_WORD_RE.test(next);
+  const body1 = stripContactLabel(raw);
+  // City on the next line and none on this one: this line is all street ("2190 Hwy 97 N").
+  const whole = !!next && (CITY_LINE_RE.test(next) || plainCity) && !body1.includes(',') && !POSTAL_RE.test(body1)
+    && !new RegExp(`\\b(?:${PROVINCES})\\b`).test(body1);
+  const st = tidyStreet(body1, whole);
+  if (!st) return { kind: 'unreadable', reason: 'street not clear' };
+  let cityText = st.rest, len = 1;
+  if (next && (CITY_LINE_RE.test(next) || (!cityText && plainCity))) {
+    if (!cityText) { cityText = next; len = 2; }
+    else if (!POSTAL_RE.test(cityText) && CITY_LINE_RE.test(next)) { cityText = `${cityText} ${next}`; len = 2; }
+  }
+  const cp = tidyCityParts(cityText);
+  if (/\d/.test(cp.city)) return { kind: 'unreadable', reason: 'street not clear' };   // a number in the city means the split went wrong
+  const streetLine = (labelM ? labelM[0] : '') + (st.unit ? `${st.unit} - ` : '') + `${st.number} ${st.name}`;
+  const missing = [];
+  if (!cp.city) missing.push('city');
+  if (!cp.prov) missing.push('province');
+  if (!cp.postal) missing.push('postal code');
+  return { kind: 'ok', start: i, len, streetLine, cp, missing };
+}
+function tidyBody(body, a, cityLine) {
+  const all = String(body || '').split('\n');
+  all.splice(a.start, a.len, a.streetLine, cityLine);
+  return all.join('\n');
+}
+function tidyCustomers() {
+  return Storage.listCustomers().map(c => ({ c, note: Storage.getDefaultNoteForCustomer(c.id) })).filter(x => x.note);
+}
+function tidyMapUrl(q) {
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios ? `https://maps.apple.com/?q=${encodeURIComponent(q)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+}
+function tidyCompleteAddresses() {
+  if (!isAdminRole()) return;
+  const before = [];
+  tidyCustomers().forEach(({ note }) => {
+    const a = tidyAnalyse(note.body);
+    if (a.kind !== 'ok' || a.missing.length) return;
+    const next = tidyBody(note.body, a, tidyCityLine(a.cp));
+    if (next === note.body) return;
+    before.push({ id: note.id, body: note.body });
+    Storage.updateNote(note.id, next);
+  });
+  const st = document.getElementById('tidy-status');
+  if (st) st.textContent = before.length ? '' : 'Nothing to tidy — every complete address is already in the tidy format.';
+  if (before.length) showActionToast(`${before.length} address${before.length === 1 ? '' : 'es'} tidied — tap to undo`, () => {
+    before.forEach(b => Storage.updateNote(b.id, b.body));
+    showActionToast('Put back as they were', null, 2500);
+  }, 10000);
+}
+function tidyFindMissing() {
+  if (!isAdminRole()) return;
+  const box = document.getElementById('tidy-list');
+  if (!box) return;
+  const nIn = document.getElementById('tidy-find-count');
+  const n = Math.max(1, Math.min(500, parseInt(nIn && nIn.value, 10) || 20));
+  const missing = [], unreadable = [];
+  tidyCustomers().forEach(({ c, note }) => {
+    const a = tidyAnalyse(note.body);
+    if (a.kind === 'ok' && a.missing.length) missing.push({ c, note, a });
+    else if (a.kind === 'unreadable') unreadable.push({ c, a });
+  });
+  const name = (c) => customerCrumbLabel(c.id);
+  const rows = missing.slice(0, n).map(({ c, note, a }) => {
+    const pre = tidyCityLine(a.cp);
+    const fill = pre + (pre && !a.cp.postal ? ' ' : '');
+    const q = [a.streetLine.replace(CONTACT_LABEL_RE, ''), a.cp.city, a.cp.prov].filter(Boolean).join(', ');
+    return `<div class="tidy-row" data-note="${escapeHtml(note.id)}">
+        <button type="button" class="inv-link tidy-name" data-cust="${escapeHtml(c.id)}">${escapeHtml(name(c))}</button>
+        <span class="tidy-street">${escapeHtml(a.streetLine)}</span>
+        <span class="tidy-miss muted">needs ${escapeHtml(a.missing.join(', '))}</span>
+        <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="_blank" rel="noopener">Map</a>
+        <input class="inv-input tidy-city" value="${escapeHtml(fill)}" placeholder="City, BC V1Y 2B3" autocomplete="off" aria-label="City line for ${escapeHtml(name(c))}" />
+      </div>`;
+  }).join('');
+  box.innerHTML = (missing.length
+      ? `<p class="muted setting-hint">${Math.min(n, missing.length)} of ${missing.length} still missing something. Type the city line and press Enter to save it and go to the next.</p><div class="tidy-table">${rows}</div>`
+      : '<p class="muted setting-hint">No addresses are missing a city, province or postal code.</p>')
+    + (unreadable.length ? `<p class="muted setting-hint tidy-unread">Couldn't read, fix by hand: ${unreadable.map(({ c, a }) => `${escapeHtml(name(c))} (${escapeHtml(a.reason)})`).join(' · ')}</p>` : '');
+  const first = box.querySelector('.tidy-city');
+  if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); }
+}
+(() => {
+  const b1 = document.getElementById('tidy-addr-btn');
+  if (b1) b1.addEventListener('click', tidyCompleteAddresses);
+  const b2 = document.getElementById('tidy-find-btn');
+  if (b2) b2.addEventListener('click', tidyFindMissing);
+  const box = document.getElementById('tidy-list');
+  if (!box) return;
+  box.addEventListener('click', (e) => {
+    const nb = e.target.closest('[data-cust]');
+    if (nb) showCustomerNotes(nb.dataset.cust);
+  });
+  box.addEventListener('keydown', (e) => {
+    const inp = e.target.closest('.tidy-city');
+    if (!inp || e.key !== 'Enter') return;
+    e.preventDefault();
+    const row = inp.closest('[data-note]');
+    const note = Storage.getNote(row.dataset.note);
+    if (!note) return;
+    const a = tidyAnalyse(note.body);
+    const typed = inp.value.trim();
+    if (a.kind !== 'ok' || !typed) return;
+    const cp = tidyCityParts(typed);
+    const before = note.body;
+    Storage.updateNote(note.id, tidyBody(note.body, a, tidyCityLine(cp) || typed));
+    row.classList.add('tidy-done');
+    inp.value = tidyCityLine(cp) || typed;
+    inp.disabled = true;
+    showActionToast(`${customerCrumbLabel(note.customerId)} saved — tap to undo`, () => {
+      Storage.updateNote(note.id, before);
+      row.classList.remove('tidy-done'); inp.disabled = false; inp.focus();
+    });
+    const rows = [...box.querySelectorAll('.tidy-city:not(:disabled)')];
+    if (rows[0]) { rows[0].focus(); rows[0].setSelectionRange(rows[0].value.length, rows[0].value.length); }
+  });
+})();
 
 // ---------- job menu & add to calendar (v2026.10.04-1840) ----------
 // A tap on a job opens this for every role: add it to your own calendar,
@@ -7115,6 +7318,7 @@ function showSettings() {
   renderDefaultJobLen();
   renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
+  { const r = document.getElementById('tidy-addr-row'); if (r) r.hidden = !isAdminRole(); }   // v2026.12.12-1921
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
   applyTheme();
@@ -17350,6 +17554,8 @@ function tutorialSteps(part) {
         'Deleting is not final. Notes and customers go here for 30 days and can be put back — including a customer with all their notes.'),
       step(row('import-csv-btn'),
         'Already have your customers in a spreadsheet? Paste the rows here and each one becomes a customer with their details as their first note.'),
+      step(() => document.getElementById('tidy-addr-row'),   // v2026.12.12-1921
+        'Tidy addresses: Tidy complete addresses rewrites every full customer address the same way — the street line, then “City, BC V1Y 2B3” — keeping street types as typed, with one undo for the lot. Find missing info lists the ones missing a city, province or postal code: Map shows the place so you can read the code, and Enter saves each and moves to the next.'),
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('new-org-email'),

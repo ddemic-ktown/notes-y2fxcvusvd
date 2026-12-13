@@ -1149,6 +1149,19 @@
         </div>
       </div>
 
+      <!-- v2026.12.12-1921: admins only (applyRoleUI + showSettings) -->
+      <div id="tidy-addr-row" class="setting-row setting-list-row" data-staff-only hidden>
+        <h3 class="setting-list-title">Tidy addresses</h3>
+        <p class="muted setting-hint">Puts customers’ addresses in one format: the street line (a unit as “12 - 345 Main Street”), then “City, BC V1Y 2B3”. Street types stay as typed; nothing else in the note changes.</p>
+        <button id="tidy-addr-btn" class="secondary setting-wide-btn" type="button">Tidy complete addresses</button>
+        <p id="tidy-status" class="muted setting-hint"></p>
+        <div class="tidy-find">
+          <button id="tidy-find-btn" class="secondary" type="button">Find missing info</button>
+          <label class="tidy-count">Show <input id="tidy-find-count" class="inv-input" type="number" min="1" max="500" value="20" /> at a time</label>
+        </div>
+        <div id="tidy-list"></div>
+      </div>
+
       <div class="setting-row setting-list-row" data-staff-only>
         <h3 class="setting-list-title">Import customers</h3>
         <p class="muted" style="margin:0 0 8px; font-size:13px;">
