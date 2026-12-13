@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-2229', 'Estimates become visible to the customer when Sent, like invoices; the invoice / estimate number boxes use the full keyboard'],
   ['v2026.12.12-2219', 'Estimates: + → New estimate (or the customer ⋯), numbered E-1001, Draft or Sent, typed labour only, no deposit, visible to the customer from the start; Convert to invoice copies one into a new invoice; they share the Invoices list, with Estimates and Invoices in Filter'],
   ['v2026.12.12-2026', 'Tidy addresses: neater cards — name, address and Map on top, the box full width underneath; no “needs …” text'],
   ['v2026.12.12-1947', 'Tidy addresses: the box starts empty; the row shows the address as the note has it now'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1425', 'The search bar pulses a few times when you arrive at a screen it is filtering, so a forgotten search doesn’t look like missing data'],
   ['v2026.10.12-1421', 'Offline notice now reads “Offline — will sync later” and shows briefly instead of staying on screen: when the connection drops, when the app opens offline, and on each change saved offline'],
   ['v2026.10.12-1143', 'One app-wide “Updating…” message at the bottom while saved data is being checked against the server; replaces the Price Table’s own note'],
-  ['v2026.10.12-1137', 'Price Table rows load when you first open it instead of at every sign-in, with a faint “Updating…” note while saved prices are being checked against the server'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8215,7 +8215,7 @@ function invDuplicate(id) {
     return l;
   });
   const inv = { id: invNewId(), number: src.est ? invEstNextNumber() : invNextNumber(), ...(src.est ? { est: true } : {}), date: ymd(new Date()), customerId: src.customerId || '',
-    customerName: src.customerName || '', po: '', project: src.project || '', shared: !!src.est, lines };
+    customerName: src.customerName || '', po: '', project: src.project || '', shared: false, lines };
   Storage.saveInvoice(inv);
   openInvoice(inv.id);
 }
@@ -8286,7 +8286,7 @@ function newInvoice(opts = {}) {
   const cid = opts.customerId || '';
   const inv = { id: invNewId(), number: opts.est ? invEstNextNumber() : invNextNumber(), date: ymd(new Date()),
     customerId: cid, customerName: cid ? customerCrumbLabel(cid) : '', lines: [] };
-  if (opts.est) { inv.est = true; inv.shared = true; }   // an estimate is visible to the customer from the start
+  if (opts.est) inv.est = true;   // visible to the customer once Sent, like an invoice (v2026.12.12-2229)
   Storage.saveInvoice(inv);
   openInvoice(inv.id, true);
   if (invEdit && cid) invEdit.prefilled = true;   // still dropped if left with no lines
@@ -8531,7 +8531,7 @@ function renderInvoiceEditor() {
     </div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">Invoice #</span>
-        <input id="inv-number" class="inv-input" inputmode="numeric" autocomplete="off" value="${escapeHtml(invNo(d))}" ${dis || (d.rev ? 'disabled' : '')} /></label>
+        <input id="inv-number" class="inv-input" inputmode="text" autocomplete="off" value="${escapeHtml(invNo(d))}" ${dis || (d.rev ? 'disabled' : '')} /></label>
       <label class="inv-field"><span class="inv-label">Date</span>
         <input id="inv-date" class="inv-input" type="date" value="${escapeHtml(d.date || '')}" ${dis} /></label>
     </div>
@@ -17522,7 +17522,7 @@ function tutorialSteps(part) {
         screen: 'invoices',
         setup: goList,
         target: () => document.getElementById('invoices-fab'),
-        text: 'Tap + for a new invoice or a new estimate, then pick the customer (a customer’s own ⋯ menu starts one with them filled in). Invoices number on from your last one; estimates have their own, E-1001 and up. An estimate is Draft or Sent, takes typed labour only, has no deposit, and is visible to the customer from the start.',
+        text: 'Tap + for a new invoice or a new estimate, then pick the customer (a customer’s own ⋯ menu starts one with them filled in). Invoices number on from your last one; estimates have their own, E-1001 and up. An estimate is Draft or Sent, takes typed labour only and has no deposit; like an invoice it becomes visible to the customer once it’s sent.',
       },
       {
         screen: 'invoices',
