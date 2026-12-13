@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1932', 'Tidy addresses: paste the whole address from the map — its street replaces the note’s (keeping the note’s unit), Canada is dropped; a row saves when you leave its box'],
   ['v2026.12.12-1923', 'Tidy addresses: an all-lower-case or all-capitals street becomes “Main St” (directions like N or NW stay capitals), and a unit letter is a capital (12A)'],
   ['v2026.12.12-1921', 'Settings → Tidy addresses: one button tidies every complete customer address (street line, then “City, BC V1Y 2B3”); Find missing info lists the ones missing a city, province or postal code, with a Map button and a box to finish each'],
   ['v2026.12.12-1609', 'Price table: Presets saves and re-applies a filter (missing items and vendors are skipped); the invoice hold menu and note cards no longer select text on a long press; customers don’t get Directions to their own job'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.04-1847', 'Customers who can see hours now also see no-charge time, marked “(no charge)”, with Billable / No charge / Total'],
   ['v2026.10.04-1840', 'Tapping a job opens a menu for everyone: add it to your calendar (Apple on iPhone, Google elsewhere), directions, and Edit for admins; the 📍 pin moved into it'],
   ['v2026.10.03-2159', 'Address, phone and email recognition is stricter and smarter: only lines that clearly are contact info count (suites before or after, city lines joined, extensions, labels), everything else in the note is ignored'],
-  ['v2026.10.03-2145', 'Linking a customer account: search for the customer instead of scrolling a long list'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -3681,7 +3681,25 @@ function tidyAnalyse(body) {
   if (!cp.city) missing.push('city');
   if (!cp.prov) missing.push('province');
   if (!cp.postal) missing.push('postal code');
-  return { kind: 'ok', start: i, len, streetLine, cp, missing };
+  return { kind: 'ok', start: i, len, streetLine, cp, missing, unit: st.unit, label: labelM ? labelM[0] : '' };
+}
+// What was typed or pasted into a Find missing info box → the new street and city lines (v2026.12.12-1932).
+// A whole address pasted from the map wins outright — its street is correct — except that the
+// map never has the unit, so the note's own unit goes in front. Just a city line keeps the note's
+// street. null when nothing usable was found.
+function tidyFromTyped(a, typed) {
+  const t = String(typed || '').replace(/[,\s]*\bCanada\b\.?\s*$/i, '').trim();
+  if (!t) return null;
+  if (/^\d{1,6}[a-z]?\s+\S/i.test(t)) {
+    const st = tidyStreet(t);
+    if (!st) return null;
+    const cp = tidyCityParts(st.rest);
+    if ((!cp.city && !cp.postal) || /\d/.test(cp.city)) return null;
+    return { streetLine: (a.label || '') + (a.unit ? `${a.unit} - ` : '') + `${st.number} ${st.name}`, cityLine: tidyCityLine(cp) };
+  }
+  const cp = tidyCityParts(t);
+  if ((!cp.city && !cp.postal && !cp.prov) || /\d/.test(cp.city)) return null;
+  return { streetLine: a.streetLine, cityLine: tidyCityLine(cp) };
 }
 function tidyBody(body, a, cityLine) {
   const all = String(body || '').split('\n');
@@ -3735,11 +3753,11 @@ function tidyFindMissing() {
         <span class="tidy-street">${escapeHtml(a.streetLine)}</span>
         <span class="tidy-miss muted">needs ${escapeHtml(a.missing.join(', '))}</span>
         <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="_blank" rel="noopener">Map</a>
-        <input class="inv-input tidy-city" value="${escapeHtml(fill)}" placeholder="City, BC V1Y 2B3" autocomplete="off" aria-label="City line for ${escapeHtml(name(c))}" />
+        <input class="inv-input tidy-city" value="${escapeHtml(fill)}" data-orig="${escapeHtml(fill)}" placeholder="Paste the address from the map, or type the city line" autocomplete="off" aria-label="Address for ${escapeHtml(name(c))}: paste it from the map, or type the city line" />
       </div>`;
   }).join('');
   box.innerHTML = (missing.length
-      ? `<p class="muted setting-hint">${Math.min(n, missing.length)} of ${missing.length} still missing something. Type the city line and press Enter to save it and go to the next.</p><div class="tidy-table">${rows}</div>`
+      ? `<p class="muted setting-hint">${Math.min(n, missing.length)} of ${missing.length} still missing something. Paste the address from the map (or type just the city line); it saves when you leave the box, and Enter goes to the next.</p><div class="tidy-table">${rows}</div>`
       : '<p class="muted setting-hint">No addresses are missing a city, province or postal code.</p>')
     + (unreadable.length ? `<p class="muted setting-hint tidy-unread">Couldn't read, fix by hand: ${unreadable.map(({ c, a }) => `${escapeHtml(name(c))} (${escapeHtml(a.reason)})`).join(' · ')}</p>` : '');
   const first = box.querySelector('.tidy-city');
@@ -3756,28 +3774,40 @@ function tidyFindMissing() {
     const nb = e.target.closest('[data-cust]');
     if (nb) showCustomerNotes(nb.dataset.cust);
   });
-  box.addEventListener('keydown', (e) => {
-    const inp = e.target.closest('.tidy-city');
-    if (!inp || e.key !== 'Enter') return;
-    e.preventDefault();
+  // Saves on Enter (then the next row) and when the box loses focus (v2026.12.12-1932); an untouched box saves nothing.
+  const saveRow = (inp, quietIfBad) => {
     const row = inp.closest('[data-note]');
+    if (!row || inp.disabled || row.classList.contains('tidy-done')) return true;
+    if (inp.value === inp.dataset.orig) return true;
     const note = Storage.getNote(row.dataset.note);
-    if (!note) return;
+    if (!note) return true;
     const a = tidyAnalyse(note.body);
-    const typed = inp.value.trim();
-    if (a.kind !== 'ok' || !typed) return;
-    const cp = tidyCityParts(typed);
+    if (a.kind !== 'ok') return true;
+    const got = tidyFromTyped(a, inp.value);
+    if (!got) { if (!quietIfBad || inp.value.trim()) showActionToast('Couldn’t read that address'); return false; }
     const before = note.body;
-    Storage.updateNote(note.id, tidyBody(note.body, a, tidyCityLine(cp) || typed));
+    Storage.updateNote(note.id, tidyBody(note.body, { ...a, streetLine: got.streetLine }, got.cityLine));
     row.classList.add('tidy-done');
-    inp.value = tidyCityLine(cp) || typed;
+    const streetEl = row.querySelector('.tidy-street'); if (streetEl) streetEl.textContent = got.streetLine;
+    inp.value = got.cityLine; inp.dataset.orig = got.cityLine;
     inp.disabled = true;
     showActionToast(`${customerCrumbLabel(note.customerId)} saved — tap to undo`, () => {
       Storage.updateNote(note.id, before);
       row.classList.remove('tidy-done'); inp.disabled = false; inp.focus();
     });
-    const rows = [...box.querySelectorAll('.tidy-city:not(:disabled)')];
+    return true;
+  };
+  box.addEventListener('keydown', (e) => {
+    const inp = e.target.closest('.tidy-city');
+    if (!inp || e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!saveRow(inp, false)) return;
+    const rows = [...box.querySelectorAll('.tidy-city:not(:disabled)')].filter(x => x !== inp);
     if (rows[0]) { rows[0].focus(); rows[0].setSelectionRange(rows[0].value.length, rows[0].value.length); }
+  });
+  box.addEventListener('focusout', (e) => {
+    const inp = e.target.closest('.tidy-city');
+    if (inp) saveRow(inp, true);
   });
 })();
 
