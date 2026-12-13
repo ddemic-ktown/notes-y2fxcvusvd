@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1947', 'Tidy addresses: the box starts empty; the row shows the address as the note has it now'],
   ['v2026.12.12-1943', 'Tidy addresses: Enter saves and opens the next customer’s map; every map opens in one reused tab, and the Map button now showing there is outlined'],
   ['v2026.12.12-1932', 'Tidy addresses: paste the whole address from the map — its street replaces the note’s (keeping the note’s unit), Canada is dropped; a row saves when you leave its box'],
   ['v2026.12.12-1923', 'Tidy addresses: an all-lower-case or all-capitals street becomes “Main St” (directions like N or NW stay capitals), and a unit letter is a capital (12A)'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1137', 'Price Table rows load when you first open it instead of at every sign-in, with a faint “Updating…” note while saved prices are being checked against the server'],
   ['v2026.10.12-1123', 'Uses the database less: rebuilds and setting saves only write what changed, the Price Table no longer re-reads every row on open, and a sign-in race that could unshare notes is fixed'],
   ['v2026.10.04-1847', 'Customers who can see hours now also see no-charge time, marked “(no charge)”, with Billable / No charge / Total'],
-  ['v2026.10.04-1840', 'Tapping a job opens a menu for everyone: add it to your calendar (Apple on iPhone, Google elsewhere), directions, and Edit for admins; the 📍 pin moved into it'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -3745,15 +3745,14 @@ function tidyFindMissing() {
   });
   const name = (c) => customerCrumbLabel(c.id);
   const rows = missing.slice(0, n).map(({ c, note, a }) => {
-    const pre = tidyCityLine(a.cp);
-    const fill = pre + (pre && !a.cp.postal ? ' ' : '');
+    const pre = tidyCityLine(a.cp);   // shown beside the street; the box starts empty (v2026.12.12-1947)
     const q = [a.streetLine.replace(CONTACT_LABEL_RE, ''), a.cp.city, a.cp.prov].filter(Boolean).join(', ');
     return `<div class="tidy-row" data-note="${escapeHtml(note.id)}">
         <button type="button" class="inv-link tidy-name" data-cust="${escapeHtml(c.id)}">${escapeHtml(name(c))}</button>
-        <span class="tidy-street">${escapeHtml(a.streetLine)}</span>
+        <span class="tidy-street">${escapeHtml(a.streetLine + (pre ? ', ' + pre : ''))}</span>
         <span class="tidy-miss muted">needs ${escapeHtml(a.missing.join(', '))}</span>
         <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="jp-tidy-map">Map</a>
-        <input class="inv-input tidy-city" value="${escapeHtml(fill)}" data-orig="${escapeHtml(fill)}" placeholder="Paste the address from the map, or type the city line" autocomplete="off" aria-label="Address for ${escapeHtml(name(c))}: paste it from the map, or type the city line" />
+        <input class="inv-input tidy-city" value="" data-orig="" placeholder="Paste the address from the map, or type the city line" autocomplete="off" aria-label="Address for ${escapeHtml(name(c))}: paste it from the map, or type the city line" />
       </div>`;
   }).join('');
   box.innerHTML = (missing.length
@@ -3761,7 +3760,7 @@ function tidyFindMissing() {
       : '<p class="muted setting-hint">No addresses are missing a city, province or postal code.</p>')
     + (unreadable.length ? `<p class="muted setting-hint tidy-unread">Couldn't read, fix by hand: ${unreadable.map(({ c, a }) => `${escapeHtml(name(c))} (${escapeHtml(a.reason)})`).join(' · ')}</p>` : '');
   const first = box.querySelector('.tidy-city');
-  if (first) { first.focus(); first.setSelectionRange(first.value.length, first.value.length); }
+  if (first) first.focus();
 }
 (() => {
   const b1 = document.getElementById('tidy-addr-btn');
@@ -3798,7 +3797,7 @@ function tidyFindMissing() {
     const before = note.body;
     Storage.updateNote(note.id, tidyBody(note.body, { ...a, streetLine: got.streetLine }, got.cityLine));
     row.classList.add('tidy-done');
-    const streetEl = row.querySelector('.tidy-street'); if (streetEl) streetEl.textContent = got.streetLine;
+    const streetEl = row.querySelector('.tidy-street'); if (streetEl) streetEl.textContent = `${got.streetLine}, ${got.cityLine}`;
     inp.value = got.cityLine; inp.dataset.orig = got.cityLine;
     inp.disabled = true;
     showActionToast(`${customerCrumbLabel(note.customerId)} saved — tap to undo`, () => {
