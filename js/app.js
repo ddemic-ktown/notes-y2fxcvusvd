@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-2219', 'Estimates: + → New estimate (or the customer ⋯), numbered E-1001, Draft or Sent, typed labour only, no deposit, visible to the customer from the start; Convert to invoice copies one into a new invoice; they share the Invoices list, with Estimates and Invoices in Filter'],
   ['v2026.12.12-2026', 'Tidy addresses: neater cards — name, address and Map on top, the box full width underneath; no “needs …” text'],
   ['v2026.12.12-1947', 'Tidy addresses: the box starts empty; the row shows the address as the note has it now'],
   ['v2026.12.12-1943', 'Tidy addresses: Enter saves and opens the next customer’s map; every map opens in one reused tab, and the Map button now showing there is outlined'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1421', 'Offline notice now reads “Offline — will sync later” and shows briefly instead of staying on screen: when the connection drops, when the app opens offline, and on each change saved offline'],
   ['v2026.10.12-1143', 'One app-wide “Updating…” message at the bottom while saved data is being checked against the server; replaces the Price Table’s own note'],
   ['v2026.10.12-1137', 'Price Table rows load when you first open it instead of at every sign-in, with a faint “Updating…” note while saved prices are being checked against the server'],
-  ['v2026.10.12-1123', 'Uses the database less: rebuilds and setting saves only write what changed, the Price Table no longer re-reads every row on open, and a sign-in race that could unshare notes is fixed'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7841,7 +7841,7 @@ function invTotals(inv) {
   const gst = invRound(subtotal * INV_GST_RATE);
   const total = invRound(subtotal + gst);
   // Deposit (v2026.12.12-0006): what was paid ahead, GST included — it comes off the total.
-  const deposit = invRound(Math.max(0, invVal(inv.deposit)));
+  const deposit = inv.est ? 0 : invRound(Math.max(0, invVal(inv.deposit)));   // none on an estimate (v2026.12.12-2219)
   return { subtotal, gst, total, deposit, balance: invRound(total - deposit) };
 }
 function invCardAmount(i) {   // with a deposit, the list shows what's still owed (v2026.12.12-0006)
@@ -7854,7 +7854,7 @@ function invDateLabel(s) {
 }
 // Next number: one past the highest number used so far (digits only), else 1001.
 function invNextNumber() {
-  const nums = Storage.listInvoices()
+  const nums = Storage.listInvoices().filter(i => !i.est)   // estimates have their own numbers (v2026.12.12-2219)
     .map(i => parseInt(String(i.number || '').replace(/\D+/g, ''), 10))
     .filter(Number.isFinite);
   // Settings → Invoices → Next invoice number (v2026.12.07-0450): continue from QuickBooks.
@@ -7872,21 +7872,31 @@ function invCanEdit() { return isAdminRole(); }
 function invLocked(d) { return !!d && ['sent', 'paid', 'void'].includes(d.status || ''); }
 function invCanEditLines() { return invCanEdit() && !(invEdit && invLocked(invEdit.data)); }
 // The number as shown and printed: the base number, plus "RevN" on a revision.
-function invNo(d) { return !d ? '' : (d.rev ? `${d.number || ''} Rev${d.rev}` : String(d.number || '')); }
+function invNo(d) { if (!d) return ''; const n = (d.est ? 'E-' : '') + String(d.number || ''); return d.rev ? `${n} Rev${d.rev}` : n; }
+// ESTIMATES (v2026.12.12-2219) are invoice records with est: true — same lines, Preview, PDF, Email, lock and
+// Revise — but their own E- numbers, only Draft and Sent, typed labour only (no calendar hours), no
+// deposit, and visible to the customer from the start. "Estimate E-1001" / "INV 1042" in messages.
+function invRef(d) { return `${d && d.est ? 'Estimate' : 'INV'} ${invNo(d) || '—'}`; }
+function invEstNextNumber() {
+  const nums = Storage.listInvoices().filter(i => i.est).map(i => parseInt(String(i.number || '').replace(/\D+/g, ''), 10)).filter(Number.isFinite);
+  return String(nums.length ? Math.max(...nums) + 1 : 1001);
+}
 function invLockBarHtml(d) {
   const st = invStatus(d);
   if (st === 'void') {
     const r = d.replacedBy ? Storage.getInvoice(d.replacedBy) : null;
-    return `<div class="inv-lock-bar inv-lock-void">Void${r ? ` — replaced by INV ${escapeHtml(invNo(r))} <button type="button" class="inv-link" data-open-inv="${escapeHtml(r.id)}">Open</button>` : ''}</div>`;
+    return `<div class="inv-lock-bar inv-lock-void">Void${r ? ` — replaced by ${escapeHtml(invRef(r))} <button type="button" class="inv-link" data-open-inv="${escapeHtml(r.id)}">Open</button>` : ''}</div>`;
   }
-  if (!invLocked(d)) return d.rev ? `<div class="inv-lock-bar inv-lock-rev">Revision ${d.rev} of INV ${escapeHtml(String(d.number || ''))} — the earlier one is void</div>` : '';
-  return `<div class="inv-lock-bar">${escapeHtml(INV_STATUS_LABEL[st] || '')} — locked${st !== 'paid' && invCanEdit() ? ' <button type="button" class="primary inv-revise-btn" id="inv-revise-btn">Revise</button>' : ''}</div>`;
+  if (!invLocked(d)) return d.rev ? `<div class="inv-lock-bar inv-lock-rev">Revision ${d.rev} of ${escapeHtml(invRef({ ...d, rev: 0 }))} — the earlier one is void</div>` : '';
+  return `<div class="inv-lock-bar">${escapeHtml(INV_STATUS_LABEL[st] || '')}${d.est ? ' estimate' : ''} — locked${st !== 'paid' && invCanEdit() ? ' <button type="button" class="primary inv-revise-btn" id="inv-revise-btn">Revise</button>' : ''}</div>`;
 }
 // The status picker: a sent or paid invoice can't go back to Not sent (that's what Revise is for);
 // a void one shows Void and nothing else.
 function invStatusOptions(d) {
   const cur = invStatus(d);
   if (cur === 'void') return '<option value="void" selected>Void</option>';
+  if (d.est) return (d.status === 'sent' ? '' : `<option value="notsent"${cur === 'notsent' ? ' selected' : ''}>Draft</option>`)
+    + `<option value="sent"${cur === 'sent' ? ' selected' : ''}>Sent</option>`;   // estimates: Draft or Sent (v2026.12.12-2219)
   const sentBefore = ['sent', 'paid'].includes(d.status || '');
   return INV_STATUS.filter(([k]) => !(sentBefore && k === 'notsent'))
     .map(([k, l]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${l}</option>`).join('');
@@ -7897,7 +7907,7 @@ function invRevise() {
   const now = new Date().toISOString();
   const orig = JSON.parse(JSON.stringify(invEdit.data));
   const base = String(orig.number || '');
-  const rev = Math.max(0, ...Storage.listInvoices().filter(i => String(i.number || '') === base).map(i => Number(i.rev) || 0)) + 1;
+  const rev = Math.max(0, ...Storage.listInvoices().filter(i => String(i.number || '') === base && !!i.est === !!orig.est).map(i => Number(i.rev) || 0)) + 1;
   const copy = JSON.parse(JSON.stringify(orig));
   copy.id = invNewId(); copy.rev = rev; copy.revOf = orig.id; copy.date = ymd(new Date());
   copy.status = 'notsent'; copy.shared = false; copy.custCopy = false; copy.revDraft = true;
@@ -7910,7 +7920,7 @@ function invRevise() {
   Storage.saveInvoice(copy);
   navReplaceNext = true;   // the revision takes the original's Back step
   try { openInvoice(copy.id); } finally { navReplaceNext = false; }
-  showActionToast(`Now INV ${invNo(copy)} — INV ${base} is void. Tap to undo`, () => invUndoRevise(copy.id), 8000);
+  showActionToast(`Now ${invRef(copy)} — ${invRef({ ...orig, rev: orig.rev })} is void. Tap to undo`, () => invUndoRevise(copy.id), 8000);
 }
 // Undo a revision, or drop one left untouched: the copy goes, the original comes back as it was.
 function invUndoRevise(copyId, quiet = false) {
@@ -7930,7 +7940,7 @@ function invUndoRevise(copyId, quiet = false) {
   } else if (openHere) showInvoices();
   const lv = document.getElementById('invoices-view');
   if (lv && lv.classList.contains('active')) renderInvoicesList();
-  if (quiet) showActionToast(`No changes — INV ${(o && o.number) || ''} is back as it was`, null, 3500);
+  if (quiet) showActionToast(`No changes — ${o ? invRef(o) : ''} is back as it was`, null, 3500);
 }
 // Earlier versions a revision replaced, newest first.
 function invRevChain(d) {
@@ -7992,7 +8002,7 @@ function renderInvoicesList() {
   if (isCustomerRole()) {
     const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
     box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
-        <div class="inv-card-top"><span>INV ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.balance ? i.balance + ' due' : (i.total || ''))}</span></div>
+        <div class="inv-card-top"><span>${i.kind === 'estimate' ? 'Estimate' : 'INV'} ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.balance ? i.balance + ' due' : (i.total || ''))}</span></div>
         <div class="inv-card-sub">${i.paid ? invStatusTag('paid') + ' ' : ''}${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
       </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
     box.querySelectorAll('[data-cinv]').forEach(c => c.addEventListener('click', () => {
@@ -8008,15 +8018,19 @@ function renderInvoicesList() {
   const list = Storage.listInvoices().filter(i => exact
     ? (exactIds.has(i.customerId) || String(i.customerName || '').toLowerCase() === exact.trim())
     : (!q || [invNo(i), i.customerName, invDateLabel(i.date)].join(' ').toLowerCase().includes(q)))
-    .filter(i => sf.size ? sf.has(invStatus(i)) : invStatus(i) !== 'void');   // Void hidden unless asked for (v2026.12.12-1224)
+    .filter(i => {
+      const kinds = [...sf].filter(k => k.startsWith('k-')), sts = [...sf].filter(k => !k.startsWith('k-'));
+      if (kinds.length && !kinds.includes(i.est ? 'k-est' : 'k-inv')) return false;
+      return sts.length ? sts.includes(invStatus(i)) : invStatus(i) !== 'void';
+    });   // Void hidden unless asked for (v2026.12.12-1224)
   if (!list.length) {
     box.innerHTML = `<p class="empty-state">${q ? 'No invoices match.'
       : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
     return;
   }
   box.innerHTML = list.map(i => `<article class="note-card inv-card${i.status === 'void' ? ' inv-card-void' : ''}" data-inv="${escapeHtml(i.id)}">
-      <div class="inv-card-top"><span>INV ${escapeHtml(invNo(i) || '—')}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
-      <div class="inv-card-sub">${invStatusTag(invStatus(i))} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
+      <div class="inv-card-top"><span>${escapeHtml(invRef(i))}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
+      <div class="inv-card-sub">${i.est ? '<span class="inv-status inv-st-est">Estimate</span> ' : ''}${invStatusTag(invStatus(i), i.est)} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
   box.querySelectorAll('.inv-card').forEach(c => {
     c.addEventListener('click', () => { if (Date.now() - invHoldAt < 600) return; openInvoice(c.dataset.inv); });
@@ -8045,10 +8059,10 @@ const INV_STATUS = [['notsent', 'Not sent'], ['sent', 'Sent'], ['paid', 'Paid'],
 const INV_STATUS_LABEL = Object.fromEntries([...INV_STATUS, ['void', 'Void']]);   // Void (v2026.12.12-1224) is never picked by hand
 function invStatus(inv) {
   const s = (inv && inv.status) || 'notsent';
-  if (s === 'sent' && inv.sentAt && Date.now() - Date.parse(inv.sentAt) >= 14 * 86400000) return 'late';
+  if (s === 'sent' && !inv.est && inv.sentAt && Date.now() - Date.parse(inv.sentAt) >= 14 * 86400000) return 'late';   // an estimate is never late
   return INV_STATUS_LABEL[s] ? s : 'notsent';
 }
-function invStatusTag(st) { return `<span class="inv-status inv-st-${st}">${escapeHtml(INV_STATUS_LABEL[st] || '')}</span>`; }
+function invStatusTag(st, est) { return `<span class="inv-status inv-st-${st}">${escapeHtml(est && st === 'notsent' ? 'Draft' : (INV_STATUS_LABEL[st] || ''))}</span>`; }
 function invApplyStatus(d, st, how = 'manual', extra = null) {
   const at = new Date().toISOString();
   // Becoming Sent makes it Visible to customer (v2026.12.12-0006) — once, on the change; untick it after if you like.
@@ -8111,14 +8125,15 @@ function invStatusHistoryHtml(d) {
     rows.unshift({ st: 'late', at: new Date(Date.parse(d.sentAt) + 14 * 86400000).toISOString(), note: '14 days after it was sent' });
   const chain = invRevChain(d);   // v2026.12.12-1224
   const prevHtml = chain.length ? `<div class="inv-label inv-hist-gap">Replaces</div>` + chain.map(p =>
-    `<div class="inv-hist-row">${invStatusTag(invStatus(p))}<span>INV ${escapeHtml(invNo(p))}</span><span class="muted">${escapeHtml(invDateLabel(p.date))}</span><button type="button" class="inv-link" data-view-inv="${escapeHtml(p.id)}">View</button></div>`).join('') : '';
+    `<div class="inv-hist-row">${invStatusTag(invStatus(p), p.est)}<span>${escapeHtml(invRef(p))}</span><span class="muted">${escapeHtml(invDateLabel(p.date))}</span><button type="button" class="inv-link" data-view-inv="${escapeHtml(p.id)}">View</button></div>`).join('') : '';
   if (!rows.length) return '<p class="muted setting-hint">No changes yet.</p>' + prevHtml;
-  return rows.map(r => `<div class="inv-hist-row">${invStatusTag(r.st)}<span>${escapeHtml(formatDateTime(r.at))}</span><span class="muted">${escapeHtml(r.note)}</span></div>`).join('') + prevHtml;
+  return rows.map(r => `<div class="inv-hist-row">${invStatusTag(r.st, d.est)}<span>${escapeHtml(formatDateTime(r.at))}</span><span class="muted">${escapeHtml(r.note)}</span></div>`).join('') + prevHtml;
 }
 // From anywhere: the open invoice, or a saved one (its customer copy kept in step).
 function invSetStatusById(id, st, how = 'manual') {
   if (!id || !invCanEdit() || !INV_STATUS_LABEL[st] || st === 'void') return;
   { const cur = (invEdit && invEdit.id === id) ? invEdit.data : Storage.getInvoice(id);   // v2026.12.12-1224
+    if (cur && cur.est && ['paid', 'late'].includes(st)) return;   // an estimate is Draft or Sent (v2026.12.12-2219)
     if (cur && (cur.status === 'void' || (st === 'notsent' && ['sent', 'paid'].includes(cur.status || '')))) { showActionToast(cur.status === 'void' ? 'A void invoice stays void' : 'Use Revise to change a sent invoice'); return; } }
   if (invEdit && invEdit.id === id) {
     const wasLocked = invLocked(invEdit.data);
@@ -8152,7 +8167,10 @@ function invRenderStatusFilterBtns() {
 function invOpenStatusFilter() {
   const f = invStatusFilter();
   invPickOpen('Filter invoices', 'Show', '<p class="muted setting-hint">Show only invoices that are:</p>'
-    + [...INV_STATUS, ['void', 'Void']].map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${invStatusTag(k)}</span></label>`).join(''), null);
+    + `<p class="muted setting-hint">Estimates or invoices:</p>`   // v2026.12.12-2219
+    + [['k-est', 'Estimates'], ['k-inv', 'Invoices']].map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${l}</span></label>`).join('')
+    + `<p class="muted setting-hint">Status:</p>`
+    + [...INV_STATUS, ['void', 'Void']].map(([k, l]) => `<label class="cal-filter-row"><input type="checkbox" data-st="${k}"${f.has(k) ? ' checked' : ''} /><span>${k === 'notsent' ? '<span class="inv-status inv-st-notsent">Not sent / Draft</span>' : invStatusTag(k)}</span></label>`).join(''), null);
   invPickOk = () => {
     const picked = [...document.querySelectorAll('#inv-pick-body input[data-st]:checked')].map(cb => cb.dataset.st);
     try { localStorage.setItem('na-inv-status-filter', JSON.stringify(picked)); } catch (e) {}
@@ -8168,14 +8186,19 @@ function invOpenCardMenu(id) {
   invCardOpenedAt = Date.now();
   try { window.getSelection()?.removeAllRanges(); } catch (e) {}
   invMenuId = id;
-  document.getElementById('inv-card-title').textContent = `INV ${invNo(inv) || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
+  document.getElementById('inv-card-title').textContent = `${invRef(inv)}${inv.customerName ? ' · ' + inv.customerName : ''}`;
   document.getElementById('inv-card-dup').hidden = !invCanEdit();
+  { const cv = document.getElementById('inv-card-convert'); if (cv) cv.hidden = !inv.est || !invCanEdit() || inv.status === 'void'; }   // v2026.12.12-2219
   document.getElementById('inv-card-del').hidden = !invCanEdit();
   const stBox = document.getElementById('inv-card-status');   // v2026.12.11-2308
   if (stBox) {
     stBox.hidden = !invCanEdit();
     const cur = invStatus(inv);
-    stBox.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('active', b.dataset.st === cur));
+    stBox.querySelectorAll('[data-st]').forEach(b => {
+      b.classList.toggle('active', b.dataset.st === cur);
+      b.hidden = !!inv.est && ['paid', 'late'].includes(b.dataset.st);   // an estimate: Draft or Sent
+      if (b.dataset.st === 'notsent') b.textContent = inv.est ? 'Draft' : 'Not sent';
+    });
   }
   m.hidden = false;
 }
@@ -8191,8 +8214,8 @@ function invDuplicate(id) {
     else delete l.hrs;
     return l;
   });
-  const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: src.customerId || '',
-    customerName: src.customerName || '', po: '', project: src.project || '', shared: false, lines };
+  const inv = { id: invNewId(), number: src.est ? invEstNextNumber() : invNextNumber(), ...(src.est ? { est: true } : {}), date: ymd(new Date()), customerId: src.customerId || '',
+    customerName: src.customerName || '', po: '', project: src.project || '', shared: !!src.est, lines };
   Storage.saveInvoice(inv);
   openInvoice(inv.id);
 }
@@ -8212,7 +8235,7 @@ function invDeleteWithUndo(id) {
     Storage.saveInvoice(v);
     const lv0 = document.getElementById('invoices-view');
     if (lv0 && lv0.classList.contains('active')) renderInvoicesList();
-    showActionToast(`INV ${invNo(kept)} is void — tap to undo`, () => {
+    showActionToast(`${invRef(kept)} is void — tap to undo`, () => {
       Storage.restoreInvoice(kept);
       if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
       const lv = document.getElementById('invoices-view');
@@ -8225,7 +8248,7 @@ function invDeleteWithUndo(id) {
   if (kept.custCopy) Storage.deleteCustInvoice(kept.id);
   const v = document.getElementById('invoices-view');
   if (v && v.classList.contains('active')) renderInvoicesList();
-  showActionToast(`INV ${invNo(kept)} deleted — tap to undo`, () => {
+  showActionToast(`${invRef(kept)} deleted — tap to undo`, () => {
     Storage.restoreInvoice(kept);
     if (kept.custCopy && kept.shared && kept.customerId) Storage.saveCustInvoice(kept.id, invCustCopy(kept));
     const lv = document.getElementById('invoices-view');
@@ -8237,6 +8260,7 @@ function invDeleteWithUndo(id) {
   on('inv-card-close', invCloseCardMenu);
   on('inv-card-pdf', () => { const id = invMenuId; invCloseCardMenu(); const inv = Storage.getInvoice(id); if (inv) invPreview(invPrintModel(inv), inv); });   // Preview (v2026.12.11-2233)
   on('inv-card-dup', () => { const id = invMenuId; invCloseCardMenu(); invDuplicate(id); });
+  on('inv-card-convert', () => { const id = invMenuId; invCloseCardMenu(); invConvert(id); });   // v2026.12.12-2219
   const stBox = document.getElementById('inv-card-status');   // v2026.12.11-2308
   if (stBox) stBox.addEventListener('click', (e) => {
     const b = e.target.closest('[data-st]');
@@ -8256,11 +8280,34 @@ function invDeleteWithUndo(id) {
   if (m) m.addEventListener('click', (e) => { if (Date.now() - invCardOpenedAt < 500) { e.stopPropagation(); e.preventDefault(); } }, true);   // v2026.12.12-1609
   if (m) m.addEventListener('click', (e) => { if (e.target === m) invCloseCardMenu(); });
 })();
-function newInvoice() {
+// opts (v2026.12.12-2219): est — an estimate; customerId — already chosen (from a customer's ⋯ menu).
+function newInvoice(opts = {}) {
   if (!invCanEdit()) return;
-  const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: '', customerName: '', lines: [] };
+  const cid = opts.customerId || '';
+  const inv = { id: invNewId(), number: opts.est ? invEstNextNumber() : invNextNumber(), date: ymd(new Date()),
+    customerId: cid, customerName: cid ? customerCrumbLabel(cid) : '', lines: [] };
+  if (opts.est) { inv.est = true; inv.shared = true; }   // an estimate is visible to the customer from the start
   Storage.saveInvoice(inv);
   openInvoice(inv.id, true);
+  if (invEdit && cid) invEdit.prefilled = true;   // still dropped if left with no lines
+}
+// Convert to invoice (v2026.12.12-2219): everything copied into a NEW invoice — next invoice number, today,
+// Not sent, not visible. The estimate stays as it was; no link is kept.
+function invConvert(id) {
+  if (!invCanEdit()) return;
+  if (invEdit && invEdit.id === id) invFlush();
+  const src = Storage.getInvoice(id);
+  if (!src || !src.est) return;
+  const lines = JSON.parse(JSON.stringify(src.lines || [])).map(l => {
+    l.id = invNewId();
+    if (l.kind === 'group') l.items = (l.items || []).map(it => ({ ...it, id: invNewId() }));
+    return l;
+  });
+  const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: src.customerId || '',
+    customerName: src.customerName || '', po: src.po || '', project: src.project || '', shared: false, lines };
+  Storage.saveInvoice(inv);
+  openInvoice(inv.id);
+  showActionToast(`${invRef(src)} copied into ${invRef(inv)}`, null, 4000);
 }
 
 // ---- the editor ----
@@ -8414,7 +8461,7 @@ function invLeave() {
   if (!invEdit) return;
   invFlush();
   const d = invEdit.data;
-  if (invEdit.isNew && invCanEdit() && !d.customerId && !(d.lines || []).length) Storage.deleteInvoice(invEdit.id);
+  if (invEdit.isNew && invCanEdit() && (!d.customerId || invEdit.prefilled) && !(d.lines || []).length) Storage.deleteInvoice(invEdit.id);
   // A revision left without a single change uses up no number (v2026.12.12-1224).
   if (d.revDraft && d.revOf && invCanEdit()) { const cid = invEdit.id; invEdit = null; invUndoRevise(cid, true); return; }
   invEdit = null;
@@ -8462,7 +8509,8 @@ function renderInvoiceEditor() {
   const delBtn = document.getElementById('inv-delete-btn');
   if (delBtn) delBtn.hidden = !invCanEdit() || d.status === 'void';
   applyLabourColours(); renderInvKey();   // v2026.12.12-0801
-  { const cb = document.getElementById('inv-desc-box-btn'); if (cb) cb.hidden = ro; }   // v2026.12.12-0659   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
+  { const cb = document.getElementById('inv-desc-box-btn'); if (cb) cb.hidden = ro; }
+  { const cv = document.getElementById('inv-convert-btn'); if (cv) cv.hidden = !d.est || !invCanEdit() || d.status === 'void'; }   // v2026.12.12-2219   // v2026.12.12-0659   // the ⋯ menu stays for the view switch (v2026.12.07-0516)
   const dis = ro ? 'disabled' : '';
   document.getElementById('inv-fields').innerHTML = `${invLockBarHtml(d)}
     <div class="inv-field">
@@ -8478,7 +8526,7 @@ function renderInvoiceEditor() {
       <div class="inv-status-line">
         <select id="inv-status" class="inv-input inv-status-sel" ${roMeta ? 'disabled' : ''}>${invStatusOptions(d)}</select>
         <button type="button" class="inv-link" id="inv-status-hist-btn">History</button>
-        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${roMeta ? 'disabled' : ''} /><span>Invoice visible to customer</span></label>
+        <label class="inv-share-inline"><input type="checkbox" id="inv-shared" ${d.shared ? 'checked' : ''} ${roMeta ? 'disabled' : ''} /><span>${d.est ? 'Estimate' : 'Invoice'} visible to customer</span></label>
       </div>
     </div>
     <div class="inv-field-row">
@@ -8500,7 +8548,7 @@ function renderInvoiceEditor() {
     depIn.value = d.deposit === null || d.deposit === undefined || d.deposit === '' ? '' : String(d.deposit);
     depIn.disabled = ro;
     const row = depIn.closest('.inv-deposit-row');
-    if (row) row.hidden = ro && !invVal(d.deposit);
+    if (row) row.hidden = !!d.est || (ro && !invVal(d.deposit));
   }
   [['inv-po', 'po'], ['inv-project', 'project']].forEach(([id, k]) => {
     const el = document.getElementById(id);
@@ -8544,7 +8592,7 @@ function renderInvoiceEditor() {
     if (b && document.activeElement !== num) b.hidden = true;
   }, 150));
   num.addEventListener('input', () => {
-    d.number = num.value.trim();
+    d.number = d.est ? num.value.trim().replace(/^E\s*-?\s*/i, '') : num.value.trim();
     renderCrumbs('crumbs-invoice', [{ label: 'Home', go: 'home' }, { label: 'Invoices', go: 'invoices' },
       { label: `INV ${d.number || '—'}` }]);
     renderInvPrev();
@@ -8581,11 +8629,11 @@ function renderInvCustResults(term) {
 function renderInvPrev() {
   if (!invEdit) return;
   const d = invEdit.data;
-  const others = Storage.listInvoices().filter(i => i.id !== invEdit.id);
+  const others = Storage.listInvoices().filter(i => i.id !== invEdit.id && !!i.est === !!d.est);   // invoices and estimates number apart (v2026.12.12-2219)
   const warn = document.getElementById('inv-number-warn');
   const dupe = d.number && !d.rev ? others.find(i => String(i.number) === String(d.number)) : null;   // a revision shares its base number (v2026.12.12-1224)
   warn.hidden = !dupe;
-  if (dupe) warn.textContent = `INV ${dupe.number} is already used (${dupe.customerName || 'no customer'}, ${invDateLabel(dupe.date)}).`;
+  if (dupe) warn.textContent = `${invRef({ ...dupe, rev: 0 })} is already used (${dupe.customerName || 'no customer'}, ${invDateLabel(dupe.date)}).`;
   const box = document.getElementById('inv-prev');
   if (!others.length) { box.innerHTML = ''; return; }
   // Highest number first (v2026.12.11-2320), so the next free one is plain to see.
@@ -8594,7 +8642,7 @@ function renderInvPrev() {
   const showAll = box.dataset.all === '1';
   const rows = (showAll ? others : others.slice(0, 5)).map(i =>
     `<div class="inv-prev-row"><span>${escapeHtml(invNo(i) || '—')}</span><span>${escapeHtml(invDateLabel(i.date))}</span><span>${escapeHtml(i.customerName || '')}</span></div>`).join('');
-  box.innerHTML = `<div class="inv-label">Earlier invoices</div>${rows}`
+  box.innerHTML = `<div class="inv-label">Earlier ${d.est ? 'estimates' : 'invoices'}</div>${rows}`
     + (others.length > 5 ? `<button type="button" class="inv-link" id="inv-prev-more">${showAll ? 'Show fewer' : `Show all ${others.length}`}</button>` : '');
   const more = document.getElementById('inv-prev-more');
   if (more) {
@@ -9274,7 +9322,14 @@ function invEndDrag(drop) {
     if (dd) dd.hidden = true;
     invEmail(null);
   });
-  on('invoices-fab', 'click', () => newInvoice());
+  // The list's + (v2026.12.12-2219): New invoice or New estimate.
+  on('invoices-fab', 'click', (e) => { e.stopPropagation(); const m = document.getElementById('invoices-fab-menu'); if (m) m.hidden = !m.hidden; });
+  on('invoices-fab-menu', 'click', (e) => {
+    const b = e.target.closest('[data-new]'); if (!b) return;
+    document.getElementById('invoices-fab-menu').hidden = true;
+    newInvoice({ est: b.dataset.new === 'est' });
+  });
+  on('inv-convert-btn', 'click', () => { if (invEdit) invConvert(invEdit.id); });
   on('invoices-search', 'input', (e) => { invSearch = e.target.value; renderInvoicesList(); });
   on('inv-pdf-btn', 'click', () => invCreatePdf());
   on('inv-rows-toggle', 'click', () => {   // v2026.12.09-2220
@@ -9314,8 +9369,8 @@ async function invEmail(d) {
   const look = await invLoadLook();
   const who = d.customerId ? customerCrumbLabel(d.customerId) : (d.customerName || '');
   const fill = (t) => String(t || '').replace(/\{name\}/gi, who).replace(/\{number\}/gi, invNo(d));
-  const subject = fill(raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
-  const body = fill(raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
+  const subject = fill(d.est ? (raw.estEmailSubject === undefined ? EST_EMAIL_SUBJECT : raw.estEmailSubject) : (raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject));
+  const body = fill(d.est ? (raw.estEmailBody === undefined ? EST_EMAIL_BODY : raw.estEmailBody) : (raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody));
   const all = invCustomerEmails(d);
   const to = all[0] || '';
   const always = String(raw.emailCc || '').split(/[\s,;]+/).filter(x => /@/.test(x));
@@ -9496,7 +9551,7 @@ function invAllItems(inv) {
 function invDefaultRate(type, customerId, exceptId) {
   if (customerId) {
     const prev = Storage.listInvoices()
-      .filter(i => i.customerId === customerId && i.id !== exceptId && i.status !== 'void')
+      .filter(i => i.customerId === customerId && i.id !== exceptId && i.status !== 'void' && !i.est)
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
     for (const inv of prev) {
       const hit = invAllItems(inv).find(l => l.hrs && l.hrs.type === type && l.price !== null && l.price !== undefined && l.price !== '');
@@ -9509,7 +9564,7 @@ function invDefaultRate(type, customerId, exceptId) {
 function invBilledHours() {
   const map = new Map();
   const add = (inv, label) => invAllItems(inv).forEach(it => { if (it.hrs && it.hrs.jobId) map.set(`${it.hrs.jobId}|${it.hrs.ci}`, label); });
-  Storage.listInvoices().forEach(inv => { if (inv.status !== 'void' && (!invEdit || inv.id !== invEdit.id)) add(inv, `INV ${invNo(inv) || '—'}`); });   // void never counts (v2026.12.12-1224)
+  Storage.listInvoices().forEach(inv => { if (inv.status !== 'void' && !inv.est && (!invEdit || inv.id !== invEdit.id)) add(inv, invRef(inv)); });   // void never counts (v2026.12.12-1224)
   if (invEdit) add(invEdit.data, 'this invoice');
   return map;
 }
@@ -9609,15 +9664,15 @@ async function invOpenHours() {
         <select id="inv-man-type" class="inv-input">${invRateTypes().map(t => `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join('')}</select>
         <input id="inv-man-hrs" class="inv-input" inputmode="decimal" placeholder="Hours" autocomplete="off" />
       </div>
-    </div>
+    </div>${d.est ? '<p class="muted setting-hint">An estimate takes typed hours — calendar hours are for invoices.</p>' : `
     <span class="inv-label inv-set-gap">From the calendar</span>
-    <div id="inv-hrs-cal"><p class="muted setting-hint">${d.customerId ? 'Loading the last 12 months…' : 'Choose a customer to see their calendar hours.'}</p></div>`, null);
+    <div id="inv-hrs-cal"><p class="muted setting-hint">${d.customerId ? 'Loading the last 12 months…' : 'Choose a customer to see their calendar hours.'}</p></div>`}`, null);
   let rows = [];
   const calBox = document.getElementById('inv-hrs-cal');
   invPickOk = () => {
     const ty = document.getElementById('inv-man-type').value;
     const h = Number(String(document.getElementById('inv-man-hrs').value || '').replace(/[^\d.]/g, ''));
-    const picked = [...calBox.querySelectorAll('input[data-i]:checked')].map(cb => rows[+cb.dataset.i])
+    const picked = (calBox ? [...calBox.querySelectorAll('input[data-i]:checked')] : []).map(cb => rows[+cb.dataset.i])
       .sort((a, b) => a.j.date.localeCompare(b.j.date) || a.c.name.localeCompare(b.c.name));
     if (!(h > 0) && !picked.length) return false;
     const rt = invRates();
@@ -9640,7 +9695,7 @@ async function invOpenHours() {
     renderInvLines();
     invChanged();
   };
-  if (!d.customerId) return;
+  if (!d.customerId || d.est) return;
   const now = new Date();
   await ensureJobsForRange({ from: new Date(now.getFullYear(), now.getMonth() - 11, 1), to: now });
   if (!invPickIsOpen() || !invEdit) return;
@@ -9983,7 +10038,8 @@ function invPrintModel(d) {
   const clean = rows.map(r => (r.q === undefined ? r : { qty: String(invRound(r.q)), desc: r.desc, um: r.um, unit: invMoney2(r.u), amount: invMoney2(r.a) }));
   const t = invTotals(d);
   return {
-    number: invNo(d), date: d.date || '', po: d.po || '', project: d.project || '',
+    number: invNo(d), date: d.date || '',
+    kind: d.est ? 'estimate' : 'invoice', title: d.est ? 'Estimate' : 'Invoice', numLabel: d.est ? 'Estimate #' : 'Invoice #', toLabel: d.est ? 'Estimate For' : 'Invoice To',   // v2026.12.12-2219 po: d.po || '', project: d.project || '',
     customerName: d.customerName || '', billTo: invBillTo(d), rows: clean,
     subtotal: invMoney(t.subtotal), gstLabel: 'Total GST (5%)', gst: invMoney(t.gst), total: invMoney(t.total),
     deposit: t.deposit ? invMoney(-t.deposit) : '', balance: t.deposit ? invMoney(t.balance) : '',   // v2026.12.12-0006
@@ -10025,6 +10081,8 @@ function invDefaultPayment(raw) {
 }
 const INV_EMAIL_SUBJECT = 'Invoice {number}';
 const INV_EMAIL_BODY = 'Hi {name},\n\nPlease find invoice {number} attached.\n\nThank you!';
+const EST_EMAIL_SUBJECT = 'Estimate {number}';   // v2026.12.12-2219
+const EST_EMAIL_BODY = 'Hi {name},\n\nPlease find estimate {number} attached.\n\nThank you!';
 function invCustomerEmail(d) { return invCustomerEmails(d)[0] || ''; }
 // Every email in the customer's default note, in order (v2026.12.11-2253): the first is To,
 // the rest CC.
@@ -10089,6 +10147,8 @@ async function renderInvLookSettings() {
   set('inv-email-subject', raw.emailSubject === undefined ? INV_EMAIL_SUBJECT : raw.emailSubject);
   set('inv-email-cc', raw.emailCc || '');   // v2026.12.11-2253
   set('inv-email-body', raw.emailBody === undefined ? INV_EMAIL_BODY : raw.emailBody);
+  set('inv-est-email-subject', raw.estEmailSubject === undefined ? EST_EMAIL_SUBJECT : raw.estEmailSubject);   // v2026.12.12-2219
+  set('inv-est-email-body', raw.estEmailBody === undefined ? EST_EMAIL_BODY : raw.estEmailBody);
   const img = document.getElementById('inv-logo-img');
   const rm = document.getElementById('inv-logo-remove');
   if (img) { img.hidden = !raw.logo; if (raw.logo) img.src = raw.logo; }
@@ -10101,6 +10161,7 @@ function invSaveLookText() {
     contacts: [v('inv-look-contact1').trim(), v('inv-look-contact2').trim()], gstNo: v('inv-look-gst').trim(),
     payment: v('inv-look-payment').trim(), emailSubject: v('inv-email-subject').trim(), emailBody: v('inv-email-body'),
     emailCc: v('inv-email-cc').trim(),
+    estEmailSubject: v('inv-est-email-subject').trim(), estEmailBody: v('inv-est-email-body'),
   });
 }
 // A logo becomes a JPEG on white, at most 900 px wide — small enough for the settings
@@ -10134,7 +10195,7 @@ function invLogoFromFile(file) {
     Storage.setSetting('invStartNumber', v);
   });
   ['inv-look-address', 'inv-look-website', 'inv-look-contact1', 'inv-look-contact2', 'inv-look-gst',
-    'inv-look-payment', 'inv-email-subject', 'inv-email-body', 'inv-email-cc'].forEach(id => {
+    'inv-look-payment', 'inv-email-subject', 'inv-email-body', 'inv-email-cc', 'inv-est-email-subject', 'inv-est-email-body'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => { clearTimeout(invLookTimer); invLookTimer = setTimeout(invSaveLookText, 700); });
   });
@@ -11497,6 +11558,9 @@ if (customerCalBtn) customerCalBtn.addEventListener('click', () => {
 });
 // Customer ⋯ → See invoices (v2026.12.11-2233): the invoices list, searched for this customer
 // in quotes — exactly them, and ✕ clears it like any search.
+// Customer ⋯ → New invoice / New estimate (v2026.12.12-2219), with the customer already filled in.
+{ const ni = document.getElementById('customer-new-inv'); if (ni) ni.addEventListener('click', () => { if (activeCustomerId) newInvoice({ customerId: activeCustomerId }); }); }
+{ const ne = document.getElementById('customer-new-est'); if (ne) ne.addEventListener('click', () => { if (activeCustomerId) newInvoice({ est: true, customerId: activeCustomerId }); }); }
 const customerInvoicesBtn = document.getElementById('customer-invoices-btn');
 if (customerInvoicesBtn) customerInvoicesBtn.addEventListener('click', () => {
   const id = activeCustomerId;
@@ -13925,6 +13989,7 @@ function applyRoleUI(role) {
   const custJobStart = document.getElementById('customer-jobstart-btn');
   if (custJobStart) custJobStart.hidden = !isAdminRole;
   { const ci = document.getElementById('customer-invoices-btn'); if (ci) ci.hidden = !canViewAllRole(); }   // v2026.12.11-2233
+  ['customer-new-inv', 'customer-new-est'].forEach(id => { const b = document.getElementById(id); if (b) b.hidden = !isAdminRole; });   // v2026.12.12-2219
   // Home + FAB: admins and employees can create general notes; read-only roles cannot
   const homeFab = document.getElementById('fab');
   if (homeFab) homeFab.style.display = (isCustomer || role === 'bookkeeper') ? 'none' : '';
@@ -17457,7 +17522,7 @@ function tutorialSteps(part) {
         screen: 'invoices',
         setup: goList,
         target: () => document.getElementById('invoices-fab'),
-        text: 'Tap + to start an invoice and pick the customer. The number carries on from your last one (Settings → Invoices sets where it starts).',
+        text: 'Tap + for a new invoice or a new estimate, then pick the customer (a customer’s own ⋯ menu starts one with them filled in). Invoices number on from your last one; estimates have their own, E-1001 and up. An estimate is Draft or Sent, takes typed labour only, has no deposit, and is visible to the customer from the start.',
       },
       {
         screen: 'invoices',
@@ -17527,7 +17592,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.getElementById('invoice-more-btn'),
-        text: 'The ⋯ menu: Email invoice, ☐ Checkbox in description, Table view (one row per line), Delete invoice, and the colour key — each kind of labour and material has its own colour. Pinch to zoom the invoice; the toolbar stays put.',
+        text: 'The ⋯ menu: Email, ☐ Checkbox in description, Convert to invoice on an estimate (it copies everything into a new invoice), Table view (one row per line), Delete invoice, and the colour key — each kind of labour and material has its own colour. Pinch to zoom the invoice; the toolbar stays put.',
       },
     ];
   }

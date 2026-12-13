@@ -196,6 +196,8 @@
             <!-- Admin + bookkeeper; Delete is admin-only. (v2026.09.30-2044) -->
             <button id="customer-cal-btn" class="editor-more-item" type="button">See customer in calendar</button>
             <button id="customer-hours-btn" class="editor-more-item" type="button">See hours</button>
+            <button id="customer-new-inv" class="editor-more-item" type="button" hidden>New invoice</button>
+            <button id="customer-new-est" class="editor-more-item" type="button" hidden>New estimate</button>
             <button id="customer-invoices-btn" class="editor-more-item" type="button">See invoices</button>
             <button id="customer-jobstart-btn" class="editor-more-item" type="button">Job started…</button>
             <!-- v2026.12.04-2336: admin only. A new customer with this one's default note, opened to edit. -->
@@ -707,7 +709,12 @@
     <main class="inv-main">
       <div id="invoices-list"></div>
     </main>
-    <button id="invoices-fab" class="fab" aria-label="New invoice">+</button>
+    <!-- v2026.12.12-2219: New invoice or New estimate -->
+    <div id="invoices-fab-menu" class="fab-menu" hidden>
+      <button class="fab-menu-item" type="button" data-new="inv">New invoice</button>
+      <button class="fab-menu-item" type="button" data-new="est">New estimate</button>
+    </div>
+    <button id="invoices-fab" class="fab" aria-label="New invoice or estimate">+</button>
   </section>
 
   <!-- INVOICE EDITOR (v2026.12.07-0415). Saves as you type. -->
@@ -721,7 +728,8 @@
         <div class="editor-more-wrap">
           <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
           <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
-            <button id="inv-email-btn" class="editor-more-item" type="button">Email invoice</button>
+            <button id="inv-email-btn" class="editor-more-item" type="button">Email</button>
+            <button id="inv-convert-btn" class="editor-more-item" type="button" hidden>Convert to invoice</button>
             <!-- v2026.12.12-0659: boxes the lines of the last description you were typing in -->
             <button id="inv-desc-box-btn" class="editor-more-item" type="button">☐ Checkbox in description</button>
             <button id="inv-view-toggle" class="editor-more-item" type="button">Table view</button>
@@ -1046,6 +1054,11 @@
           <input id="inv-email-subject" class="inv-input" autocomplete="off" /></label>
         <label class="inv-field"><span class="inv-label">Message</span>
           <textarea id="inv-email-body" class="inv-input" rows="5"></textarea></label>
+        <!-- v2026.12.12-2219: estimates get their own wording -->
+        <label class="inv-field"><span class="inv-label">Estimate subject</span>
+          <input id="inv-est-email-subject" class="inv-input" autocomplete="off" /></label>
+        <label class="inv-field"><span class="inv-label">Estimate message</span>
+          <textarea id="inv-est-email-body" class="inv-input" rows="5"></textarea></label>
       </div>
       <div class="setting-row setting-list-row">
         <h3 class="setting-list-title">Appearance &amp; editing</h3>
@@ -1358,6 +1371,7 @@
           </div>
         </div>
         <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Preview</button>
+        <button id="inv-card-convert" class="secondary setting-wide-btn" type="button" hidden>Convert to invoice</button>
         <button id="inv-card-dup" class="secondary setting-wide-btn" type="button">Duplicate invoice</button>
         <button id="inv-card-del" class="secondary setting-wide-btn inv-danger" type="button">Delete invoice</button>
       </div>

@@ -285,19 +285,19 @@ export function invoiceDoc(m, look = {}) {
       let cy = 46;
       lines(block).slice(0, 5).forEach(t => { d.text(i ? 386 : 219, Y(cy), t, 10, true, 0.45); cy += 14; });
     });
-    d.textRight(580, Y(146), 'Invoice', 22, true);
+    d.textRight(580, Y(146), m.title || 'Invoice', 22, true);
     // Date / Invoice #
     d.box(423, Y(196), 158, 42);
     d.line(423, Y(175), 581, Y(175), 0.6, 0.45);
     d.line(504, Y(154), 504, Y(196), 0.6, 0.45);
     d.textCenter(463.5, Y(168), 'Date', 9);
-    d.textCenter(542.5, Y(168), 'Invoice #', 9);
+    d.textCenter(542.5, Y(168), m.numLabel || 'Invoice #', 9);
     d.textCenter(463.5, Y(189), m.date || '', 9);
     d.textCenter(542.5, Y(189), m.number || '', 9);
     // Invoice To
     d.box(L, Y(304), 242, 101);
     d.line(L, Y(225), 256, Y(225), 0.6, 0.45);
-    d.text(26, Y(218), 'Invoice To', 9);
+    d.text(26, Y(218), m.toLabel || 'Invoice To', 9);
     let by = 237;
     (m.billTo || []).slice(0, 6).forEach(t => { d.text(17, Y(by), t, 9); by += 11; });
     // P.O. No. / Project
@@ -370,7 +370,7 @@ export function invoiceDoc(m, look = {}) {
     }
     // How to pay (v2026.12.11-1625), in the empty left part of the totals box.
     const pay = [];
-    lines(look.payment).forEach(t => pay.push(...wrapText(t, 9.5, 414 - L - 22)));
+    if (m.kind !== 'estimate') lines(look.payment).forEach(t => pay.push(...wrapText(t, 9.5, 414 - L - 22)));
     pay.slice(0, 7).forEach((t, i) => d.text(L + 10, Y(640 + i * 13), t, 9.5));
     if (look.gstNo) {
       d.text(35, Y(754), 'GST/HST No.', 9);

@@ -4150,3 +4150,6 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 @media (min-width: 700px) {
   .tidy-table .tidy-row { grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) auto; grid-template-areas: "name addr map" "box box box"; }
 }
+
+/* v2026.12.12-2219: estimates */
+.inv-st-est { background: #7c3aed; }
