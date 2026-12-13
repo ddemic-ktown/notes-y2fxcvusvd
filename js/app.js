@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1609', 'Price table: Presets saves and re-applies a filter (missing items and vendors are skipped); the invoice hold menu and note cards no longer select text on a long press; customers don’t get Directions to their own job'],
   ['v2026.12.12-1224', 'Invoices lock once Sent, Past 14 days or Paid; Revise makes “1042 Rev1” dated today and the old one becomes Void; deleting a sent invoice voids it; Void invoices hide unless filtered for, and a revision’s History shows the versions it replaced'],
   ['v2026.12.12-1114', 'Invoice preview: Share PDF on a phone, Download PDF on a computer — the button says what it does'],
   ['v2026.12.12-1108', 'Job editor: Date under When, title and ✕ stay put, Nobody on this job yet is plain text; a customer’s name on their note opens the customer; calendar search covers all jobs and fills the screen; invoice + stays up while typing; no markup on labour; a customer’s phone calendar says “{company} coming to work”; every Delete is red; invoice History opens a window showing each email and its addresses'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.03-2145', 'Linking a customer account: search for the customer instead of scrolling a long list'],
   ['v2026.10.03-2135', 'The Settings tour now also covers QuickBooks export, Note keywords and Appearance & editing'],
   ['v2026.10.03-2132', 'The Settings tour now follows the new section order'],
-  ['v2026.10.03-2131', 'Settings sections reordered: everyday ones first (Signed in as, Crew, Users & access), one-off ones later, What’s new last'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -872,6 +872,7 @@ function applyFeatureVisibility() {
 const SYNCED_PREFS = ['na-theme', 'na-clock-24', 'na-move-checked',
                       'na-collapse-search', 'na-customer-sort',
                       'na-hidden-features', 'na-pinned-notes',   // pins: v2026.12.07-0808
+                      'na-price-presets',   // price filter presets (v2026.12.12-1609)
                       'na-resume-mins'];   // v2026.12.11-2308
 let prefsLoaded = false;      // don't write back the values we just read in
 
@@ -3674,7 +3675,7 @@ function openJobMenu(jobId, opts = {}) {
   gcal.hidden = apple; ics.hidden = !apple;
   if (!apple) { gcal.href = googleCalendarUrl(j); gcal.textContent = isPhoneWidth() ? 'Add to phone calendar' : 'Add to Google Calendar'; }
   const dir = document.getElementById('job-menu-dir');
-  dir.hidden = !j.address || j.noWork;
+  dir.hidden = !j.address || j.noWork || isCustomerRole();   // their own place (v2026.12.12-1609)
   if (j.address) dir.href = mapsUrl(j.address);
   document.getElementById('job-menu-day').hidden = !opts.showDay;
   document.getElementById('job-menu-edit').hidden = !isAdminRole();
@@ -4782,6 +4783,8 @@ function renderPriceTable() {
   }
   const filterOffBtn = document.getElementById('price-filter-off');   // beside Filter again (v2026.12.11-2253)
   if (filterOffBtn) filterOffBtn.hidden = priceFilterMode !== 'on';
+  const presetsBtn = document.getElementById('price-presets-btn');   // v2026.12.12-1609
+  if (presetsBtn) presetsBtn.hidden = !Storage.canViewPriceTable() || picking;
   // Say so when the search only looks inside the filter (v2026.12.09-1607).
   const pSearch = document.getElementById('price-search');
   if (pSearch) pSearch.placeholder = priceFilterMode === 'on' ? 'Search filtered items only…' : 'Search items…';
@@ -5886,6 +5889,89 @@ if (priceFilterOffBtn) priceFilterOffBtn.addEventListener('click', () => {
   openCellKey = null;
   renderPriceTable();
 });
+
+// FILTER PRESETS (v2026.12.12-1609). A preset is a named set of ticked items and vendors, kept per person in the
+// synced pref na-price-presets (like pinned notes), so it follows you to your other devices; the
+// filter that is ON stays per device. Applying one skips any item or vendor that is no longer in the
+// table — renamed ones keep their id, so only deleted ones drop out.
+function getPricePresets() {
+  try { const a = JSON.parse(localStorage.getItem('na-price-presets') || '[]'); return Array.isArray(a) ? a.filter(p => p && p.name) : []; }
+  catch (e) { return []; }
+}
+function setPricePresets(list) {
+  try { localStorage.setItem('na-price-presets', JSON.stringify(list)); } catch (e) {}
+  pushUserPrefs();
+}
+function renderPricePresets() {
+  const list = getPricePresets();
+  const on = priceFilterMode === 'on' && (pricePickItems.size || pricePickVendors.size);
+  const save = document.getElementById('price-presets-save');
+  if (save) save.hidden = !on;
+  const hint = document.getElementById('price-presets-hint');
+  if (hint) hint.textContent = on ? '' : 'Turn a filter on, then come back here to save it.';
+  const ul = document.getElementById('price-presets-list');
+  if (!ul) return;
+  const n = (a) => (Array.isArray(a) ? a.length : 0);
+  ul.innerHTML = list.length ? list.map((p, i) => `<li class="member-item price-preset-row" data-i="${i}">
+      <button type="button" class="price-preset-apply"><span>${escapeHtml(p.name)}</span>
+        <span class="muted">${n(p.items)} item${n(p.items) === 1 ? '' : 's'} · ${n(p.vendors)} vendor${n(p.vendors) === 1 ? '' : 's'}</span></button>
+      <button type="button" class="employee-remove" data-del aria-label="Remove ${escapeHtml(p.name)}">×</button>
+    </li>`).join('') : '<li class="keyword-empty">No presets yet.</li>';
+}
+function applyPricePreset(p) {
+  const itemIds = new Set(Storage.listPriceItems().map(i => i.id));
+  const vendorIds = new Set((Storage.getPriceConfig().vendors || []).map(v => v.id));
+  const items = (p.items || []).filter(id => itemIds.has(id));
+  const vendors = (p.vendors || []).filter(id => vendorIds.has(id));
+  if (!items.length && !vendors.length) { showActionToast(`None of “${p.name}”’s items or vendors are in the table any more`); return false; }
+  pricePickItems.clear(); items.forEach(id => pricePickItems.add(id));
+  pricePickVendors.clear(); vendors.forEach(id => pricePickVendors.add(id));
+  priceFilterMode = 'on'; priceFilterWasOn = false;
+  clearPriceSearchBox();
+  savePriceFilter();
+  openCellKey = null;
+  renderPriceTable();
+  return true;
+}
+(() => {
+  const m = document.getElementById('price-presets-modal');
+  const btn = document.getElementById('price-presets-btn');
+  if (!m || !btn) return;
+  btn.addEventListener('click', () => { renderPricePresets(); m.hidden = false; });
+  m.addEventListener('click', (e) => {
+    if (e.target === m || e.target.closest('#price-presets-close')) { m.hidden = true; return; }
+    const row = e.target.closest('[data-i]');
+    if (!row) return;
+    const list = getPricePresets();
+    const i = Number(row.dataset.i);
+    const p = list[i];
+    if (!p) return;
+    if (e.target.closest('[data-del]')) {
+      setPricePresets(list.filter((_, k) => k !== i));
+      renderPricePresets();
+      showActionToast(`Preset “${p.name}” removed — tap to undo`, () => {
+        const now = getPricePresets(); now.splice(Math.min(i, now.length), 0, p); setPricePresets(now); renderPricePresets();
+      });
+      return;
+    }
+    if (e.target.closest('.price-preset-apply') && applyPricePreset(p)) m.hidden = true;
+  });
+  const name = document.getElementById('price-presets-name');
+  const save = () => {
+    const nm = (name.value || '').trim();
+    if (!nm) { name.focus(); return; }
+    const p = { name: nm, items: [...pricePickItems], vendors: [...pricePickVendors], at: new Date().toISOString() };
+    const list = getPricePresets();
+    const i = list.findIndex(x => String(x.name).toLowerCase() === nm.toLowerCase());
+    if (i >= 0) list[i] = p; else list.push(p);
+    setPricePresets(list);
+    name.value = '';
+    renderPricePresets();
+    showActionToast(i >= 0 ? `Preset “${nm}” updated` : `Saved as “${nm}”`, null, 2500);
+  };
+  document.getElementById('price-presets-save-btn').addEventListener('click', save);
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+})();
 
 const priceReorderBtn = document.getElementById('price-reorder');
 { const li = document.getElementById('price-layout-item'); if (li && priceReorderBtn) li.addEventListener('click', () => { closePriceMenu(); priceReorderBtn.click(); }); }   // v2026.12.11-2233
@@ -7829,10 +7915,13 @@ function invOpenStatusFilter() {
     renderInvoicesList();
   };
 }
+var invCardOpenedAt = 0;   // the long-press release must not tap a button in the menu it opened (v2026.12.12-1609)
 function invOpenCardMenu(id) {
   const inv = Storage.getInvoice(id);
   const m = document.getElementById('inv-card-modal');
   if (!inv || !m) return;
+  invCardOpenedAt = Date.now();
+  try { window.getSelection()?.removeAllRanges(); } catch (e) {}
   invMenuId = id;
   document.getElementById('inv-card-title').textContent = `INV ${invNo(inv) || '—'}${inv.customerName ? ' · ' + inv.customerName : ''}`;
   document.getElementById('inv-card-dup').hidden = !invCanEdit();
@@ -7919,6 +8008,7 @@ function invDeleteWithUndo(id) {
   });
   on('inv-card-del', () => { const id = invMenuId; invCloseCardMenu(); invDeleteWithUndo(id); });
   const m = document.getElementById('inv-card-modal');
+  if (m) m.addEventListener('click', (e) => { if (Date.now() - invCardOpenedAt < 500) { e.stopPropagation(); e.preventDefault(); } }, true);   // v2026.12.12-1609
   if (m) m.addEventListener('click', (e) => { if (e.target === m) invCloseCardMenu(); });
 })();
 function newInvoice() {
@@ -16709,6 +16799,12 @@ function tutorialSteps(part) {
       text: 'Filter shows only the rows and columns you tick — on this device, until you turn it off. Apply filter with nothing ticked just cancels. While it’s on, Edit filter changes the picks, anything you add joins it, and a search looks inside the filter first: matches outside it are offered underneath, each with a + Filter tag to add it.',
     },
     {
+      screen: 'price',   // v2026.12.12-1609
+      setup: () => { showPriceTable(); return true; },
+      target: () => document.getElementById('price-presets-btn'),
+      text: 'Presets keeps filters you use again — a supplier’s order list, one job’s materials. Turn a filter on, open Presets and save it under a name; tap a preset later to turn that filter straight back on. Items or vendors deleted since are simply skipped. Presets are yours and follow you to your other devices.',
+    },
+    {
       screen: 'price',
       setup: () => { showPriceTable(); return true; },
       target: () => document.getElementById('price-more-btn'),
@@ -16906,7 +17002,7 @@ function tutorialSteps(part) {
             ? 'Tap a job for its menu. The top shows the job and who is coming.'
             : 'Tap a job for its menu. The top shows the job, who is on it and its full note.')
           + (isCustomerRole()
-            ? ' Below that: add it to your own calendar and get directions to the address.'
+            ? ' Below that: add it to your own calendar.'
             : ' Below that: add it to your own calendar, get directions to the address, and call or text the customer.')
           + (canEditJobs() ? ' As an admin you also get Edit job, Duplicate to next day and Delete job.' : ''),
       },

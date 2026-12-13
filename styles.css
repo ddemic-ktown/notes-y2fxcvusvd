@@ -4111,3 +4111,11 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 .inv-st-void { background: #6b7280; }
 .inv-card-void { opacity: 0.55; }
 .inv-hist-gap { margin-top: 10px; }
+
+/* v2026.12.12-1609: long presses never select text in what they open or act on */
+#inv-card-modal .modal-panel, #notes-list .note-card, #customer-notes-list .note-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* price filter presets */
+.price-preset-row { gap: 6px; }
+.price-preset-apply { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+  background: none; border: 0; padding: 4px 2px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.price-preset-apply span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
