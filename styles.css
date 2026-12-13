@@ -4135,3 +4135,6 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
   .tidy-row { grid-template-columns: 180px 1fr 150px 60px 260px; }
   .tidy-row .tidy-street, .tidy-row .tidy-miss, .tidy-row .tidy-map, .tidy-row .tidy-city { grid-column: auto; grid-row: auto; }
 }
+
+/* v2026.12.12-1943: the Map button whose address the map tab is showing */
+.tidy-row .tidy-map.tidy-map-current { outline: 2px solid var(--accent); outline-offset: 2px; }

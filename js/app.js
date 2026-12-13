@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.12-1943', 'Tidy addresses: Enter saves and opens the next customer’s map; every map opens in one reused tab, and the Map button now showing there is outlined'],
   ['v2026.12.12-1932', 'Tidy addresses: paste the whole address from the map — its street replaces the note’s (keeping the note’s unit), Canada is dropped; a row saves when you leave its box'],
   ['v2026.12.12-1923', 'Tidy addresses: an all-lower-case or all-capitals street becomes “Main St” (directions like N or NW stay capitals), and a unit letter is a capital (12A)'],
   ['v2026.12.12-1921', 'Settings → Tidy addresses: one button tidies every complete customer address (street line, then “City, BC V1Y 2B3”); Find missing info lists the ones missing a city, province or postal code, with a Map button and a box to finish each'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1123', 'Uses the database less: rebuilds and setting saves only write what changed, the Price Table no longer re-reads every row on open, and a sign-in race that could unshare notes is fixed'],
   ['v2026.10.04-1847', 'Customers who can see hours now also see no-charge time, marked “(no charge)”, with Billable / No charge / Total'],
   ['v2026.10.04-1840', 'Tapping a job opens a menu for everyone: add it to your calendar (Apple on iPhone, Google elsewhere), directions, and Edit for admins; the 📍 pin moved into it'],
-  ['v2026.10.03-2159', 'Address, phone and email recognition is stricter and smarter: only lines that clearly are contact info count (suites before or after, city lines joined, extensions, labels), everything else in the note is ignored'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -3752,7 +3752,7 @@ function tidyFindMissing() {
         <button type="button" class="inv-link tidy-name" data-cust="${escapeHtml(c.id)}">${escapeHtml(name(c))}</button>
         <span class="tidy-street">${escapeHtml(a.streetLine)}</span>
         <span class="tidy-miss muted">needs ${escapeHtml(a.missing.join(', '))}</span>
-        <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="_blank" rel="noopener">Map</a>
+        <a class="secondary tidy-map" href="${escapeHtml(tidyMapUrl(q))}" target="jp-tidy-map">Map</a>
         <input class="inv-input tidy-city" value="${escapeHtml(fill)}" data-orig="${escapeHtml(fill)}" placeholder="Paste the address from the map, or type the city line" autocomplete="off" aria-label="Address for ${escapeHtml(name(c))}: paste it from the map, or type the city line" />
       </div>`;
   }).join('');
@@ -3770,9 +3770,19 @@ function tidyFindMissing() {
   if (b2) b2.addEventListener('click', tidyFindMissing);
   const box = document.getElementById('tidy-list');
   if (!box) return;
+  // ONE MAP TAB (v2026.12.12-1943): every map — a Map button or the next row after Enter — opens in the same
+  // named tab, and the button whose address it is showing is outlined.
+  const openMap = (a) => {
+    if (!a) return;
+    try { const w = window.open(a.href, 'jp-tidy-map'); if (w) w.opener = null; } catch (err) {}
+    box.querySelectorAll('.tidy-map-current').forEach(x => x.classList.remove('tidy-map-current'));
+    a.classList.add('tidy-map-current');
+  };
   box.addEventListener('click', (e) => {
     const nb = e.target.closest('[data-cust]');
-    if (nb) showCustomerNotes(nb.dataset.cust);
+    if (nb) { showCustomerNotes(nb.dataset.cust); return; }
+    const mp = e.target.closest('.tidy-map');
+    if (mp) { e.preventDefault(); openMap(mp); }
   });
   // Saves on Enter (then the next row) and when the box loses focus (v2026.12.12-1932); an untouched box saves nothing.
   const saveRow = (inp, quietIfBad) => {
@@ -3803,7 +3813,10 @@ function tidyFindMissing() {
     e.preventDefault();
     if (!saveRow(inp, false)) return;
     const rows = [...box.querySelectorAll('.tidy-city:not(:disabled)')].filter(x => x !== inp);
-    if (rows[0]) { rows[0].focus(); rows[0].setSelectionRange(rows[0].value.length, rows[0].value.length); }
+    if (rows[0]) {
+      rows[0].focus(); rows[0].setSelectionRange(rows[0].value.length, rows[0].value.length);
+      openMap(rows[0].closest('.tidy-row').querySelector('.tidy-map'));   // the next one's map (v2026.12.12-1943)
+    }
   });
   box.addEventListener('focusout', (e) => {
     const inp = e.target.closest('.tidy-city');
