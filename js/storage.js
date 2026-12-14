@@ -112,8 +112,9 @@ let _invLook = null;   // settings/invoice, loaded on first use   // v2026.12.07
 // hours. custAccess/{uid}: one customer's own flags (can see hours, job started).
 function privateSettingsDoc() { return doc(db, `orgs/${_orgId}/settings/private`); }
 function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
+function busySlotsCol()  { return collection(db, `orgs/${_orgId}/busySlots`); }   // v2026.12.13-2304
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
-const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems'];
+const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt'];
 let _custBackfill = false;
 let _jobPhonesFor = null;   // customerId -> phones, set by app.js
 let _privLoaded = false;
@@ -237,6 +238,36 @@ function custSafeCopy(job) {
     noWork: false,
     updated: nowIso(),
   };
+}
+// BOOKED TIMES FOR CUSTOMERS (v2026.12.13-2304). busySlots/{jobId} holds ONLY when a job is: date, start, end
+// (and noWork). Customers read it to see when the company is busy; nothing in it says whose job it
+// is, where, or who's on it — that is the whole point of a separate store, since the rules can only
+// hide whole documents. Kept in step by every job write the admin's app makes, like custJobs.
+function busyCopy(job) {
+  if (!job || !job.date) return null;
+  return { date: job.date, start: job.start || '', end: job.end || '', ...(job.noWork ? { noWork: true } : {}) };
+}
+function syncBusySlot(id, next) {
+  if (_role !== 'admin' || !id) return;
+  const c = busyCopy(next);
+  if (c) tracked(setDoc(doc(busySlotsCol(), id), c)).catch(err => console.warn('busy.set', err));
+  else tracked(deleteDoc(doc(busySlotsCol(), id))).catch(err => console.warn('busy.del', err));
+}
+// Once per company: every existing job gets its busy slot.
+let _busyBackfill = false;
+function maybeBackfillBusy() {
+  if (_role !== 'admin' || !_privLoaded || _privSettings.busyBuilt || _busyBackfill || _settingsMigrating) return;
+  _busyBackfill = true;
+  (async () => {
+    const snap = await getDocs(jobsCol());
+    const docs = snap.docs.map(d => [d.id, busyCopy(d.data())]).filter(([, c]) => c);
+    for (let i = 0; i < docs.length; i += 400) {
+      const b = writeBatch(db);
+      docs.slice(i, i + 400).forEach(([id, c]) => b.set(doc(busySlotsCol(), id), c));
+      await b.commit();
+    }
+    await setDoc(privateSettingsDoc(), { busyBuilt: nowIso() }, { merge: true });
+  })().catch(err => console.warn('busy backfill', err)).finally(() => { _busyBackfill = false; });
 }
 // prev: the job as it was before this write (null for new). Only touches
 // custJobs when the job has, or had, a linked customer.
@@ -373,6 +404,7 @@ function attachListeners() {
     emit();
     migratePrivateSettings();
     maybeBackfillCustJobs();
+    maybeBackfillBusy();
   }));
   if (isStaffRole()) {
     _unsubs.push(liveSnapshot('privateSettings', privateSettingsDoc(), (snap) => {
@@ -381,6 +413,7 @@ function attachListeners() {
       recomputeSettings();
       emit();
       maybeBackfillCustJobs();
+      maybeBackfillBusy();
     }, (err) => { console.warn('private settings listener', err); }));
   } else {
     _privSettings = {};
@@ -445,6 +478,14 @@ function attachListeners() {
       emit();
     }, (err) => { console.warn('noteSeen listener', err); _cache.noteSeen = {}; }));
   } else _cache.noteSeen = {};
+  // Booked times (v2026.12.13-2304): a customer sees when the company is busy, from two months back.
+  if (_role === 'customer') {
+    const from = new Date(); from.setMonth(from.getMonth() - 2);
+    _unsubs.push(liveSnapshot('busy', query(busySlotsCol(), where('date', '>=', ymdOf(from))), (snap) => {
+      _cache.busy = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      emit();
+    }, (err) => { console.warn('busy listener', err); _cache.busy = []; }));
+  } else _cache.busy = [];
   // A customer's own invoice copies (v2026.12.07-0450) — only those naming them.
   if (_role === 'customer') {
     _unsubs.push(liveSnapshot('custInvoices', query(custInvoicesCol(), where('customerUids', 'array-contains', _uid)), (snap) => {
@@ -1562,6 +1603,11 @@ export const Storage = {
       .slice(0, Math.max(0, limit))
       .map(s => s.id);
   },
+  // Other jobs' times on a date, for a customer (v2026.12.13-2304) — their own jobs are left out.
+  listBusyByDate(dateStr) {
+    const mine = new Set(_cache.jobs.map(j => j.id));
+    return (_cache.busy || []).filter(b => b.date === dateStr && !mine.has(b.id));
+  },
   listJobsByDate(dateStr) {
     return this.listJobs()
       .filter(j => j.date === dateStr)
@@ -1670,6 +1716,7 @@ export const Storage = {
 // reconnect. Do not put an await back in front of these.
     tracked(setDoc(doc(jobsCol(), id), stripId(next))).catch(err => console.warn("saveJob", err));
     syncCustJob(id, next, existing);
+    syncBusySlot(id, next);   // v2026.12.13-2304
     return next;
   },
   // HOURS HISTORY (v2026.10.01-2326). Each crew line carries hoursLog: [{ hours, at, by }],
@@ -1827,6 +1874,7 @@ export const Storage = {
   async deleteJob(id) {
     const gone = _cache.jobs.find(j => j.id === id) || null;
     syncCustJob(id, null, gone);
+    syncBusySlot(id, null);   // v2026.12.13-2304
     _cache.jobs = _cache.jobs.filter(j => j.id !== id);
     emit();
     // Not awaited — see the note in saveJob.
@@ -1912,6 +1960,7 @@ export const Storage = {
     plan.notes.forEach(n => writes.push([doc(notesCol(), n.id), stripId(n)]));
     plan.priceItems.forEach(i => writes.push([doc(priceItemsCol(), i.id), stripId(i)]));
     plan.jobs.forEach(j => writes.push([doc(jobsCol(), j.id), stripId(j)]));
+    plan.jobs.forEach(j => { const c = busyCopy(j); if (c) writes.push([doc(busySlotsCol(), j.id), c]); });   // v2026.12.13-2304
     plan.timelogs.forEach(t => writes.push([doc(timelogsCol(), t.id), stripId(t)]));
     for (let i = 0; i < writes.length; i += 400) {            // batch limit is 500
       const b = writeBatch(db);
@@ -2157,6 +2206,7 @@ export const Storage = {
       };
       _cache.jobs.push(job);
       tracked(setDoc(doc(jobsCol(), id), stripId(job))).catch(err => console.warn("seed.job", err));
+      syncBusySlot(id, job);   // v2026.12.13-2304
       counts.jobs++;
     }
     // No `timelogs` any more (v2026.10.03): nothing has read them since the
@@ -2423,7 +2473,7 @@ export const Storage = {
     emit();
     for (const n of notes) tracked(deleteDoc(doc(notesCol(), n.id))).catch(err => console.warn("unseed.note", err));
     for (const c of customers) tracked(deleteDoc(doc(customersCol(), c.id))).catch(err => console.warn("unseed.customer", err));
-    for (const j of jobs) tracked(deleteDoc(doc(jobsCol(), j.id))).catch(err => console.warn("unseed.job", err));
+    for (const j of jobs) { tracked(deleteDoc(doc(jobsCol(), j.id))).catch(err => console.warn("unseed.job", err)); syncBusySlot(j.id, null); }
     for (const t of logs) tracked(deleteDoc(doc(timelogsCol(), t.id))).catch(err => console.warn("unseed.timelog", err));
     for (const i of items) tracked(deleteDoc(doc(priceItemsCol(), i.id))).catch(err => console.warn("unseed.priceItem", err));
     return p.counts;

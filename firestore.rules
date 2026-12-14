@@ -211,6 +211,12 @@ service cloud.firestore {
           request.auth.uid in resource.data.customerUids;
         allow write: if isAdmin();
       }
+      // Booked times (v2026.12.13-2304): only date, start, end of each job — no customer, address, crew
+      // or notes — so customers can see when the company is busy. Admins write.
+      match /busySlots/{jobId} {
+        allow read: if isMember();
+        allow write: if isAdmin();
+      }
       // One customer account's own flags: can see hours, job started.
       match /custAccess/{uid} {
         allow read: if isAdmin() || isBookkeeper() || request.auth.uid == uid;

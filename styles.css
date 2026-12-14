@@ -4153,3 +4153,10 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 
 /* v2026.12.12-2219: estimates */
 .inv-st-est { background: #7c3aed; }
+
+/* v2026.12.13-2304: booked times on a customer's calendar */
+.cal-job.cal-booked, .cal-untimed-job.cal-booked { background: color-mix(in srgb, var(--ink-soft) 18%, var(--surface)); color: var(--ink-soft); border-color: var(--line); font-style: italic; }
+.cal-booked-band { position: absolute; left: 52px; right: 2px; z-index: 0; pointer-events: none; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-style: italic;
+  color: var(--ink-soft); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink-soft) 16%, transparent) 0 6px, color-mix(in srgb, var(--ink-soft) 8%, transparent) 6px 12px);
+  border: 1px dashed var(--line); box-sizing: border-box; }
+.job-menu-cust { font: inherit; font-weight: 700; text-align: left; }

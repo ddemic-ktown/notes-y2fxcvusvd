@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.13-2304', 'Customers see grey Booked times on the calendar where you have other work — times only, overlapping jobs merged, no details; the customer’s name in a job menu opens their screen'],
   ['v2026.12.12-2229', 'Estimates become visible to the customer when Sent, like invoices; the invoice / estimate number boxes use the full keyboard'],
   ['v2026.12.12-2219', 'Estimates: + → New estimate (or the customer ⋯), numbered E-1001, Draft or Sent, typed labour only, no deposit, visible to the customer from the start; Convert to invoice copies one into a new invoice; they share the Invoices list, with Estimates and Invoices in Filter'],
   ['v2026.12.12-2026', 'Tidy addresses: neater cards — name, address and Map on top, the box full width underneath; no “needs …” text'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.12-1429', 'Calendar prev/next line: the three labels sit closer together, the current day/month is larger and blue, and each side is tappable all the way to the edge'],
   ['v2026.10.12-1425', 'The search bar pulses a few times when you arrive at a screen it is filtering, so a forgotten search doesn’t look like missing data'],
   ['v2026.10.12-1421', 'Offline notice now reads “Offline — will sync later” and shows briefly instead of staying on screen: when the connection drops, when the app opens offline, and on each change saved offline'],
-  ['v2026.10.12-1143', 'One app-wide “Updating…” message at the bottom while saved data is being checked against the server; replaces the Price Table’s own note'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1971,6 +1971,29 @@ function calFilterMatch(j) {
   return true;
 }
 function calJobsByDate(d) { return Storage.listJobsByDate(d).filter(calFilterMatch); }
+// BOOKED (v2026.12.13-2304): for a customer, the times on a date taken by other work, overlapping and
+// back-to-back jobs merged so it shows WHEN, not how many jobs or crews. A No work day, or a job
+// with no time, books the whole day. → { allDay, ranges: [[startMin, endMin], …] } or null.
+function calBusyFor(dateStr) {
+  if (!isCustomerRole()) return null;
+  const slots = Storage.listBusyByDate(dateStr);
+  if (!slots.length) return null;
+  let allDay = false;
+  const r = [];
+  slots.forEach(b => {
+    const sp = b.noWork ? null : jobSpan(b);
+    if (!sp) { allDay = true; return; }
+    r.push([sp.start, sp.end]);
+  });
+  r.sort((x, y) => x[0] - y[0]);
+  const ranges = [];
+  r.forEach(([s0, e0]) => {
+    const last = ranges[ranges.length - 1];
+    if (last && s0 <= last[1]) last[1] = Math.max(last[1], e0);
+    else ranges.push([s0, e0]);
+  });
+  return { allDay, ranges };
+}
 function saveCalFilter() {
   try {
     if (calFilter.emps.length || calFilter.custs.length) localStorage.setItem('na-cal-filter', JSON.stringify(calFilter));
@@ -2083,10 +2106,11 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
   const phoneCap = noCap ? Infinity : 8;
     const s = ymd(d);
     const jobs = calJobsByDate(s);
+    const busy = calBusyFor(s);   // a customer's view of other work (v2026.12.13-2304)
     const otherMonth = d.getMonth() !== refMonth.getMonth();
     const classes = ['cal-cell'];
     if (otherMonth) classes.push('cal-other');
-    if (!jobs.length) classes.push('cal-empty');   // greyed when nobody is on
+    if (!jobs.length && !busy) classes.push('cal-empty');   // greyed when nobody is on
     if (s === todayStr) classes.push('cal-today');
     // DESKTOP: one job per entry, two lines — customer on top, the crew
     // underneath. There is room for it, and grouping by crew meant a cell read
@@ -2138,8 +2162,10 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
     }).join('');
 
     const more = jobs.length > shown ? `<div class="cal-more">+${jobs.length - shown}</div>` : '';
+    const bookedLine = busy ? `<div class="cal-job ${shortPills ? 'cal-job-line' : 'cal-job-stacked'} cal-booked"><span class="cal-job-who">Booked${!shortPills && !busy.allDay
+      ? ' ' + busy.ranges.map(([x, y]) => `${fmtClock(x)}–${fmtClock(y % 1440)}`).join(', ') : ''}</span></div>` : '';
     return `<div class="${classes.join(' ')}" data-date="${s}">
-      <div class="cal-daynum">${d.getDate()}${headDots ? `<span class="cal-day-dots">${headDots}</span>` : ''}</div>${lines}${groupedLines}${more}
+      <div class="cal-daynum">${d.getDate()}${headDots ? `<span class="cal-day-dots">${headDots}</span>` : ''}</div>${lines}${groupedLines}${bookedLine}${more}
     </div>`;
 }
 
@@ -2664,6 +2690,13 @@ function renderCalendarDay() {
     untimedWrap.innerHTML = '';
   }
 
+  // Booked times for a customer (v2026.12.13-2304): grey bands behind their own jobs, and an all-day line.
+  const busyDay = calBusyFor(calSelectedDate);
+  if (busyDay && busyDay.allDay) {
+    if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
+    untimedWrap.insertAdjacentHTML('beforeend', '<div class="cal-untimed-job cal-booked">Booked — all day</div>');
+  }
+  const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
   const tw = timeline.clientWidth;
   const maxCols = tw ? Math.max(2, Math.floor((tw - 52) / 110)) : 3;
@@ -2751,7 +2784,7 @@ function renderCalendarDay() {
   // of each box are blank (v2026.12.03-2212). A wider box can wrap its text differently, so
   // repeat until the layout stops changing — at most three draws.
   for (let pass = 0; ; pass++) {
-    timeline.innerHTML = hours + buildBlocks() + nowLine;
+    timeline.innerHTML = hours + bands + buildBlocks() + nowLine;
     if (pass === 2 || !timed.length) break;
     const next = layoutLanes(spans, measureDayText(timeline), maxCols);
     if (JSON.stringify(next) === JSON.stringify(lanes)) break;
@@ -3883,7 +3916,14 @@ function openJobMenu(jobId, opts = {}) {
   const menu = document.getElementById('job-menu');
   if (!j || !menu) return;
   jobMenuId = jobId;
-  document.getElementById('job-menu-title').textContent = calHeadLabel(j) || 'Job';
+  { // The customer's name opens their screen (v2026.12.13-2304) — for those who can see customers.
+    const t = document.getElementById('job-menu-title');
+    const label = calHeadLabel(j) || 'Job';
+    if (j.customerId && canViewAllRole() && !calAddrFirst(j) && Storage.getCustomer(j.customerId)) {
+      t.innerHTML = `<button type="button" class="inv-link job-menu-cust" data-cust="${escapeHtml(j.customerId)}">${escapeHtml(label)}</button>`;
+      t.querySelector('button').addEventListener('click', () => { menu.hidden = true; showCustomerNotes(j.customerId); });
+    } else t.textContent = label;
+  }
   const sp = jobSpan(j);
   const when = shortDate(j.date) + (sp ? ` · ${fmtClock(sp.start)}–${fmtClock(sp.trueEnd % 1440)}` : '');
   const jcrew = jobCrew(j);
@@ -17206,7 +17246,9 @@ function tutorialSteps(part) {
         screen: 'calendar',
         setup: goMonth,
         target: () => document.querySelector('#cal-grid .cal-cells'),
-        text: 'A month at a time. Each day lists its jobs, and everyone on a job gets a coloured tag — the same colour every time, so you can read the week without reading the names. On a phone the dots by the date are everyone working that day, each person once; pinch in to read the jobs.',
+        text: isCustomerRole()
+          ? 'A month at a time, with your jobs on it. Grey Booked marks times we’re working elsewhere — just when, no details — so you can see when we’re free.'
+          : 'A month at a time. Each day lists its jobs, and everyone on a job gets a coloured tag — the same colour every time, so you can read the week without reading the names. On a phone the dots by the date are everyone working that day, each person once; pinch in to read the jobs.',
       },
       {
         screen: 'calendar',
