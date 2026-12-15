@@ -20,6 +20,16 @@
   <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- v2026.12.14-2152: every code file asked for at once, instead of each only once the one importing it has loaded. -->
+  <link rel="modulepreload" href="js/app.js" />
+  <link rel="modulepreload" href="js/storage.js" />
+  <link rel="modulepreload" href="js/firebase-init.js" />
+  <link rel="modulepreload" href="js/pdf.js" />
+  <link rel="modulepreload" href="js/iif.js" />
+  <link rel="modulepreload" href="js/files.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js" />
 </head>
 <body>
   <!-- INIT ERROR BANNER -->
@@ -1160,6 +1170,13 @@
           <button id="tutorial-btn-8" class="secondary" data-staff-only data-tutorial-part="9">Tutorial 9 — Running your company</button>
           <button id="tutorial-btn-9" class="secondary" data-tutorial-part="10">Tutorial 10 — Install on your phone</button>
         </div>
+      </div>
+
+      <!-- v2026.12.14-2152: everyone; admins see every person's starts -->
+      <div id="startup-row" class="setting-row setting-list-row">
+        <h3 class="setting-list-title">Startup times</h3>
+        <p class="muted setting-hint">How long the app took to open, the last 20 times, and which step took the time. “Fast start” means it opened from the company saved on that device.</p>
+        <div id="startup-list"></div>
       </div>
 
       <!-- v2026.12.12-1921: admins only (applyRoleUI + showSettings) -->

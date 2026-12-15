@@ -211,6 +211,12 @@ service cloud.firestore {
           request.auth.uid in resource.data.customerUids;
         allow write: if isAdmin();
       }
+      // Startup times (v2026.12.14-2152): orgs/{org}/startupTimes/{uid} — how long the app took to open,
+      // last 20 starts. Each person writes only their own; admins read everyone's.
+      match /startupTimes/{uid} {
+        allow read: if isAdmin() || (isMember() && request.auth.uid == uid);
+        allow write: if isMember() && request.auth.uid == uid;
+      }
       // Booked times (v2026.12.13-2304): only date, start, end of each job — no customer, address, crew
       // or notes — so customers can see when the company is busy. Admins write.
       match /busySlots/{jobId} {

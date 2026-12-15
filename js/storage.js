@@ -443,6 +443,7 @@ function attachListeners() {
     if (newRole !== _role) {
       const prevRole = _role;
       _role = newRole;
+      if (newRole) rememberOrg(_uid, _orgId, newRole);   // so the next fast start has it right
       if (!newRole) {
         // Removed from the org entirely
         emit();
@@ -613,6 +614,31 @@ const NEW_ORG_INVITE_DAYS = 14;
 async function step(label, p) {
   try { return await p; } catch (e) { if (e && typeof e === 'object' && !e.step) e.step = label; throw e; }
 }
+// FAST START (v2026.12.14-2152): which company and role this account has, remembered on the device, so
+// the next start can open straight from the saved data instead of waiting on two server
+// reads in a row. The reads still happen, in the background (verifyOrgLater); if the answer
+// changed, or there's no longer any access, the app starts again the slow way.
+let _usedOrgCache = false;
+const ORG_MEMO = (uid) => 'na-org-' + uid;
+function rememberOrg(uid, orgId, role) {
+  try { localStorage.setItem(ORG_MEMO(uid), JSON.stringify({ orgId, role })); } catch (e) {}
+}
+function recalledOrg(uid) {
+  try { const m = JSON.parse(localStorage.getItem(ORG_MEMO(uid)) || 'null'); return m && m.orgId && m.role ? m : null; } catch (e) { return null; }
+}
+function verifyOrgLater(userId, userEmail, memo) {
+  resolveOrg(userId, userEmail).then(({ orgId, role }) => {
+    if (_uid !== userId) return;
+    rememberOrg(userId, orgId, role);
+    if (orgId !== memo.orgId || role !== memo.role) location.reload();
+  }).catch(err => {
+    if (_uid !== userId) return;
+    const code = (err && err.code) || '';
+    if (code === 'unavailable' || code === 'deadline-exceeded' || /offline/i.test((err && err.message) || '')) return;   // no signal: keep going
+    try { localStorage.removeItem(ORG_MEMO(userId)); } catch (e) {}
+    location.reload();   // the slow way shows whatever is really wrong
+  });
+}
 async function resolveOrg(userId, userEmail) {
   // 1. Check if user already has an org membership doc anywhere
   //    We store a pointer in a top-level user doc: users/{uid}/orgId
@@ -734,6 +760,32 @@ export const Storage = {
   // cb(newRole, previousRole); newRole is null if they were removed.
   onRoleChange(cb) { _onRoleChange = cb; },
   isReady() { return _ready; },
+  // Startup (v2026.12.14-2152): whether this start used the remembered company, and the startup-times
+  // records — orgs/{org}/startupTimes/{uid} = { name, email, list: last 20 starts }. Each person
+  // writes only their own; admins read everyone's (firestore.rules).
+  usedOrgCache() { return _usedOrgCache; },
+  async saveStartupTime(entry) {
+    if (!_orgId || !_uid || !entry) return;
+    const ref = doc(db, `orgs/${_orgId}/startupTimes/${_uid}`);
+    let list = [];
+    try { const snap = await getDoc(ref); if (snap.exists()) list = snap.data().list || []; } catch (e) {}
+    list = [entry, ...list.filter(x => !(x.at === entry.at && x.device === entry.device))]
+      .sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 20);
+    const me = _cache.members.find(m => m.uid === _uid);
+    tracked(setDoc(ref, { name: (me && me.name) || _userEmail || '', email: _userEmail || '', list, updated: nowIso() }))
+      .catch(err => console.warn('startupTimes', err));
+  },
+  async loadStartupTimes() {
+    if (!_orgId || !_uid) return [];
+    try {
+      if (_role === 'admin') {
+        const snap = await getDocs(collection(db, `orgs/${_orgId}/startupTimes`));
+        return snap.docs.map(d => ({ ...d.data(), uid: d.id }));
+      }
+      const one = await getDoc(doc(db, `orgs/${_orgId}/startupTimes/${_uid}`));
+      return one.exists() ? [{ ...one.data(), uid: one.id }] : [];
+    } catch (e) { console.warn('loadStartupTimes', e); return null; }
+  },
 
   // Revive the realtime stream after the OS froze the app.
   //
@@ -812,7 +864,17 @@ export const Storage = {
     _cache.invoices = [];
     _cache.custInvoices = []; _invLook = null;
 
-    const { orgId, role } = await resolveOrg(userId, userEmail);
+    const memo = recalledOrg(userId);   // fast start (v2026.12.14-2152)
+    let orgId, role;
+    if (memo) {
+      ({ orgId, role } = memo);
+      _usedOrgCache = true;
+      verifyOrgLater(userId, userEmail, memo);
+    } else {
+      ({ orgId, role } = await resolveOrg(userId, userEmail));
+      _usedOrgCache = false;
+      rememberOrg(userId, orgId, role);
+    }
     _orgId = orgId;
     _role = role;
 

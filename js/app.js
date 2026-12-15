@@ -16,11 +16,19 @@ import { generateIIF, fuzzyMatchCustomer,
          formatDate as iifFormatDate, formatDuration } from "./iif.js";
 import { LocalFiles } from "./files.js";
 
+// STARTUP TIMES (v2026.12.14-2152): when each step of opening the app finished, in ms since the page
+// started loading. Kept for the last 20 starts on the device and sent to the company
+// (Settings › Startup times), so a slow start can be traced to its step.
+var startupMarks = { code: Math.round(performance.now()) };
+var startupDone = false;
+function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) startupMarks[k] = Math.round(performance.now()); }
+
 // Version format: vYYYY.MM.DD-HHMM (Pacific time).
 // On every change: add a new entry at the TOP of CHANGELOG (APP_VERSION follows automatically),
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.14-2152', 'Faster start: the app remembers your company on each device and opens from saved data straight away, and loads its code side by side; Settings › Startup times shows how long each start took (admins see everyone’s)'],
   ['v2026.12.14-2141', 'Zoomed-in typing: the screen moves a chunk at a time a few letters before the edge, shows the start of a box on a new line, never scrolls past a box’s end, and keeps the line two lines above the keyboard'],
   ['v2026.12.14-1930', 'Smoother customer search; zoomed in, the screen follows the cursor as you type; nav highlight catches up after a slow start; bigger, steadier day-view text; invoice group names, PO, Project and invoice settings boxes grow to fit'],
   ['v2026.12.13-2304', 'Customers see grey Booked times on the calendar where you have other work — times only, overlapping jobs merged, no details; the customer’s name in a job menu opens their screen'],
@@ -120,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.15-2239', 'Undid the v2026.10.15-2006 dark button bar attempt — it had no effect'],
   ['v2026.10.15-2210', 'The checkbox button on a blank first line of a note adds one box, not an empty row and two boxes'],
   ['v2026.10.15-2006', 'Android: the system buttons at the bottom of the screen are dark again in dark mode'],
-  ['v2026.10.12-1429', 'Calendar prev/next line: the three labels sit closer together, the current day/month is larger and blue, and each side is tappable all the way to the edge'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -7388,6 +7395,7 @@ function openSettingFoldFor(el) {
 
 function showSettings() {
   hideAllScreens();
+  renderStartupTimes();   // v2026.12.14-2152
   const sInp = document.getElementById('settings-search');   // v2026.10.02-1913
   if (sInp && sInp.value) { sInp.value = ''; applySettingsSearch(''); }
   setAllSettingFolds(false);
@@ -15119,6 +15127,7 @@ let unsubStorage = null;
 onAuthStateChanged(auth, async (user) => {
   if (unsubStorage) { unsubStorage(); unsubStorage = null; }
   if (user) showLoadingCard(true);     // before the awaits below, not after
+  if (user) startupMark('auth');   // v2026.12.14-2152
   if (user) {
     // A real user arrived — stop any pending restore wait and remember that
     // this browser has a session, so the next cold start knows to wait.
@@ -15156,11 +15165,13 @@ onAuthStateChanged(auth, async (user) => {
         restoreTimer = null;
         clearSessionFlag();   // the session really is gone — don't stall again
         showLoadingCard(false);
+        startupDone = true;
         showSignin();
       }, RESTORE_GRACE_MS);
       return;
     }
     firstAuthEmission = false;
+    startupDone = true;   // waiting for someone to sign in isn't startup time
     showSignin();
     return;
   }
@@ -15171,13 +15182,16 @@ onAuthStateChanged(auth, async (user) => {
   // errors are retried; "no invite" and "expired" are real answers.
   const loadAccount = async () => {
     await Storage.init(user.uid, user.email);
+    startupMark('account');
     // Wait for initial snapshots
     await new Promise((resolve) => {
       const un = Storage.onChange(() => {
         if (Storage.isReady()) { un(); resolve(); }
       });
     });
+    startupMark('data');
     await Storage.maybeMigrateFromOldPath(user.uid);
+    startupMark('check');
   };
   const setLoadingText = (txt) => {
     const msg = document.querySelector('#loading-card .signin-message');
@@ -15233,8 +15247,11 @@ onAuthStateChanged(auth, async (user) => {
     showEditorToast(`Your access level changed to ${ROLE_LABELS[newRole] || newRole}`);
   });
   await initUserPrefs();     // before the first render, so the theme is right
+  startupMark('prefs');
   showLoadingCard(false);
   showNotes();
+  startupMark('shown');
+  startupFinish();   // v2026.12.14-2152
   // Only after sign-in and the first snapshot: the picker needs the customer
   // list, and an unauthenticated user has nowhere to put a shared file.
   handleIncomingShare();
@@ -15259,6 +15276,65 @@ onAuthStateChanged(auth, async (user) => {
   // It is the getting-started cards on the home screen now, which need no
   // trigger — renderNotesList decides whether to draw them.)
 });
+
+// ---------- startup times (v2026.12.14-2152) ----------
+var STARTUP_STEPS = [['code', 'Code loaded'], ['auth', 'Signed in'], ['account', 'Company found'], ['data', 'Data loaded'],
+  ['check', 'Old-version check'], ['prefs', 'Your settings'], ['shown', 'Screen shown']];
+function deviceLabel() {
+  const ua = navigator.userAgent || '';
+  const os = /iPhone/.test(ua) ? 'iPhone' : (/iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) ? 'iPad'
+    : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Device';
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung' : /Firefox|FxiOS/.test(ua) ? 'Firefox'
+    : /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  let app = false;
+  try { app = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; } catch (e) {}
+  return [os, br, app ? 'installed' : 'browser'].filter(Boolean).join(' · ');
+}
+function startupFinish() {
+  if (startupDone) return;
+  startupDone = true;
+  if ((startupMarks.shown || 0) > 120000) return;   // something else held it up (a sign-in screen)
+  const entry = { at: new Date(Math.round(performance.timeOrigin || (Date.now() - performance.now()))).toISOString(),
+    device: deviceLabel(), fast: Storage.usedOrgCache(), marks: { ...startupMarks } };
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('na-startups') || '[]'); } catch (e) {}
+  list = [entry, ...(Array.isArray(list) ? list : [])].slice(0, 20);
+  try { localStorage.setItem('na-startups', JSON.stringify(list)); } catch (e) {}
+  setTimeout(() => Storage.saveStartupTime(entry), 5000);   // out of the way of the start itself
+}
+function startupSecs(ms) { return (Math.max(0, ms) / 1000).toFixed(1) + ' s'; }
+function startupRowHtml(e) {
+  const m = e.marks || {};
+  let prev = 0;
+  const steps = STARTUP_STEPS.filter(([k]) => typeof m[k] === 'number').map(([k, label]) => {
+    const d = m[k] - prev; prev = m[k];
+    return `<span class="startup-step">${label} <b>${startupSecs(d)}</b></span>`;
+  }).join('');
+  const when = e.at ? new Date(e.at) : null;
+  const whenTxt = when && !isNaN(when) ? when.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+  return `<li class="startup-run"><div class="startup-head"><span>${escapeHtml(whenTxt)}</span><b>${startupSecs(m.shown || 0)}</b>
+    <span class="muted">${escapeHtml(e.device || '')}${e.fast ? ' · fast start' : ''}</span></div><div class="startup-steps">${steps}</div></li>`;
+}
+async function renderStartupTimes() {
+  const box = document.getElementById('startup-list');
+  if (!box) return;
+  box.innerHTML = '<p class="muted setting-hint">Loading…</p>';
+  let people = await Storage.loadStartupTimes();
+  if (!people || !people.length) {
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem('na-startups') || '[]'); } catch (e) {}
+    people = local.length ? [{ name: 'This device', list: local }] : [];
+  }
+  if (!people.length) { box.innerHTML = '<p class="muted setting-hint">No starts recorded yet.</p>'; return; }
+  people.sort((x, y) => String((y.list && y.list[0] && y.list[0].at) || '').localeCompare(String((x.list && x.list[0] && x.list[0].at) || '')));
+  box.innerHTML = people.map(p => {
+    const list = p.list || [];
+    const last = list[0];
+    return `<details class="startup-person"${people.length === 1 ? ' open' : ''}><summary><b>${escapeHtml(p.name || p.email || 'Someone')}</b>
+      <span class="muted">${last ? 'last ' + startupSecs((last.marks || {}).shown || 0) : ''} · ${list.length} start${list.length === 1 ? '' : 's'}</span></summary>
+      <ul class="startup-runs">${list.map(startupRowHtml).join('')}</ul></details>`;
+  }).join('');
+}
 
 // ---------- init error banner ----------
 const initErrorBanner = document.getElementById('init-error-banner');
