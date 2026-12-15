@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.14-1930', 'Smoother customer search; zoomed in, the screen follows the cursor as you type; nav highlight catches up after a slow start; bigger, steadier day-view text; invoice group names, PO, Project and invoice settings boxes grow to fit'],
   ['v2026.12.13-2304', 'Customers see grey Booked times on the calendar where you have other work — times only, overlapping jobs merged, no details; the customer’s name in a job menu opens their screen'],
   ['v2026.12.12-2229', 'Estimates become visible to the customer when Sent, like invoices; the invoice / estimate number boxes use the full keyboard'],
   ['v2026.12.12-2219', 'Estimates: + → New estimate (or the customer ⋯), numbered E-1001, Draft or Sent, typed labour only, no deposit, visible to the customer from the start; Convert to invoice copies one into a new invoice; they share the Invoices list, with Estimates and Invoices in Filter'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.15-2006', 'Android: the system buttons at the bottom of the screen are dark again in dark mode'],
   ['v2026.10.12-1429', 'Calendar prev/next line: the three labels sit closer together, the current day/month is larger and blue, and each side is tappable all the way to the edge'],
   ['v2026.10.12-1425', 'The search bar pulses a few times when you arrive at a screen it is filtering, so a forgotten search doesn’t look like missing data'],
-  ['v2026.10.12-1421', 'Offline notice now reads “Offline — will sync later” and shows briefly instead of staying on screen: when the connection drops, when the app opens offline, and on each change saved offline'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1143,13 +1143,18 @@ function similarNames(name, existing, { limit = 2, self = null } = {}) {
   return out;
 }
 // The customer names as they are displayed — the first line of each default note.
-function allCustomerNames() {
-  return Storage.listCustomers().map(c => Storage.getCustomerNameSnapshot(c.id)).filter(Boolean);
+function allCustomerNames(look) {
+  const L = look || customerLookup();
+  return Storage.listCustomers().map(c => {
+    const b = (L.def.get(c.id) || {}).body || '';
+    const nl = b.indexOf('\n');
+    return (nl === -1 ? b : b.slice(0, nl)).trim();
+  }).filter(Boolean);
 }
 // The muted second line under a "Create …" row. Empty string when nothing is
 // close, so the row is unchanged in the ordinary case.
-function similarCustomersHtml(query) {
-  const hits = similarNames(query, allCustomerNames());
+function similarCustomersHtml(query, look) {
+  const hits = similarNames(query, allCustomerNames(look));
   if (!hits.length) return '';
   return `<span class="create-similar">Already have: ${escapeHtml(hits.join(', '))}</span>`;
 }
@@ -2347,17 +2352,38 @@ function renderCalendar() {
 // that box's text is shrunk (--fit, multiplied into the day zoom's text size)
 // until it does — a box can't grow, or it would show the wrong length.
 // Each box on its own, so a long job keeps full-size text.
+// v2026.12.14-1930: the notes shrink FIRST (--fit-note), so the name, time and address keep their size;
+// then everything, but never below 70% — it used to go to a fifth, unreadable. What still
+// doesn't fit is cut off with a "…" (.cal-block-cut), and hovering shows all of it.
+var DAY_FIT_MIN = 0.7;
 function fitDayBlock(b) {
   if (!b || !b.clientHeight) return;
+  b.classList.remove('cal-block-cut');
+  b.removeAttribute('title');
   b.style.setProperty('--fit', '1');
-  if (b.scrollHeight <= b.clientHeight + 1) return;
-  let lo = 0.2, hi = 1;
-  for (let i = 0; i < 7; i++) {
-    const mid = (lo + hi) / 2;
-    b.style.setProperty('--fit', String(mid));
-    if (b.scrollHeight <= b.clientHeight + 1) lo = mid; else hi = mid;
-  }
-  b.style.setProperty('--fit', String(Math.round(lo * 1000) / 1000));
+  b.style.setProperty('--fit-note', '1');
+  const fits = () => b.scrollHeight <= b.clientHeight + 1;
+  if (fits()) return;
+  const search = (set) => {
+    let lo = DAY_FIT_MIN, hi = 1;
+    set(lo);
+    if (!fits()) return false;
+    for (let i = 0; i < 6; i++) {
+      const mid = (lo + hi) / 2;
+      set(mid);
+      if (fits()) lo = mid; else hi = mid;
+    }
+    set(Math.round(lo * 1000) / 1000);
+    return true;
+  };
+  const hasNote = !!b.querySelector(':scope > .cal-block-note');
+  if (hasNote && search(v => b.style.setProperty('--fit-note', String(v)))) return;
+  // The notes stay at 70% of normal while the rest comes down to meet them.
+  const setAll = (v) => { b.style.setProperty('--fit', String(v)); b.style.setProperty('--fit-note', String(Math.min(1, DAY_FIT_MIN / v))); };
+  if (search(setAll)) return;
+  setAll(DAY_FIT_MIN);
+  b.classList.add('cal-block-cut');
+  b.title = [...b.querySelectorAll(':scope > :not(.cal-resize)')].map(e => e.innerText.trim()).filter(Boolean).join('\n');
 }
 function fitDayBlocks() {
   document.querySelectorAll('#cal-day-timeline .cal-block').forEach(fitDayBlock);
@@ -7752,7 +7778,8 @@ function renderHomeSearchResults(term) {
   // Employees and customers never have this collection in cache, so the group
   // is naturally empty for them without a role check.
   const lowerTerm = term.trim().toLowerCase();
-  const customerHits = Storage.listCustomers().filter(c => customerMatchesSearch(c, lowerTerm));
+  const custLook = lowerTerm ? customerLookup() : null;
+  const customerHits = Storage.listCustomers().filter(c => customerMatchesSearch(c, lowerTerm, custLook));
   const customerIds = new Set(customerHits.map(c => c.id));
 
   // A customer's default note IS that customer, so it matches whenever they
@@ -8579,9 +8606,9 @@ function renderInvoiceEditor() {
     <div id="inv-prev" class="inv-prev" hidden></div>
     <div class="inv-field-row">
       <label class="inv-field"><span class="inv-label">P.O. No.</span>
-        <input id="inv-po" class="inv-input" autocomplete="off" value="${escapeHtml(d.po || '')}" ${dis} /></label>
+        <textarea id="inv-po" class="inv-input inv-grow inv-oneline" rows="1" autocomplete="off" ${dis}>${escapeHtml(d.po || '')}</textarea></label>
       <label class="inv-field"><span class="inv-label">Project</span>
-        <input id="inv-project" class="inv-input" autocomplete="off" value="${escapeHtml(d.project || '')}" ${dis} /></label>
+        <textarea id="inv-project" class="inv-input inv-grow inv-oneline" rows="1" autocomplete="off" ${dis}>${escapeHtml(d.project || '')}</textarea></label>
     </div>`;
   const depIn = document.getElementById('inv-deposit');   // v2026.12.12-0006
   if (depIn) {
@@ -8594,6 +8621,7 @@ function renderInvoiceEditor() {
     const el = document.getElementById(id);
     el.addEventListener('input', () => { d[k] = el.value; invChanged(); });
   });
+  invGrowWatch(document.getElementById('inv-fields'));   // v2026.12.14-1930
   const shared = document.getElementById('inv-shared');
   shared.addEventListener('change', () => { d.shared = shared.checked; invChanged(); });
   { const rb = document.getElementById('inv-revise-btn'); if (rb) rb.addEventListener('click', invRevise); }   // v2026.12.12-1224
@@ -8752,7 +8780,7 @@ function invDescChanged(t) { t.dispatchEvent(new Event('input', { bubbles: true 
 (() => {
   const box = document.getElementById('inv-lines');
   if (!box) return;
-  const isDesc = (t) => t && t.matches && t.matches('textarea.inv-desc') && !t.disabled;
+  const isDesc = (t) => t && t.matches && t.matches('textarea.inv-desc:not(.inv-group-desc)') && !t.disabled;   // a group name is a plain line (v2026.12.14-1930)
   box.addEventListener('keydown', (e) => {
     const t = e.target;
     if (e.key !== 'Enter' || e.shiftKey || !isDesc(t) || t.selectionStart !== t.selectionEnd) return;
@@ -8851,7 +8879,7 @@ function invGroupHtml(g, path, ro) {
       <div class="inv-item-body">
         <span class="inv-gdesc c-desc">
           <button type="button" class="inv-fold" aria-label="${g.collapsed ? 'Expand group' : 'Collapse group'}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="${g.collapsed ? 'M8 4l8 8-8 8' : 'M4 8l8 8 8-8'}"/></svg></button>
-          <input class="inv-input inv-desc inv-group-desc" data-f="desc" placeholder="Group name" value="${escapeHtml(g.desc || '')}" ${dis} />
+          <textarea class="inv-input inv-desc inv-group-desc inv-oneline" data-f="desc" rows="1" placeholder="Group name" ${dis}>${escapeHtml(g.desc || '')}</textarea>
           ${g.collapsed ? `<span class="inv-fold-count">${(g.items || []).length}</span>` : ''}
         </span>
         <div class="inv-nums">
@@ -8902,10 +8930,32 @@ function renderInvLines() {
 }
 // A description box as tall as its text (v2026.12.11-1625).
 function invGrow(el) {
-  if (!el || !el.isConnected) return;
+  if (!el || !el.isConnected || !el.offsetWidth) return;   // a hidden box measures 0 (v2026.12.14-1930)
   el.style.height = 'auto';
   el.style.height = (el.scrollHeight + 2) + 'px';
 }
+// GROWING BOXES (v2026.12.14-1930): textareas marked .inv-grow fit their text — as you type, and whenever
+// they come into view, since a hidden box can't be measured. .inv-oneline boxes (group name,
+// PO, Project) wrap to show all their text but stay ONE line: Enter does nothing and a pasted
+// line break becomes a space, so the PDF gets what it always got.
+var invGrowIO = window.IntersectionObserver ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) invGrow(en.target); })) : null;
+function invGrowWatch(root) {
+  if (!root) return;
+  root.querySelectorAll('textarea.inv-grow').forEach(t => { if (invGrowIO) invGrowIO.observe(t); invGrow(t); });
+}
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (!t || !t.matches) return;
+  if (t.matches('textarea.inv-oneline') && /[\r\n]/.test(t.value)) {
+    const p = t.selectionStart;
+    t.value = t.value.replace(/\r?\n/g, ' ');
+    try { t.setSelectionRange(p, p); } catch (err) {}
+  }
+  if (t.matches('textarea.inv-grow')) invGrow(t);
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target && e.target.matches && e.target.matches('textarea.inv-oneline')) e.preventDefault();
+}, true);
 // Amounts, group totals, the out-of-sync note and the totals, from the model — without
 // redrawing the inputs, so typing is never interrupted.
 function refreshInvComputed() {
@@ -9211,7 +9261,7 @@ function invEndDrag(drop) {
   const lines = document.getElementById('inv-lines');
   if (!lines) return;
   lines.addEventListener('input', (e) => {
-    if (e.target.matches && e.target.matches('textarea.inv-desc')) { invGrow(e.target); invSuggestFor(e.target); }   // v2026.12.11-1625; suggestions v2026.12.11-2150
+    if (e.target.matches && e.target.matches('textarea.inv-desc')) { invGrow(e.target); if (!e.target.classList.contains('inv-group-desc')) invSuggestFor(e.target); }   // v2026.12.11-1625; suggestions v2026.12.11-2150
     const inp = e.target.closest('[data-f]');
     if (!inp || !invEdit || !invCanEditLines()) return;
     const obj = invGet(inp.closest('[data-path]').dataset.path);
@@ -10193,6 +10243,7 @@ async function renderInvLookSettings() {
   const rm = document.getElementById('inv-logo-remove');
   if (img) { img.hidden = !raw.logo; if (raw.logo) img.src = raw.logo; }
   if (rm) rm.hidden = !raw.logo;
+  invGrowWatch(document.getElementById('settings-view'));   // v2026.12.14-1930
 }
 function invSaveLookText() {
   const v = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
@@ -10388,8 +10439,12 @@ function calNavIcon(kind) {
 var NAV_MAIN_SCREENS = new Set(['list-view', 'customers-view', 'calendar-view', 'calendar-day-view',
   'price-view', 'invoices-view', 'myhours-view']);
 function markActiveNav() {
-  requestAnimationFrame(fitNavLabels);
   if (updateWaiting && !editingNow()) setTimeout(applyWaitingReload, 0);   // v2026.12.12-0917
+  paintNav();
+}
+// The highlight itself (v2026.12.14-1930), also run whenever the data changes — see below.
+function paintNav() {
+  requestAnimationFrame(fitNavLabels);
   const active = {
     'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
     'calendar-view': 'calendar', 'calendar-day-view': 'calendar', 'price-view': 'price',
@@ -10408,6 +10463,20 @@ function markActiveNav() {
   const kind = calNavKind();
   document.querySelectorAll('.home-nav-btn[data-nav="calendar"]').forEach(b => {
     if (b.dataset.cal !== kind) { b.dataset.cal = kind; b.innerHTML = calNavIcon(kind); }
+  });
+}
+// AND after data loads or changes (v2026.12.14-1930): opened straight into a note before the data had
+// arrived, the app couldn't yet tell whose note it was, and nothing looked again — so no
+// button was lit. Once per frame at most. If the row was never built (the app opened on a
+// screen that doesn't build it), build it now.
+{ let navQ = false;
+  Storage.onChange(() => {
+    if (navQ) return;
+    navQ = true;
+    requestAnimationFrame(() => {
+      navQ = false;
+      if (Storage.isReady() && !document.querySelector('.home-nav .home-nav-btn')) renderHomeNav(); else paintNav();
+    });
   });
 }
 // Follow screen changes without touching every show* function.
@@ -10802,7 +10871,27 @@ function renderNoteCard(n) {
   `;
 }
 
-function customerSortKey(c) {
+// CUSTOMER LOOKUP (v2026.12.14-1930): each customer's main note and latest note time, from ONE pass over
+// the notes. Finding them customer by customer copied and scanned every note again for every
+// customer — and the sort did it on every comparison — so typing a search got choppy.
+function customerLookup() {
+  const def = new Map(), latest = new Map();
+  Storage.liveNotes().forEach(n => {
+    if (!n.customerId) return;
+    if (n.isDefault && !def.has(n.customerId)) def.set(n.customerId, n);
+    const t = new Date(n.updated).getTime();
+    if (!(latest.get(n.customerId) >= t)) latest.set(n.customerId, t);
+  });
+  return { def, latest };
+}
+function customerSortKey(c, look) {
+  if (look) {
+    if (getCustomerSort() === 'alpha') {
+      const d = look.def.get(c.id) || Storage.ensureDefaultNoteForCustomer(c.id);
+      return (splitTitleAndBody(d.body).title || '').trim().toLowerCase();
+    }
+    return Math.max(new Date(c.updated).getTime() || 0, look.latest.get(c.id) || 0);
+  }
   if (getCustomerSort() === 'alpha') {
     const def = Storage.ensureDefaultNoteForCustomer(c.id);
     const { title } = splitTitleAndBody(def.body);
@@ -10821,18 +10910,20 @@ function customerSortKey(c) {
   return maxTs;
 }
 
-function applyCustomerSort(customers) {
+function applyCustomerSort(customers, look) {
   const sorted = customers.slice();
+  const keys = new Map(sorted.map(c => [c.id, customerSortKey(c, look)]));   // once each, not per comparison
+  const key = (c) => keys.get(c.id);
   if (getCustomerSort() === 'alpha') {
     sorted.sort((a, b) => {
-      const ak = customerSortKey(a);
-      const bk = customerSortKey(b);
+      const ak = key(a);
+      const bk = key(b);
       if (!ak && bk) return 1;
       if (ak && !bk) return -1;
       return ak.localeCompare(bk);
     });
   } else {
-    sorted.sort((a, b) => customerSortKey(b) - customerSortKey(a));
+    sorted.sort((a, b) => key(b) - key(a));
   }
   return sorted;
 }
@@ -10848,9 +10939,9 @@ function updateSortButtons() {
   sortRecentBtn.textContent = v === 'recent' ? 'Recent ✓' : 'Recent';
 }
 
-function customerMatchesSearch(c, term) {
+function customerMatchesSearch(c, term, look) {
   if (!term) return true;
-  const def = Storage.getDefaultNoteForCustomer(c.id);
+  const def = look ? look.def.get(c.id) : Storage.getDefaultNoteForCustomer(c.id);
   const haystack = (def ? def.body : '').toLowerCase();
   const words = term.split(/\s+/).filter(w => w.length > 0);
   return words.every(w => haystack.includes(w));
@@ -10973,6 +11064,31 @@ function resetMagnifiers() { (magnifiers || []).forEach(f => f()); }
 // room right as lines are added while zoomed.
 // keepRoom (v2026.12.12-0659): the half screen of room under the last line stays half a screen at any zoom —
 // zoomed out it used to shrink with the page.
+// Where a box's text cursor is on screen (v2026.12.14-1930): a hidden copy of the box with the same font,
+// padding, width and wrapping, holding the text up to the cursor — the marker at its end is
+// the cursor. Scaled by however much the box is drawn zoomed. → { x, y, h } in screen px.
+function caretPoint(el, pos) {
+  const cs = getComputedStyle(el);
+  const isTA = el.tagName === 'TEXTAREA';
+  const r = el.getBoundingClientRect();
+  const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
+  const m = document.createElement('div');
+  ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'wordSpacing',
+    'textIndent', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'tabSize', 'wordBreak'].forEach(p => { m.style[p] = cs[p]; });
+  Object.assign(m.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '-9999px', boxSizing: 'border-box', border: '0',
+    width: el.clientWidth + 'px', whiteSpace: isTA ? 'pre-wrap' : 'pre', overflowWrap: isTA ? 'break-word' : 'normal' });
+  m.textContent = (el.value || '').slice(0, pos);
+  const mark = document.createElement('span');
+  mark.textContent = '\u200b';
+  m.appendChild(mark);
+  document.body.appendChild(m);
+  const x = mark.offsetLeft, y = mark.offsetTop, h = mark.offsetHeight || (parseFloat(cs.fontSize) || 16) * 1.2;
+  m.remove();
+  const bl = parseFloat(cs.borderLeftWidth) || 0, bt = parseFloat(cs.borderTopWidth) || 0;
+  const cx = r.left + (bl + x - el.scrollLeft) * k;
+  if (!isTA) return { x: cx, y: r.top, h: r.height };
+  return { x: cx, y: r.top + (bt + y - el.scrollTop) * k, h: h * k };
+}
 function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = null, keepKey = '', fluid = false, keepRoom = false } = {}) {
   const sizer = pan && pan.firstElementChild;
   const content = sizer && sizer.firstElementChild;
@@ -11110,6 +11226,28 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
   pan.addEventListener('click', (e) => {
     if (cp || Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); }
   }, true);
+  // FOLLOW THE CURSOR (v2026.12.14-1930): zoomed in, a box can run past the edge of the screen. As you
+  // type, move the cursor with the arrows or tap in a box, the pan slides so the cursor stays
+  // in view with a little room.
+  const follow = (el) => {
+    if (z <= 1 || !el || !pan.contains(el)) return;
+    if (el.tagName !== 'TEXTAREA' && !(el.tagName === 'INPUT' && /^(text|search|email|tel|url|)$/i.test(el.getAttribute('type') || ''))) return;
+    let pos; try { pos = el.selectionEnd; } catch (err) { return; }
+    if (pos == null) return;
+    const c = caretPoint(el, pos);
+    if (!c) return;
+    const r = pan.getBoundingClientRect(), vv = window.visualViewport;
+    const top = Math.max(r.top, vv ? vv.offsetTop : r.top);
+    const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : r.bottom);
+    const m = 32;
+    if (c.x > r.right - m) pan.scrollLeft += c.x - (r.right - m);
+    else if (c.x < r.left + m) pan.scrollLeft -= (r.left + m) - c.x;
+    if (c.y + c.h > bottom - m) pan.scrollTop += c.y + c.h - (bottom - m);
+    else if (c.y < top + m) pan.scrollTop -= (top + m) - c.y;
+  };
+  let followRaf = 0;
+  const queueFollow = (e) => { const t = e.target; cancelAnimationFrame(followRaf); followRaf = requestAnimationFrame(() => follow(t)); };
+  ['input', 'keyup', 'click', 'focusin'].forEach(ev => pan.addEventListener(ev, queueFollow));
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
   if (fluid && window.ResizeObserver) new ResizeObserver(() => {
     if (z === 1 || !base) return;
@@ -11183,8 +11321,9 @@ function renderCustomersList() {
   }
   const all = Storage.listCustomers();
   const term = customerSearchTerm.trim().toLowerCase();
-  const filtered = all.filter(c => customerMatchesSearch(c, term));
-  const customers = applyCustomerSort(filtered);
+  const look = customerLookup();   // v2026.12.14-1930
+  const filtered = all.filter(c => customerMatchesSearch(c, term, look));
+  const customers = applyCustomerSort(filtered, look);
 
   if (all.length === 0) {
     customersList.innerHTML = '<p class="empty-state">No customers yet. Tap <strong>+</strong> to add one.</p>';
@@ -11195,7 +11334,7 @@ function renderCustomersList() {
   const createRow = (isAdminRole() && customerSearchTerm.trim())
     ? `<div class="member-item customer-create-row" data-create-customer="${escapeHtml(customerSearchTerm.trim())}">
         <span class="customer-create-plus">+</span>
-        <span class="member-email">Create “${escapeHtml(customerSearchTerm.trim())}”${similarCustomersHtml(customerSearchTerm.trim())}</span>
+        <span class="member-email">Create “${escapeHtml(customerSearchTerm.trim())}”${similarCustomersHtml(customerSearchTerm.trim(), look)}</span>
       </div>`
     : '';
   if (customers.length === 0) {
@@ -11204,7 +11343,7 @@ function renderCustomersList() {
     return;
   }
   customersList.innerHTML = customers.map(c => {
-    const def = Storage.ensureDefaultNoteForCustomer(c.id);
+    const def = look.def.get(c.id) || Storage.ensureDefaultNoteForCustomer(c.id);
     const { title, body } = splitTitleAndBody(def.body);
     const safeTitle = title.trim()
       ? escapeHtml(title)
@@ -11221,10 +11360,7 @@ function renderCustomersList() {
       </article>
     `;
   }).join('') + createRow;
-
-  customersList.querySelectorAll('.note-card').forEach(card => {
-    card.addEventListener('click', () => showCustomerNotes(card.dataset.id));
-  });
+  // Taps on the cards: one handler on the list, wired once below (v2026.12.14-1930).
   wireCustomerCreateRows();
 }
 
@@ -11550,9 +11686,18 @@ importCsvBtn.addEventListener('click', async () => {
   }
 });
 
+// Redrawn once typing pauses, not on every letter (v2026.12.14-1930); clearing it redraws at once.
+let customerSearchTimer = 0;
 customerSearchInput.addEventListener('input', () => {
   customerSearchTerm = customerSearchInput.value;
-  renderCustomersList();
+  clearTimeout(customerSearchTimer);
+  if (!customerSearchTerm.trim()) { renderCustomersList(); return; }
+  customerSearchTimer = setTimeout(renderCustomersList, 150);
+});
+// One tap handler for every customer card (v2026.12.14-1930) — the list is redrawn as you type.
+customersList.addEventListener('click', (e) => {
+  const card = e.target.closest('.note-card[data-kind="customer"]');
+  if (card && customersList.contains(card)) showCustomerNotes(card.dataset.id);
 });
 
 homeSearchInput.addEventListener('input', () => {

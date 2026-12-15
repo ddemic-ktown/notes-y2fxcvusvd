@@ -3606,7 +3606,13 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 
 /* Day view: ALL of a job's text, always (v2026.11.27-0429). Nothing trims or clamps; when it
    doesn't fit, fitDayBlock() shrinks that box's text (--fit) until it does. */
-#cal-day-timeline .cal-block > :not(.cal-resize) { zoom: calc(var(--day-text, 1) * var(--fit, 1)); }
+#cal-day-timeline .cal-block > :not(.cal-resize) { zoom: calc(var(--day-text, 1) * var(--desk, 1) * var(--fit, 1)); }
+/* v2026.12.14-1930: the notes shrink first (--fit-note); bigger text on a computer (--desk); never below
+   70%, and a box that still can't fit everything ends in "…" (full text on hover). */
+#cal-day-timeline .cal-block > .cal-block-note { zoom: calc(var(--day-text, 1) * var(--desk, 1) * var(--fit, 1) * var(--fit-note, 1)); }
+@media (hover: hover) and (pointer: fine) { #cal-day-timeline { --desk: 1.25; } }
+#cal-day-timeline .cal-block.cal-block-cut::after { content: '…'; position: absolute; right: 3px; bottom: 0; padding: 0 5px;
+  font-weight: 700; line-height: 1.3; color: var(--ink); background: var(--surface); border-radius: 4px; pointer-events: none; }
 #cal-day-timeline .cal-block .cal-block-who,
 #cal-day-timeline .cal-block .cal-block-addr,
 #cal-day-timeline .cal-block .cal-block-note {
@@ -4160,3 +4166,8 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
   color: var(--ink-soft); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink-soft) 16%, transparent) 0 6px, color-mix(in srgb, var(--ink-soft) 8%, transparent) 6px 12px);
   border: 1px dashed var(--line); box-sizing: border-box; }
 .job-menu-cust { font: inherit; font-weight: 700; text-align: left; }
+
+/* v2026.12.14-1930: boxes that grow to fit their text */
+textarea.inv-grow { resize: none; overflow: hidden; display: block; min-height: 0; line-height: 1.3; }
+textarea.inv-oneline { font-size: 16px; }
+textarea.inv-group-desc { font-weight: 700; }
