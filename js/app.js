@@ -21,6 +21,7 @@ import { LocalFiles } from "./files.js";
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.14-2141', 'Zoomed-in typing: the screen moves a chunk at a time a few letters before the edge, shows the start of a box on a new line, never scrolls past a box’s end, and keeps the line two lines above the keyboard'],
   ['v2026.12.14-1930', 'Smoother customer search; zoomed in, the screen follows the cursor as you type; nav highlight catches up after a slow start; bigger, steadier day-view text; invoice group names, PO, Project and invoice settings boxes grow to fit'],
   ['v2026.12.13-2304', 'Customers see grey Booked times on the calendar where you have other work — times only, overlapping jobs merged, no details; the customer’s name in a job menu opens their screen'],
   ['v2026.12.12-2229', 'Estimates become visible to the customer when Sent, like invoices; the invoice / estimate number boxes use the full keyboard'],
@@ -120,7 +121,6 @@ const CHANGELOG = [
   ['v2026.10.15-2210', 'The checkbox button on a blank first line of a note adds one box, not an empty row and two boxes'],
   ['v2026.10.15-2006', 'Android: the system buttons at the bottom of the screen are dark again in dark mode'],
   ['v2026.10.12-1429', 'Calendar prev/next line: the three labels sit closer together, the current day/month is larger and blue, and each side is tappable all the way to the edge'],
-  ['v2026.10.12-1425', 'The search bar pulses a few times when you arrive at a screen it is filtering, so a forgotten search doesn’t look like missing data'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -11229,8 +11229,12 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
   // FOLLOW THE CURSOR (v2026.12.14-1930): zoomed in, a box can run past the edge of the screen. As you
   // type, move the cursor with the arrows or tap in a box, the pan slides so the cursor stays
   // in view with a little room.
+  // v2026.12.14-2141 (Davor's notes): move a CHUNK, a few letters before the edge — not a letter at a
+  // time at the edge; back at the start of a line, show the box's start a little inside the
+  // screen; never scroll past the box's end; keep the line two lines above the keyboard,
+  // checking again once the keyboard has opened and the box has grown.
   const follow = (el) => {
-    if (z <= 1 || !el || !pan.contains(el)) return;
+    if (z <= 1 || !el || !pan.contains(el) || document.activeElement !== el) return;
     if (el.tagName !== 'TEXTAREA' && !(el.tagName === 'INPUT' && /^(text|search|email|tel|url|)$/i.test(el.getAttribute('type') || ''))) return;
     let pos; try { pos = el.selectionEnd; } catch (err) { return; }
     if (pos == null) return;
@@ -11239,14 +11243,38 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     const r = pan.getBoundingClientRect(), vv = window.visualViewport;
     const top = Math.max(r.top, vv ? vv.offsetTop : r.top);
     const bottom = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : r.bottom);
-    const m = 32;
-    if (c.x > r.right - m) pan.scrollLeft += c.x - (r.right - m);
-    else if (c.x < r.left + m) pan.scrollLeft -= (r.left + m) - c.x;
-    if (c.y + c.h > bottom - m) pan.scrollTop += c.y + c.h - (bottom - m);
-    else if (c.y < top + m) pan.scrollTop -= (top + m) - c.y;
+    const b = el.getBoundingClientRect();
+    const k = el.offsetWidth ? b.width / el.offsetWidth : 1;
+    const letter = (parseFloat(getComputedStyle(el).fontSize) || 16) * 0.6 * k;
+    const near = Math.max(24, 3 * letter);   // about three letters
+    const gap = 12;                          // box edges sit this far inside the screen
+    const W = r.width;
+    let dx = 0, dy = 0;
+    if (c.x > r.right - near) {
+      dx = c.x - (r.right - W * 0.4);                           // a chunk: the cursor lands well inside
+      dx = Math.max(0, Math.min(dx, b.right - (r.right - gap))); // ...but the box's end stays on screen
+    } else if (c.x < r.left + near) {
+      const toStart = b.left - (r.left + gap);                  // show the box's start, a little inside
+      dx = c.x - toStart <= r.right - near ? toStart : c.x - (r.left + W * 0.4);
+    }
+    const two = 2 * c.h + 8;
+    if (c.y + c.h > bottom - two) dy = c.y + c.h - (bottom - two);
+    else if (c.y < top + c.h) dy = c.y - (top + c.h);
+    if (dx) pan.scrollLeft += dx;
+    if (dy) pan.scrollTop += dy;
   };
-  let followRaf = 0;
-  const queueFollow = (e) => { const t = e.target; cancelAnimationFrame(followRaf); followRaf = requestAnimationFrame(() => follow(t)); };
+  let followRaf = 0, followLater = 0;
+  const queueFollow = (e) => {
+    const t = e.target;
+    cancelAnimationFrame(followRaf);
+    followRaf = requestAnimationFrame(() => follow(t));
+    clearTimeout(followLater);
+    followLater = setTimeout(() => follow(t), 350);   // after the keyboard opens / the box grows
+  };
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => {
+    const t = document.activeElement;
+    if (t && pan.contains(t)) { cancelAnimationFrame(followRaf); followRaf = requestAnimationFrame(() => follow(t)); }
+  });
   ['input', 'keyup', 'click', 'focusin'].forEach(ev => pan.addEventListener(ev, queueFollow));
   (magnifiers = magnifiers || []).push(() => apply(1, 0, 0));
   if (fluid && window.ResizeObserver) new ResizeObserver(() => {
