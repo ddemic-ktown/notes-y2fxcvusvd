@@ -1546,7 +1546,13 @@ export const Storage = {
         .filter(j => v.uid ? (Array.isArray(j.customerUids) && j.customerUids.includes(v.uid))
           : v.cid ? j.customerId === v.cid   // no account yet: their jobs as they'd see them (v2026.12.16-0251)
           : (Array.isArray(j.customerUids) && j.customerUids.length))
-        .map(j => { const c = custSafeCopy(j); return c ? { ...c, id: j.id } : null; })
+        // No account yet (v2026.12.16-0331): the safe copy is only made for jobs linked to an account,
+        // so it dropped every one of theirs — make it as if they had one.
+        .map(j => {
+          const src = !v.uid && v.cid && !(Array.isArray(j.customerUids) && j.customerUids.length) ? { ...j, customerUids: ['(preview)'] } : j;
+          const c = custSafeCopy(src);
+          return c ? { ...c, id: j.id } : null;
+        })
         .filter(Boolean);
     }
     return live;
