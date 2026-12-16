@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.16-0304', 'Settings › Jobs: pick the days customers see no Booked times (Saturday and Sunday to start)'],
   ['v2026.12.16-0251', 'View as any customer, with or without an account (with their Booked times); the nav row stays on the PDF preview; the long-press copy menu works again in invoice descriptions and notes'],
   ['v2026.12.14-2152', 'Faster start: the app remembers your company on each device and opens from saved data straight away, and loads its code side by side; Settings › Startup times shows how long each start took (admins see everyone’s)'],
   ['v2026.12.14-2141', 'Zoomed-in typing: the screen moves a chunk at a time a few letters before the edge, shows the start of a box on a new line, never scrolls past a box’s end, and keeps the line two lines above the keyboard'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.26-0852', 'Day view: tapping Calendar at the top goes back to the calendar'],
   ['v2026.10.26-0849', 'Android: try again to make the system buttons bar dark in dark mode (dark app background + dark colour-scheme hint)'],
   ['v2026.10.15-2239', 'Undid the v2026.10.15-2006 dark button bar attempt — it had no effect'],
-  ['v2026.10.15-2210', 'The checkbox button on a blank first line of a note adds one box, not an empty row and two boxes'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1988,6 +1988,7 @@ function calJobsByDate(d) { return Storage.listJobsByDate(d).filter(calFilterMat
 // with no time, books the whole day. → { allDay, ranges: [[startMin, endMin], …] } or null.
 function calBusyFor(dateStr) {
   if (!isCustomerRole()) return null;
+  if (busyHiddenDays().includes(parseYmd(dateStr).getDay())) return null;   // v2026.12.16-0304
   const slots = Storage.listBusyByDate(dateStr);
   if (!slots.length) return null;
   let allDay = false;
@@ -7431,6 +7432,7 @@ function showSettings() {
   renderFeatureToggles();
   applyFeatureVisibility();
   renderDefaultJobLen();
+  renderBusyHideDays();   // v2026.12.16-0304
   renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
   { const r = document.getElementById('tidy-addr-row'); if (r) r.hidden = !isAdminRole(); }   // v2026.12.12-1921
@@ -15070,6 +15072,25 @@ const DEFAULT_JOB_LEN_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 function fmtJobLen(min) {
   const h = Math.floor(min / 60), m = min % 60;
   return h && m ? `${h} h ${m} min` : (h ? `${h} hour${h === 1 ? '' : 's'}` : `${m} min`);
+}
+// DAYS WITHOUT BOOKED TIMES (v2026.12.16-0304): weekdays (0 = Sunday) on which customers see no grey
+// Booked times. Company-wide, in the shared settings customers already read. Sat + Sun to start.
+function busyHiddenDays() {
+  const v = Storage.getSettings().busyHideDays;
+  return Array.isArray(v) ? v.map(Number) : [0, 6];
+}
+function renderBusyHideDays() {
+  const box = document.getElementById('busy-hide-days');
+  if (!box) return;
+  const on = busyHiddenDays();
+  box.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(d => `<label class="busy-day"><input type="checkbox" data-day="${d}"${on.includes(d) ? ' checked' : ''} />
+    <span>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]}</span></label>`).join('');
+}
+{ const box = document.getElementById('busy-hide-days');
+  if (box) box.addEventListener('change', () => {
+    const days = [...box.querySelectorAll('input[data-day]:checked')].map(x => Number(x.dataset.day)).sort();
+    Storage.setSetting('busyHideDays', days);
+  });
 }
 function renderDefaultJobLen() {
   const sel = document.getElementById('default-job-len');

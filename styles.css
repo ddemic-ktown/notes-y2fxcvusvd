@@ -4186,3 +4186,7 @@ textarea.inv-group-desc { font-weight: 700; }
 .inv-preview > .screen-nav:not([hidden]) + .inv-preview-bar { padding-top: 8px; }
 .view-as-search { list-style: none; padding: 2px 0 6px; }
 .view-as-search .search-input { width: 100%; box-sizing: border-box; }
+
+/* v2026.12.16-0304: days without Booked times */
+.busy-days { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 6px; }
+.busy-day { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
