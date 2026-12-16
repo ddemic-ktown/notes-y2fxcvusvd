@@ -4180,3 +4180,9 @@ textarea.inv-group-desc { font-weight: 700; }
 .startup-head { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .startup-steps { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; color: var(--ink-soft); }
 .startup-step b { color: var(--ink); font-weight: 600; }
+
+/* v2026.12.16-0251: the nav row on the PDF preview; customer search in View as */
+.inv-preview > .screen-nav { flex: none; background: var(--bg); padding: 6px 10px 0; padding-top: max(6px, env(safe-area-inset-top)); margin: 0; }
+.inv-preview > .screen-nav:not([hidden]) + .inv-preview-bar { padding-top: 8px; }
+.view-as-search { list-style: none; padding: 2px 0 6px; }
+.view-as-search .search-input { width: 100%; box-sizing: border-box; }

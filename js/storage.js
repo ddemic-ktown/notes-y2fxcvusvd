@@ -836,7 +836,7 @@ export const Storage = {
   // ---- view as (v2026.11.27-0333) ----
   setViewAs(v) {
     if (_role !== 'admin') return;
-    _viewAs = v && v.role ? { uid: v.uid || null, role: v.role, name: v.name || '' } : null;
+    _viewAs = v && v.role ? { uid: v.uid || null, role: v.role, name: v.name || '', cid: v.cid || null } : null;   // cid: a customer record (v2026.12.16-0251)
     emit();
   },
   getViewAs() { return pv() ? { ..._viewAs } : null; },
@@ -1029,6 +1029,8 @@ export const Storage = {
     const who = pvPerson();
     const r = pvRole();
     if (who && (r === 'employee' || r === 'customer')) return live.filter(n => Array.isArray(n.assignedTo) && n.assignedTo.includes(who));
+    // A customer with no account yet (v2026.12.16-0251): nothing can be shared with them.
+    if (r === 'customer' && pv() && pv().cid) return [];
     return live;
   },
   liveCustomers() {
@@ -1541,7 +1543,9 @@ export const Storage = {
     if (v.role === 'employee' && v.uid) return live.filter(j => Array.isArray(j.employeeUids) && j.employeeUids.includes(v.uid));
     if (v.role === 'customer') {
       return live
-        .filter(j => Array.isArray(j.customerUids) && (v.uid ? j.customerUids.includes(v.uid) : j.customerUids.length))
+        .filter(j => v.uid ? (Array.isArray(j.customerUids) && j.customerUids.includes(v.uid))
+          : v.cid ? j.customerId === v.cid   // no account yet: their jobs as they'd see them (v2026.12.16-0251)
+          : (Array.isArray(j.customerUids) && j.customerUids.length))
         .map(j => { const c = custSafeCopy(j); return c ? { ...c, id: j.id } : null; })
         .filter(Boolean);
     }
@@ -1633,9 +1637,9 @@ export const Storage = {
     const v = pv();
     if (v) {
       // Previewing a customer (v2026.11.27-0333): the flags their own custAccess doc would hold.
-      if (v.role !== 'customer' || !v.uid) return {};
+      if (v.role !== 'customer' || (!v.uid && !v.cid)) return {};
       const links = _cache.settings.customerLinks || {};
-      const cid = Object.keys(links).find(k => links[k] === v.uid);
+      const cid = v.cid || Object.keys(links).find(k => links[k] === v.uid);
       if (!cid) return {};
       const h = custHoursFor(cid);
       return { customerId: cid, canSeeHours: !!h.canSee, started: h.started || '' };
@@ -1667,6 +1671,12 @@ export const Storage = {
   },
   // Other jobs' times on a date, for a customer (v2026.12.13-2304) — their own jobs are left out.
   listBusyByDate(dateStr) {
+    // Viewing as a customer (v2026.12.16-0251): worked out from all the jobs, as their busySlots would say.
+    if (pv() && pvRole() === 'customer') {
+      const own = new Set(this.listJobs().map(j => j.id));
+      return _cache.jobs.filter(j => !j.deletedAt && j.date === dateStr && !own.has(j.id))
+        .map(j => ({ ...busyCopy(j), id: j.id }));
+    }
     const mine = new Set(_cache.jobs.map(j => j.id));
     return (_cache.busy || []).filter(b => b.date === dateStr && !mine.has(b.id));
   },

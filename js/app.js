@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.16-0251', 'View as any customer, with or without an account (with their Booked times); the nav row stays on the PDF preview; the long-press copy menu works again in invoice descriptions and notes'],
   ['v2026.12.14-2152', 'Faster start: the app remembers your company on each device and opens from saved data straight away, and loads its code side by side; Settings › Startup times shows how long each start took (admins see everyone’s)'],
   ['v2026.12.14-2141', 'Zoomed-in typing: the screen moves a chunk at a time a few letters before the edge, shows the start of a box on a new line, never scrolls past a box’s end, and keeps the line two lines above the keyboard'],
   ['v2026.12.14-1930', 'Smoother customer search; zoomed in, the screen follows the cursor as you type; nav highlight catches up after a slow start; bigger, steadier day-view text; invoice group names, PO, Project and invoice settings boxes grow to fit'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.26-0849', 'Android: try again to make the system buttons bar dark in dark mode (dark app background + dark colour-scheme hint)'],
   ['v2026.10.15-2239', 'Undid the v2026.10.15-2006 dark button bar attempt — it had no effect'],
   ['v2026.10.15-2210', 'The checkbox button on a blank first line of a note adds one box, not an empty row and two boxes'],
-  ['v2026.10.15-2006', 'Android: the system buttons at the bottom of the screen are dark again in dark mode'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8816,7 +8816,8 @@ function invDescChanged(t) { t.dispatchEvent(new Event('input', { bubbles: true 
     if (!isDesc(t) || e.pointerType === 'mouse' || document.activeElement === t || !/[☐☑]/.test(t.value)) return;
     t.readOnly = true;
     clearTimeout(roTimer);
-    roTimer = setTimeout(() => { t.readOnly = false; }, 700);
+    const free = () => { if (holdBusy(t)) { roTimer = setTimeout(free, 250); return; } t.readOnly = false; };   // v2026.12.16-0251
+    roTimer = setTimeout(free, 700);
   }, { passive: true });
   box.addEventListener('click', (e) => {
     const t = e.target;
@@ -9322,7 +9323,8 @@ function invEndDrag(drop) {
       invChanged();
     }
   }, true);
-  lines.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  // Text boxes keep the browser's select/copy menu (v2026.12.16-0251 — descriptions became textareas and lost it).
+  lines.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
   // Suggestions (v2026.12.11-2150): shown as you type a description; a tap on one keeps focus.
   lines.addEventListener('focusout', (e) => { if (e.target.matches && e.target.matches('textarea.inv-desc')) setTimeout(() => { if (!document.activeElement || !document.activeElement.matches('textarea.inv-desc')) invSuggestClose(); }, 150); });
   lines.addEventListener('keydown', (e) => { if (e.key === 'Escape') invSuggestClose(); });
@@ -9559,6 +9561,15 @@ async function invPreview(m, d) {
   ov.hidden = false;
   const pan = document.getElementById('inv-preview-pan');
   if (pan) pan.scrollTop = 0;
+}
+// Closing the preview retires its history entry with history.back(), which lands a moment
+// later — navigating before then would have that back undo the navigation. (v2026.12.16-0251)
+function invPreviewThenNav(key) {
+  let done = false;
+  const go = () => { if (done) return; done = true; window.removeEventListener('popstate', go); setTimeout(() => navTo(key), 0); };
+  window.addEventListener('popstate', go);
+  invPreviewClose();
+  setTimeout(go, 400);
 }
 function invPreviewClose() {
   invPreviewCtx = null;
@@ -10415,6 +10426,12 @@ function getScreenNavs() {
     });
     return n;
   }).filter(Boolean);
+  // The PDF preview keeps the row too (v2026.12.16-0251): a tap closes the preview, then goes.
+  const pn = document.getElementById('inv-preview-nav');
+  if (pn) {
+    pn.addEventListener('click', (e) => { const b = e.target.closest('[data-nav]'); if (b) invPreviewThenNav(b.dataset.nav); });
+    getScreenNavs.cache.push(pn);
+  }
   return getScreenNavs.cache;
 }
 function fitNavLabels() {
@@ -12128,6 +12145,21 @@ document.addEventListener('selectionchange', () => {
 // (checkbox tap → no keyboard) or restores + refocuses (normal tap → keyboard).
 let bodyTempReadonly = false;
 let bodyReadonlyTimer = null;
+// A LONG PRESS KEEPS ITS COPY MENU (v2026.12.16-0251). The tap-without-keyboard trick makes a box
+// read-only for 0.7 s; a long press outlasts that, and switching the box back to editable
+// while text was being selected closed the select/copy menu. Now it waits until the finger
+// is up and nothing is selected in the box.
+var pointerIsDown = false;
+document.addEventListener('pointerdown', () => { pointerIsDown = true; }, true);
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { pointerIsDown = false; }, true));
+function holdBusy(el) {
+  return pointerIsDown || (document.activeElement === el && el.selectionStart !== el.selectionEnd);
+}
+function restoreBodyWhenFree() {
+  bodyReadonlyTimer = null;
+  if (holdBusy(bodyInput)) { bodyReadonlyTimer = setTimeout(restoreBodyWhenFree, 250); return; }
+  restoreBodyEditable();
+}
 function restoreBodyEditable() {
   if (!bodyTempReadonly) return;
   bodyTempReadonly = false;
@@ -12160,7 +12192,7 @@ bodyInput.addEventListener('touchstart', () => {
   // Safety net: a tap that never becomes a click (scroll/drag) must not leave
   // the note stuck readonly.
   if (bodyReadonlyTimer) clearTimeout(bodyReadonlyTimer);
-  bodyReadonlyTimer = setTimeout(restoreBodyEditable, 700);
+  bodyReadonlyTimer = setTimeout(restoreBodyWhenFree, 700);
 }, { passive: true });
 
 bodyInput.addEventListener('click', () => {
@@ -14160,19 +14192,39 @@ function openViewAsModal() {
     .filter(m => m.role && m.role !== 'admin')
     .sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9)
       || String(a.name || a.email || '').localeCompare(String(b.name || b.email || '')));
+  // A CUSTOMER (v2026.12.16-0251): any customer record, account or not — with none, what they'd see once
+  // they have one (their jobs; nothing shared, since sharing needs an account).
+  const look = customerLookup();
+  const links = Storage.getSettings().customerLinks || {};
+  const custs = Storage.listCustomers().map(c => {
+    const b = (look.def.get(c.id) || {}).body || '';
+    return { id: c.id, name: (b.split('\n')[0] || '').trim() || 'Unnamed customer', uid: links[c.id] || '' };
+  }).sort((x, y) => x.name.localeCompare(y.name));
   const row = (attrs, main, sub) => `<li class="member-item view-as-row" ${attrs}><span class="member-email">${escapeHtml(main)}</span>${sub ? `<span class="muted view-as-sub">${escapeHtml(sub)}</span>` : ''}</li>`;
+  const custRows = custs.length
+    ? '<li class="view-as-label">A customer — what they see, with Booked times for your other work</li>'
+      + '<li class="view-as-search"><input id="view-as-cust-search" class="search-input" type="search" placeholder="Search customers…" autocomplete="off" /></li>'
+      + custs.map(c => row(`data-va-role="customer" data-va-cid="${escapeHtml(c.id)}"${c.uid ? ` data-va-uid="${escapeHtml(c.uid)}"` : ''} data-va-name="${escapeHtml(c.name)}" data-va-find="${escapeHtml(c.name.toLowerCase())}"`,
+          c.name, c.uid ? 'has an account' : 'no account yet')).join('')
+    : '';
   list.innerHTML =
     '<li class="view-as-label">A person — sees only what they would</li>'
     + (people.length
       ? people.map(m => row(`data-va-uid="${escapeHtml(m.uid)}" data-va-role="${escapeHtml(m.role)}" data-va-name="${escapeHtml(m.name || m.email || '')}"`,
           m.name || m.email || m.uid, ROLE_LABELS[m.role] || m.role)).join('')
       : '<li class="muted view-as-label">Nobody else has an account yet.</li>')
+    + custRows
     + '<li class="view-as-label">A role — for checking the layout; shows everyone’s data</li>'
     + ['employee', 'bookkeeper', 'customer'].map(r => row(`data-va-role="${r}" data-va-name="any ${ROLE_LABELS[r].toLowerCase()}"`,
         `Any ${ROLE_LABELS[r].toLowerCase()}`, '')).join('');
   list.querySelectorAll('.view-as-row').forEach(li => li.addEventListener('click', () => {
-    startViewAs({ uid: li.dataset.vaUid || null, role: li.dataset.vaRole, name: li.dataset.vaName || '' });
+    startViewAs({ uid: li.dataset.vaUid || null, role: li.dataset.vaRole, name: li.dataset.vaName || '', cid: li.dataset.vaCid || null });
   }));
+  const cs = document.getElementById('view-as-cust-search');
+  if (cs) cs.addEventListener('input', () => {
+    const q = cs.value.trim().toLowerCase();
+    list.querySelectorAll('[data-va-find]').forEach(li => { li.style.display = q && !li.dataset.vaFind.includes(q) ? 'none' : ''; });
+  });
   modal.hidden = false;
 }
 (() => {
