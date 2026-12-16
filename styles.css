@@ -4190,3 +4190,15 @@ textarea.inv-group-desc { font-weight: 700; }
 /* v2026.12.16-0304: days without Booked times */
 .busy-days { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 6px; }
 .busy-day { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+/* v2026.12.16-0308: a customer's OWN jobs in solid green, so they stand out from the grey Booked times.
+   One fixed green in light and dark, so white text always reads. */
+body.cust-view { --cust-job: #15803d; }
+body.cust-view .cal-job:not(.cal-booked), body.cust-view .cal-untimed-job:not(.cal-booked) {
+  background: var(--cust-job); color: #fff; border-color: var(--cust-job); border-radius: 4px; padding: 1px 4px; }
+body.cust-view .cal-untimed-job:not(.cal-booked) { padding: 6px 8px; border-radius: var(--radius); }
+body.cust-view .cal-job:not(.cal-booked) .cal-job-who, body.cust-view .cal-job:not(.cal-booked) .cal-job-note { color: #fff; }
+body.cust-view #cal-day-timeline .cal-block { background: var(--cust-job); border-color: var(--cust-job); color: #fff; }
+body.cust-view #cal-day-timeline .cal-block .cal-block-time, body.cust-view #cal-day-timeline .cal-block .cal-block-addr,
+body.cust-view #cal-day-timeline .cal-block .cal-block-note, body.cust-view #cal-day-timeline .cal-block .cal-block-who { color: #fff; }
+body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: var(--cust-job); color: #fff; }

@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.16-0308', 'Customers see their own jobs in solid green on the calendar, so they stand out from the grey Booked times'],
   ['v2026.12.16-0304', 'Settings › Jobs: pick the days customers see no Booked times (Saturday and Sunday to start)'],
   ['v2026.12.16-0251', 'View as any customer, with or without an account (with their Booked times); the nav row stays on the PDF preview; the long-press copy menu works again in invoice descriptions and notes'],
   ['v2026.12.14-2152', 'Faster start: the app remembers your company on each device and opens from saved data straight away, and loads its code side by side; Settings › Startup times shows how long each start took (admins see everyone’s)'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.26-0853', 'Moving a note to another customer or to general notes flashes the breadcrumb instead of showing a pop-up message'],
   ['v2026.10.26-0852', 'Day view: tapping Calendar at the top goes back to the calendar'],
   ['v2026.10.26-0849', 'Android: try again to make the system buttons bar dark in dark mode (dark app background + dark colour-scheme hint)'],
-  ['v2026.10.15-2239', 'Undid the v2026.10.15-2006 dark button bar attempt — it had no effect'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -14241,6 +14241,7 @@ function openViewAsModal() {
 function applyRoleUI(role) {
   const isAdminRole = role === 'admin';
   const isCustomer = role === 'customer';
+  document.body.classList.toggle('cust-view', isCustomer);   // green own jobs on the calendar (v2026.12.16-0308)
   // View as… : real admins only, and not while already previewing (v2026.11.27-0333).
   const vaBtn = document.getElementById('view-as-btn');
   if (vaBtn) vaBtn.hidden = Storage.getRealRole() !== 'admin' || Storage.isPreviewing();
@@ -17569,7 +17570,7 @@ function tutorialSteps(part) {
         setup: goMonth,
         target: () => document.querySelector('#cal-grid .cal-cells'),
         text: isCustomerRole()
-          ? 'A month at a time, with your jobs on it. Grey Booked marks times we’re working elsewhere — just when, no details — so you can see when we’re free.'
+          ? 'A month at a time. Your jobs are green; grey Booked marks times we’re working elsewhere — just when, no details — so you can see when we’re free.'
           : 'A month at a time. Each day lists its jobs, and everyone on a job gets a coloured tag — the same colour every time, so you can read the week without reading the names. On a phone the dots by the date are everyone working that day, each person once; pinch in to read the jobs.',
       },
       {
