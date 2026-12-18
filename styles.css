@@ -4202,3 +4202,17 @@ body.cust-view #cal-day-timeline .cal-block { background: var(--cust-job); borde
 body.cust-view #cal-day-timeline .cal-block .cal-block-time, body.cust-view #cal-day-timeline .cal-block .cal-block-addr,
 body.cust-view #cal-day-timeline .cal-block .cal-block-note, body.cust-view #cal-day-timeline .cal-block .cal-block-who { color: #fff; }
 body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: var(--cust-job); color: #fff; }
+
+/* v2026.12.17-2120: group delete menu, group total at the bottom, bills */
+#inv-del-menu { position: fixed; z-index: 500; left: auto; }
+#inv-del-menu .inv-del-all { color: var(--danger); }
+.inv-group-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 4px 34px 2px 8px; font-weight: 700; font-size: 14px; color: var(--ink-soft); }
+.inv-group-foot [data-gfoot] { color: var(--ink); }
+.cal-job.cal-bill { color: #fff; background: #dc2626; border-radius: 4px; padding: 0 4px; border-left-color: #dc2626; font-weight: 600; }
+.cal-job.cal-bill .cal-job-who { color: #fff; }
+.cal-untimed-bill { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin-bottom: 4px; font-size: 14px; font-weight: 600;
+  background: #dc2626; color: #fff; border: 1px solid #dc2626; border-radius: var(--radius); cursor: pointer; }
+.cal-bill-note { font-weight: 400; opacity: 0.9; }
+.bill-fields { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+.bill-fields .inv-field { display: flex; flex-direction: column; gap: 3px; }
+#bill-delete { color: var(--danger); border-color: var(--danger); margin-right: auto; }

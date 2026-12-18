@@ -211,6 +211,10 @@ service cloud.firestore {
           request.auth.uid in resource.data.customerUids;
         allow write: if isAdmin();
       }
+      // Bills on the calendar (v2026.12.17-2120): admins and bookkeepers only, read and write.
+      match /bills/{billId} {
+        allow read, write: if isAdmin() || isBookkeeper();
+      }
       // Startup times (v2026.12.14-2152): orgs/{org}/startupTimes/{uid} — how long the app took to open,
       // last 20 starts. Each person writes only their own; admins read everyone's.
       match /startupTimes/{uid} {

@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.17-2120', 'Bills on the calendar (+ › New bill; ⋯ › Show bills; red under Any time; admins and bookkeepers only); deleting a group asks whether to keep its lines; group totals also at the bottom; Paste list adds when tapped again; every screen lights a nav button'],
   ['v2026.12.16-0331', 'View as a customer with no account now shows their jobs'],
   ['v2026.12.16-0308', 'Customers see their own jobs in solid green on the calendar, so they stand out from the grey Booked times'],
   ['v2026.12.16-0304', 'Settings › Jobs: pick the days customers see no Booked times (Saturday and Sunday to start)'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-0047', 'Android: app colour changed from blue to dark grey so the system buttons bar is dark (may need the app re-added to the home screen)'],
   ['v2026.10.28-0044', 'Leaving a note with Calendar, Price, Hours or Customers, then pressing Back, reopens the same note where you were'],
   ['v2026.10.26-0853', 'Moving a note to another customer or to general notes flashes the breadcrumb instead of showing a pop-up message'],
-  ['v2026.10.26-0852', 'Day view: tapping Calendar at the top goes back to the calendar'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -880,7 +880,8 @@ const SYNCED_PREFS = ['na-theme', 'na-clock-24', 'na-move-checked',
                       'na-collapse-search', 'na-customer-sort',
                       'na-hidden-features', 'na-pinned-notes',   // pins: v2026.12.07-0808
                       'na-price-presets',   // price filter presets (v2026.12.12-1609)
-                      'na-resume-mins'];   // v2026.12.11-2308
+                      'na-resume-mins',   // v2026.12.11-2308
+                      'na-show-bills'];   // v2026.12.17-2120
 let prefsLoaded = false;      // don't write back the values we just read in
 
 function collectLocalPrefs() {
@@ -1983,6 +1984,17 @@ function calFilterMatch(j) {
   return true;
 }
 function calJobsByDate(d) { return Storage.listJobsByDate(d).filter(calFilterMatch); }
+// BILLS ON THE CALENDAR (v2026.12.17-2120): admins and bookkeepers only (the server lets no one else read
+// them), on their due date — red under Any time in the day view, a red line in the month. ⋯ ›
+// Show bills turns them off and on (synced pref na-show-bills; on to start).
+function canBills() { return isAdminRole() || isBookkeeperRole(); }
+function showBillsOn() { try { return localStorage.getItem('na-show-bills') !== '0'; } catch (e) { return true; } }
+function calBillsFor(d) { return canBills() && showBillsOn() ? Storage.listBillsByDate(d) : []; }
+function billLabel(b, short) {
+  const amt = Number(b.amount);
+  const money = Number.isFinite(amt) && amt ? (short ? '$' + Math.round(amt).toLocaleString('en-CA') : invMoney(amt)) : '$';
+  return short ? money : `${money}${b.supplier ? ' · ' + b.supplier : ''}`;
+}
 // BOOKED (v2026.12.13-2304): for a customer, the times on a date taken by other work, overlapping and
 // back-to-back jobs merged so it shows WHEN, not how many jobs or crews. A No work day, or a job
 // with no time, books the whole day. → { allDay, ranges: [[startMin, endMin], …] } or null.
@@ -2120,10 +2132,11 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
     const s = ymd(d);
     const jobs = calJobsByDate(s);
     const busy = calBusyFor(s);   // a customer's view of other work (v2026.12.13-2304)
+    const bills = calBillsFor(s);   // v2026.12.17-2120
     const otherMonth = d.getMonth() !== refMonth.getMonth();
     const classes = ['cal-cell'];
     if (otherMonth) classes.push('cal-other');
-    if (!jobs.length && !busy) classes.push('cal-empty');   // greyed when nobody is on
+    if (!jobs.length && !busy && !bills.length) classes.push('cal-empty');   // greyed when nobody is on
     if (s === todayStr) classes.push('cal-today');
     // DESKTOP: one job per entry, two lines — customer on top, the crew
     // underneath. There is room for it, and grouping by crew meant a cell read
@@ -2178,7 +2191,8 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
     const bookedLine = busy ? `<div class="cal-job ${shortPills ? 'cal-job-line' : 'cal-job-stacked'} cal-booked"><span class="cal-job-who">Booked${!shortPills && !busy.allDay
       ? ' ' + busy.ranges.map(([x, y]) => `${fmtClock(x)}–${fmtClock(y % 1440)}`).join(', ') : ''}</span></div>` : '';
     return `<div class="${classes.join(' ')}" data-date="${s}">
-      <div class="cal-daynum">${d.getDate()}${headDots ? `<span class="cal-day-dots">${headDots}</span>` : ''}</div>${lines}${groupedLines}${bookedLine}${more}
+      <div class="cal-daynum">${d.getDate()}${headDots ? `<span class="cal-day-dots">${headDots}</span>` : ''}</div>${lines}${groupedLines}${bookedLine}${more}${bills.map(b =>
+        `<div class="cal-job ${shortPills ? 'cal-job-line' : 'cal-job-stacked'} cal-bill"><span class="cal-job-who">${escapeHtml(billLabel(b, shortPills))}</span></div>`).join('')}
     </div>`;
 }
 
@@ -2221,7 +2235,7 @@ function renderCalendarScroll() {
   calScrollCrumbs();
   const canEdit = isAdminRole();
   const calFab = document.getElementById('cal-fab');
-  if (calFab) calFab.style.display = canEdit ? '' : 'none';
+  if (calFab) calFab.style.display = canEdit || isBookkeeperRole() ? '' : 'none';   // bookkeepers add bills (v2026.12.17-2120)
   const shortPills = isPhoneWidth();
   const todayStr = ymd(new Date());
   const head = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<div class="cal-head">${d}</div>`).join('');
@@ -2316,7 +2330,7 @@ function renderCalendar() {
   ]);
   const canEdit = isAdminRole();
   const calFab = document.getElementById('cal-fab');
-  if (calFab) calFab.style.display = canEdit ? '' : 'none';
+  if (calFab) calFab.style.display = canEdit || isBookkeeperRole() ? '' : 'none';   // bookkeepers add bills (v2026.12.17-2120)
 
   const days = monthGridDays(calCursor);
   const todayStr = ymd(new Date());
@@ -2700,7 +2714,7 @@ function renderCalendarDay() {
 
   const canEdit = isAdminRole();
   const dayFab = document.getElementById('cal-day-fab');
-  if (dayFab) dayFab.style.display = canEdit ? '' : 'none';
+  if (dayFab) dayFab.style.display = canEdit || isBookkeeperRole() ? '' : 'none';
 
   renderCalFilterBars();
   const jobs = calJobsByDate(calSelectedDate);
@@ -2729,6 +2743,12 @@ function renderCalendarDay() {
   if (busyDay && busyDay.allDay) {
     if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
     untimedWrap.insertAdjacentHTML('beforeend', '<div class="cal-untimed-job cal-booked">Booked — all day</div>');
+  }
+  // Bills (v2026.12.17-2120): red, under Any time.
+  const dayBills = calBillsFor(calSelectedDate);
+  if (dayBills.length) {
+    if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
+    untimedWrap.insertAdjacentHTML('beforeend', dayBills.map(b => `<div class="cal-untimed-bill cal-bill" data-bill="${escapeHtml(b.id)}">${escapeHtml(billLabel(b))}${b.note ? ` <span class="cal-bill-note">${escapeHtml(String(b.note).split('\n')[0].slice(0, 80))}</span>` : ''}</div>`).join(''));
   }
   const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
@@ -3009,8 +3029,11 @@ function wireDayInteractions(canEdit) {
   const timeline = document.getElementById('cal-day-timeline');
   if (!timeline) return;
   timeline.querySelectorAll('.cal-untimed-job, #cal-day-untimed .cal-untimed-job').forEach(() => {});
-  document.querySelectorAll('#cal-day-untimed .cal-untimed-job').forEach(el => {
+  document.querySelectorAll('#cal-day-untimed .cal-untimed-job:not(.cal-booked)').forEach(el => {
     el.addEventListener('click', () => openJobMenu(el.dataset.job));
+  });
+  document.querySelectorAll('#cal-day-untimed [data-bill]').forEach(el => {   // v2026.12.17-2120
+    el.addEventListener('click', () => openBillModal(el.dataset.bill));
   });
 
   dayLongPressCancels.clear();
@@ -4711,10 +4734,86 @@ async function deleteJobWithUndo(jobId) {
     redraw();
   });
 }
-const calFabBtn = document.getElementById('cal-fab');
-if (calFabBtn) calFabBtn.addEventListener('click', () => openJobModal(null, ymd(calCursor)));
-const calDayFabBtn = document.getElementById('cal-day-fab');
-if (calDayFabBtn) calDayFabBtn.addEventListener('click', () => openJobModal(null, calSelectedDate || ymd(new Date())));
+// The calendar + (v2026.12.17-2120): an admin chooses New job or New bill; a bookkeeper's + is New bill.
+[['cal-fab', 'cal-fab-menu', () => ymd(calCursor)], ['cal-day-fab', 'calday-fab-menu', () => calSelectedDate || ymd(new Date())]].forEach(([fabId, menuId, dateOf]) => {
+  const fab = document.getElementById(fabId), menu = document.getElementById(menuId);
+  if (!fab) return;
+  fab.addEventListener('click', (e) => {
+    if (!isAdminRole()) { if (isBookkeeperRole()) openBillModal(null, dateOf()); return; }
+    e.stopPropagation();
+    if (menu) menu.hidden = !menu.hidden; else openJobModal(null, dateOf());
+  });
+  if (menu) menu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-new]');
+    if (!b) return;
+    menu.hidden = true;
+    if (b.dataset.new === 'bill') openBillModal(null, dateOf()); else openJobModal(null, dateOf());
+  });
+});
+// ⋯ › Show bills (v2026.12.17-2120) — both calendar menus; shown to admins and bookkeepers as the menu opens.
+[['cal-more-btn', 'cal-bills-btn'], ['calday-more-btn', 'calday-bills-btn']].forEach(([moreId, btnId]) => {
+  const more = document.getElementById(moreId), b = document.getElementById(btnId);
+  if (!more || !b) return;
+  more.addEventListener('click', () => { b.hidden = !canBills(); b.textContent = (showBillsOn() ? '✓ ' : '') + 'Show bills'; });
+  b.addEventListener('click', () => {
+    try { localStorage.setItem('na-show-bills', showBillsOn() ? '0' : '1'); } catch (e) {}
+    pushUserPrefs();
+    if (calendarDayView && calendarDayView.classList.contains('active')) renderCalendarDay(); else renderCalendar();
+  });
+});
+// The bill window (v2026.12.17-2120). ✕, a tap outside or Save all keep what's typed — nothing is lost by
+// closing; Delete removes it, with the bubble to undo.
+var billEditingId = null, billOpen = false;
+function openBillModal(id, date) {
+  if (!canBills()) return;
+  const m = document.getElementById('bill-modal');
+  if (!m) return;
+  const b = id ? Storage.getBill(id) : null;
+  billEditingId = b ? b.id : null;
+  document.getElementById('bill-modal-title').textContent = b ? 'Bill' : 'New bill';
+  document.getElementById('bill-supplier').value = b ? (b.supplier || '') : '';
+  document.getElementById('bill-amount').value = b && Number.isFinite(Number(b.amount)) && b.amount !== '' ? String(b.amount) : '';
+  document.getElementById('bill-date').value = b ? (b.date || '') : (date || ymd(new Date()));
+  document.getElementById('bill-note').value = b ? (b.note || '') : '';
+  document.getElementById('bill-delete').hidden = !b;
+  billOpen = true;
+  m.hidden = false;
+  invGrowWatch(m);
+  if (!b) setTimeout(() => document.getElementById('bill-supplier').focus(), 50);
+}
+function billCloseSaving() {
+  const m = document.getElementById('bill-modal');
+  if (!m || !billOpen) return;
+  billOpen = false;
+  const supplier = document.getElementById('bill-supplier').value.trim();
+  const raw = document.getElementById('bill-amount').value.replace(/[$,\s]/g, '');
+  const amount = raw === '' ? '' : (Number.isFinite(parseFloat(raw)) ? Math.round(parseFloat(raw) * 100) / 100 : '');
+  const date = document.getElementById('bill-date').value || ymd(new Date());
+  const note = document.getElementById('bill-note').value.trim();
+  m.hidden = true;
+  if (!supplier && amount === '' && !note) return;   // nothing typed
+  const prev = billEditingId ? Storage.getBill(billEditingId) : null;
+  Storage.saveBill({ ...(prev || {}), id: billEditingId || undefined, supplier, amount, date, note });
+  billEditingId = null;
+}
+(() => {
+  const m = document.getElementById('bill-modal');
+  if (!m) return;
+  document.getElementById('bill-close').addEventListener('click', billCloseSaving);
+  document.getElementById('bill-save').addEventListener('click', billCloseSaving);
+  m.addEventListener('click', (e) => { if (e.target === m) billCloseSaving(); });
+  // Back closes the window too (the modal history handling) — keep what was typed then as well.
+  new MutationObserver(() => { if (m.hidden && billOpen) billCloseSaving(); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+  document.getElementById('bill-delete').addEventListener('click', () => {
+    const gone = billEditingId ? Storage.getBill(billEditingId) : null;
+    billOpen = false;
+    m.hidden = true;
+    billEditingId = null;
+    if (!gone) return;
+    Storage.deleteBill(gone.id);
+    showActionToast('Bill deleted — tap to undo', () => Storage.saveBill({ ...gone }));
+  });
+})();
 
 // ---------- price table ----------
 // Rows = items, columns = vendors. A cell shows the newest entry's price and
@@ -8463,10 +8562,12 @@ function navSectionNow() {
   const cur = document.querySelector('.screen.active');
   const id = cur ? cur.id : '';
   if (id === 'editor-view') {
+    if (currentType === 'compiled') return 'home';   // a keyword's compiled note (v2026.12.17-2120)
     const note = currentType === 'note' && currentId ? Storage.getNote(currentId) : null;
     return note ? (note.customerId ? 'customers' : 'home') : '';
   }
-  return ({ 'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
+  return ({ 'hours-view': 'calendar', 'section-view': 'home', 'orphan-view': 'home',   // v2026.12.17-2120
+    'list-view': 'home', 'customers-view': 'customers', 'customer-notes-view': 'customers',
     'calendar-view': 'calendar', 'calendar-day-view': 'calendar', 'price-view': 'price',
     'invoices-view': 'invoices', 'invoice-view': 'invoices', 'myhours-view': 'myhours' })[id] || '';
 }
@@ -8902,6 +9003,7 @@ function invGroupHtml(g, path, ro) {
       ${ro ? '' : '<button type="button" class="inv-del c-del" aria-label="Delete group">✕</button>'}
     </div>
     <div class="inv-group-items">${(g.items || []).map((it, j) => invItemHtml(it, `${path}.${j}`, ro)).join('')}</div>
+    <div class="inv-group-foot"><span>Group total</span><span data-gfoot>${invMoney(invGroupTotal(g))}</span></div>
     ${ro ? '' : `<button type="button" class="inv-link inv-add-sub" data-addto="${path}">+ Item in this group</button>
     <span class="inv-resize" title="Drag to take in or let go of lines" aria-hidden="true">◢</span>`}
   </div>`;
@@ -8981,6 +9083,8 @@ function refreshInvComputed() {
     if (!g) return;
     const tot = el.querySelector('.inv-group-head [data-f="total"]');
     if (tot) tot.placeholder = invMoney(invGroupAuto(g));
+    const foot = el.querySelector(':scope > .inv-group-foot [data-gfoot]');   // v2026.12.17-2120
+    if (foot) foot.textContent = invMoney(invGroupTotal(g));
     const warn = el.querySelector('[data-off]');
     if (!warn) return;
     const off = invGroupOff(g);
@@ -9052,6 +9156,58 @@ function invAddGroup() {
 }
 // No question: gone at once, and the bubble puts it back where it was — even if the
 // invoice has been left by then (the stored copy is changed instead).
+// DELETING A GROUP (v2026.12.17-2120): a group with lines in it asks — delete the lines too, or keep them
+// where the group was. A small menu by the ✕ (one of the ONE MENU AT A TIME menus, so a tap
+// outside only closes it and Back closes it). Either way the bubble undoes it. An empty group
+// just goes.
+function invDeleteClick(btn) {
+  const path = btn.closest('[data-path]').dataset.path;
+  const obj = invGet(path);
+  if (!obj || obj.kind !== 'group' || !(obj.items || []).length) { invDeleteLine(path); return; }
+  let m = document.getElementById('inv-del-menu');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'inv-del-menu';
+    m.className = 'editor-more-dropdown inv-del-menu';
+    m.hidden = true;
+    document.body.appendChild(m);
+  }
+  m.innerHTML = `<button type="button" class="editor-more-item danger-item inv-del-all">Delete group and its lines</button>
+    <button type="button" class="editor-more-item" data-keep>Delete group, keep its lines</button>`;
+  const r = btn.getBoundingClientRect();
+  m.style.top = Math.min(window.innerHeight - 110, r.bottom + 4) + 'px';
+  m.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+  m.hidden = false;
+  m.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    m.hidden = true;
+    if (b.hasAttribute('data-keep')) invUngroup(path); else invDeleteLine(path);
+  };
+}
+function invUngroup(path) {
+  if (!invEdit || !invCanEditLines()) return;
+  const d = invEdit.data;
+  const g = invGet(path);
+  const idx = d.lines.indexOf(g);
+  if (!g || idx === -1) return;
+  const items = g.items || [];
+  d.lines.splice(idx, 1, ...items);
+  renderInvLines();
+  invChanged();
+  const invId = invEdit.id;
+  const kept = JSON.parse(JSON.stringify(g));
+  const ids = new Set(items.map(it => it.id));
+  showActionToast('Group deleted, lines kept — tap to undo', () => {
+    const editing = invEdit && invEdit.id === invId;
+    const data = editing ? invEdit.data : JSON.parse(JSON.stringify(Storage.getInvoice(invId) || null));
+    if (!data) return;
+    const at = data.lines.findIndex(l => ids.has(l.id));
+    data.lines = data.lines.filter(l => !ids.has(l.id));
+    data.lines.splice(at === -1 ? Math.min(idx, data.lines.length) : at, 0, kept);
+    if (editing) { renderInvLines(); invChanged(); } else Storage.saveInvoice(data);
+  });
+}
 function invDeleteLine(path) {
   if (!invEdit || !invCanEditLines()) return;
   const d = invEdit.data;
@@ -9311,7 +9467,7 @@ function invEndDrag(drop) {
     if (Date.now() - invDragEndedAt < 350) { e.stopPropagation(); e.preventDefault(); return; }
     if (!invEdit || !invCanEditLines()) return;
     const del = e.target.closest('.inv-del');
-    if (del) { invDeleteLine(del.closest('[data-path]').dataset.path); return; }
+    if (del) { invDeleteClick(del); return; }   // a group with lines asks first (v2026.12.17-2120)
     const add = e.target.closest('.inv-add-sub');
     if (add) { invAddLine(invGet(add.dataset.addto)); return; }
     const fix = e.target.closest('.inv-sync-fix');
@@ -9861,7 +10017,15 @@ async function invOpenSeveral() {
     try { localStorage.setItem('na-inv-several-tab', tab); } catch (e) {}
     if (tab === 'paste') { const ta = document.getElementById('inv-paste-text'); if (ta) ta.focus(); }
   };
-  body.querySelectorAll('.inv-tab').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; showTab(); }));
+  body.querySelectorAll('.inv-tab').forEach(b => b.addEventListener('click', () => {
+    // Paste list tapped again while on it (v2026.12.17-2120): Add — the Add button is below the keyboard.
+    if (b.dataset.tab === 'paste' && tab === 'paste') {
+      const ta = document.getElementById('inv-paste-text');
+      if (ta && ta.value.trim()) { const ok = document.getElementById('inv-pick-ok'); if (ok) ok.click(); } else if (ta) ta.focus();
+      return;
+    }
+    tab = b.dataset.tab; showTab();
+  }));
   showTab();
   const chosen = new Set();
   invPickOk = async () => {
@@ -10480,6 +10644,8 @@ function paintNav() {
   const cur = document.querySelector('.screen.active');
   let key = cur ? active[cur.id] : null;
   try { key = navSectionNow() || key; } catch (e) {}
+  // A screen with no section of its own (Settings) keeps the last one outlined (v2026.12.17-2120).
+  if (key) paintNav.last = key; else if (cur && !['boot-view', 'signin-view'].includes(cur.id)) key = paintNav.last || null;
   // Solid on a section's own screen, outlined on a screen inside it (v2026.12.12-0659).
   const main = !!cur && NAV_MAIN_SCREENS.has(cur.id);
   document.querySelectorAll('.home-nav-btn').forEach(b => {
@@ -17715,6 +17881,15 @@ function tutorialSteps(part) {
         setup: () => { if (jobModal && !jobModal.hidden) jobModal.hidden = true; return goMonth(); },
         target: () => document.getElementById('cal-fab'),
         text: 'Add a job with +. Only the date is required — customer, address, times and who’s going can all come later. Tapping an empty day starts one on that day; in the day view, tapping an empty time starts one at that time. A new job is an hour long until you change it.',
+      },
+      {
+        // v2026.12.17-2120: bills on the calendar.
+        screen: 'calendar',
+        requires: () => isAdminRole() || isBookkeeperRole(),
+        setup: () => goMonth(),
+        target: () => document.getElementById('cal-fab'),
+        text: (isAdminRole() ? 'The + also adds a bill (New bill)' : 'The + adds a bill')
+          + ' — who it’s to, how much and when it’s due. Bills show in red under Any time on their day, and as a red line in the month; ⋯ › Show bills turns them off and on. Only admins and bookkeepers ever see them.',
       },
       {
         // THE STEP THIS TOUR WAS MISSING. The Hours chart is built entirely

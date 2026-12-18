@@ -302,6 +302,7 @@
             <button id="cal-scroll-btn" class="editor-more-item" type="button" hidden>Scroll view</button>
             <!-- Hours feature on + admin/bookkeeper only; set as the menu opens. (v2026.10.01-2308) -->
             <button id="cal-hours-btn" class="editor-more-item" type="button" hidden>Hours</button>
+            <button id="cal-bills-btn" class="editor-more-item" type="button" hidden>Show bills</button>
             <button class="editor-more-item" type="button" data-tutorial-part="5" data-tutorial-skip-home data-tutorial-solo>How the calendar works</button>
             <button class="editor-more-item" type="button" data-tutorial-part="6" data-tutorial-skip-home data-tutorial-solo>How jobs work</button>
           </div>
@@ -328,7 +329,12 @@
         <div id="cal-grid" class="cal-grid"></div>
       </div></div>
     </main>
-    <button id="cal-fab" class="fab" aria-label="New job">+</button>
+    <!-- v2026.12.17-2120: New job / New bill (admins); a bookkeeper's + opens New bill -->
+    <div id="cal-fab-menu" class="fab-menu" hidden>
+      <button class="fab-menu-item" type="button" data-new="job">New job</button>
+      <button class="fab-menu-item" type="button" data-new="bill">New bill</button>
+    </div>
+    <button id="cal-fab" class="fab" aria-label="New job or bill">+</button>
   </section>
 
   <!-- CALENDAR DAY VIEW -->
@@ -348,6 +354,7 @@
             <button id="calday-today" class="editor-more-item" type="button">Jump to today</button>
             <!-- v2026.12.09-1607: label set as the menu opens; staff only. -->
             <button id="calday-totals-btn" class="editor-more-item" type="button" hidden>Hide daily hour totals</button>
+            <button id="calday-bills-btn" class="editor-more-item" type="button" hidden>Show bills</button>
             <button class="editor-more-item" type="button" data-tutorial-part="5" data-tutorial-skip-home data-tutorial-solo>How the calendar works</button>
           </div>
         </div>
@@ -368,7 +375,11 @@
       <!-- v2026.12.04-2336: who worked today and their hours. -->
       <div id="cal-day-hours" class="cal-day-hours" hidden></div>
     </main>
-    <button id="cal-day-fab" class="fab" aria-label="New job">+</button>
+    <div id="calday-fab-menu" class="fab-menu" hidden>
+      <button class="fab-menu-item" type="button" data-new="job">New job</button>
+      <button class="fab-menu-item" type="button" data-new="bill">New bill</button>
+    </div>
+    <button id="cal-day-fab" class="fab" aria-label="New job or bill">+</button>
   </section>
 
   <!-- JOB EDITOR MODAL -->
@@ -1400,6 +1411,25 @@
     </div>
   </div>
   <!-- Invoice picker (v2026.12.07-0437): Add hours / Add material / Paste a list. -->
+  <!-- BILL (v2026.12.17-2120) — admins and bookkeepers -->
+  <div id="bill-modal" class="modal-overlay" hidden>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="bill-modal-title">New bill</h2>
+        <button id="bill-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="bill-fields">
+        <label class="inv-field"><span class="inv-lab">To (supplier)</span><input id="bill-supplier" class="inv-input" autocomplete="off" /></label>
+        <label class="inv-field"><span class="inv-lab">Amount</span><input id="bill-amount" class="inv-input" inputmode="decimal" placeholder="$0.00" autocomplete="off" /></label>
+        <label class="inv-field"><span class="inv-lab">Due</span><input id="bill-date" class="inv-input" type="date" /></label>
+        <label class="inv-field"><span class="inv-lab">Note</span><textarea id="bill-note" class="inv-input inv-grow" rows="2"></textarea></label>
+      </div>
+      <div class="modal-actions">
+        <button id="bill-delete" class="secondary" type="button" hidden>Delete</button>
+        <button id="bill-save" class="primary" type="button">Save</button>
+      </div>
+    </div>
+  </div>
   <div id="inv-pick-modal" class="modal-overlay" hidden>
     <div class="modal-panel">
       <div class="modal-header">

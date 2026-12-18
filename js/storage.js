@@ -112,6 +112,7 @@ let _invLook = null;   // settings/invoice, loaded on first use   // v2026.12.07
 // hours. custAccess/{uid}: one customer's own flags (can see hours, job started).
 function privateSettingsDoc() { return doc(db, `orgs/${_orgId}/settings/private`); }
 function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
+function billsCol()      { return collection(db, `orgs/${_orgId}/bills`); }   // v2026.12.17-2120
 function busySlotsCol()  { return collection(db, `orgs/${_orgId}/busySlots`); }   // v2026.12.13-2304
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
 const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt'];
@@ -479,6 +480,13 @@ function attachListeners() {
       emit();
     }, (err) => { console.warn('noteSeen listener', err); _cache.noteSeen = {}; }));
   } else _cache.noteSeen = {};
+  // Bills (v2026.12.17-2120): admins and bookkeepers only — firestore.rules lets no one else read them.
+  if (_role === 'admin' || _role === 'bookkeeper') {
+    _unsubs.push(liveSnapshot('bills', billsCol(), (snap) => {
+      _cache.bills = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      emit();
+    }, (err) => { console.warn('bills listener', err); _cache.bills = []; }));
+  } else _cache.bills = [];
   // Booked times (v2026.12.13-2304): a customer sees when the company is busy, from two months back.
   if (_role === 'customer') {
     const from = new Date(); from.setMonth(from.getMonth() - 2);
@@ -1674,6 +1682,30 @@ export const Storage = {
       .sort((a, b) => (b.count - a.count) || (b.last - a.last))
       .slice(0, Math.max(0, limit))
       .map(s => s.id);
+  },
+  // ---- bills on the calendar (v2026.12.17-2120) ---- { id, date, supplier, amount, note, created, updated }
+  listBillsByDate(dateStr) {
+    if (pv() && pvRole() !== 'admin' && pvRole() !== 'bookkeeper') return [];
+    return (_cache.bills || []).filter(b => b.date === dateStr)
+      .sort((a, b) => String(a.supplier || '').localeCompare(String(b.supplier || '')));
+  },
+  getBill(id) { return (_cache.bills || []).find(b => b.id === id) || null; },
+  saveBill(bill) {
+    if (_role !== 'admin' && _role !== 'bookkeeper') return null;
+    const id = bill.id || uid();
+    const now = nowIso();
+    const next = { ...bill, id, created: bill.created || now, updated: now };
+    const list = (_cache.bills || []).filter(b => b.id !== id);
+    _cache.bills = [...list, next];
+    emit();
+    tracked(setDoc(doc(billsCol(), id), stripId(next))).catch(err => console.warn('saveBill', err));
+    return next;
+  },
+  deleteBill(id) {
+    if (_role !== 'admin' && _role !== 'bookkeeper') return;
+    _cache.bills = (_cache.bills || []).filter(b => b.id !== id);
+    emit();
+    tracked(deleteDoc(doc(billsCol(), id))).catch(err => console.warn('deleteBill', err));
   },
   // Other jobs' times on a date, for a customer (v2026.12.13-2304) — their own jobs are left out.
   listBusyByDate(dateStr) {
@@ -2965,6 +2997,7 @@ const PREVIEW_BLOCKED = [
   'assignUsersToNote', 'dismissGettingStarted', 'updateMemberRole', 'removeMember',
   'inviteUser', 'inviteNewOrg', 'cancelInvite', 'importCustomers',
   'saveInvoice', 'deleteInvoice', 'restoreInvoice', 'saveInvoiceLook', 'saveCustInvoice', 'deleteCustInvoice',
+  'saveBill', 'deleteBill',   // v2026.12.17-2120
 ];
 PREVIEW_BLOCKED.forEach(name => {
   const fn = Storage[name];
