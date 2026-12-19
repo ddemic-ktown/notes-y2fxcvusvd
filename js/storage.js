@@ -3,7 +3,7 @@
 import { db } from "./firebase-init.js";
 import {
   collection, doc, onSnapshot, setDoc, deleteDoc, getDocs,
-  writeBatch, getDoc, query, where, disableNetwork, enableNetwork, deleteField,
+  writeBatch, getDoc, query, where, disableNetwork, enableNetwork, deleteField, updateDoc,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const DEFAULT_SETTINGS = {
@@ -210,6 +210,38 @@ async function migratePrivateSettings() {
 function custHoursFor(customerId) {
   const m = (_cache.settings && _cache.settings.customerHours) || {};
   return (customerId && m[customerId]) || {};
+}
+// EMPLOYEES' HOURS COUNT STRAIGHT AWAY (v2026.12.19-1046). An employee writes only their own slot,
+// job.empHours[uid]; the job's crew line for them (matched through employeeLinks) shows the
+// slot's hours whenever they were entered after the line's last change — so a later change
+// by an admin wins, and a later entry by the employee wins until the line is confirmed
+// (then the rules stop them writing). Done on read, for admins and bookkeepers; memoised.
+const _empMergeMemo = new WeakMap();
+function empMerged(job) {
+  if (!job || !job.empHours || !Array.isArray(job.crew) || !job.crew.length) return job;
+  const links = _cache.settings.employeeLinks;
+  if (!links) return job;
+  const memo = _empMergeMemo.get(job);
+  if (memo && memo.links === links) return memo.out;
+  let changed = false;
+  const crew = job.crew.map(c => {
+    const sl = c && job.empHours[links[c.name]];
+    const h = sl ? Number(sl.hours) : NaN;
+    if (!sl || !Number.isFinite(h) || h <= 0) return c;
+    const log = Array.isArray(c.hoursLog) ? c.hoursLog : [];
+    const lastAt = (log.length && log[log.length - 1].at) || '';
+    if ((sl.hoursAt || '') <= lastAt || h === Number(c.hours)) return c;
+    changed = true;
+    return { ...c, hours: h, hoursLog: [...log, { hours: h, at: sl.hoursAt, by: sl.by || c.name }].slice(-50) };
+  });
+  let out = job;
+  if (changed) {
+    const eh = {};
+    crew.forEach(c => { if (c && c.name && Number(c.hours) > 0) eh[c.name] = Math.round(((eh[c.name] || 0) + Number(c.hours)) * 100) / 100; });
+    out = { ...job, crew, employeeHours: eh };
+  }
+  _empMergeMemo.set(job, { links, out });
+  return out;
 }
 function custSafeCopy(job) {
   if (!job || job.deletedAt || job.noWork) return null;
@@ -1543,7 +1575,7 @@ export const Storage = {
     } catch (err) { console.warn('fetchCustomerJobs', err); }
   },
   listJobs() {
-    const live = _cache.jobs.filter(j => !j.deletedAt);
+    const live = _cache.jobs.filter(j => !j.deletedAt).map(empMerged);   // employees' hours count (v2026.12.19-1046)
     const v = pv();
     if (!v) return live;
     // Previewing (v2026.11.27-0333): an employee sees the jobs they're on; a customer sees
@@ -1690,6 +1722,27 @@ export const Storage = {
       .sort((a, b) => String(a.supplier || '').localeCompare(String(b.supplier || '')));
   },
   getBill(id) { return (_cache.bills || []).find(b => b.id === id) || null; },
+  // An employee's own hours and note on a job they're on (v2026.12.19-1046) — the only part of a job they
+  // may write, and not once it's confirmed (firestore.rules checks the same).
+  saveMyHours(jobId, hours, note) {
+    if (_role !== 'employee' || !_uid) return false;
+    const i = _cache.jobs.findIndex(x => x.id === jobId);
+    const j = i === -1 ? null : _cache.jobs[i];
+    if (!j || !(j.employeeUids || []).includes(_uid) || (j.confirmedUids || []).includes(_uid)) return false;
+    const prev = (j.empHours || {})[_uid] || {};
+    const h = Number.isFinite(Number(hours)) && Number(hours) > 0 ? Math.round(Number(hours) * 100) / 100 : null;
+    const at = nowIso();
+    const log = Array.isArray(prev.log) ? prev.log.slice() : [];
+    const hoursChanged = h !== (prev.hours === undefined ? null : prev.hours);
+    if (hoursChanged) log.push({ hours: h, at });
+    const me = this.getMember(_uid);
+    const slot = { hours: h, hoursAt: hoursChanged ? at : (prev.hoursAt || at), note: String(note || ''), at,
+      by: (me && me.name) || _userEmail || '', log: log.slice(-30) };
+    _cache.jobs[i] = { ...j, empHours: { ...(j.empHours || {}), [_uid]: slot } };
+    emit();
+    tracked(updateDoc(doc(jobsCol(), jobId), { ['empHours.' + _uid]: slot })).catch(err => console.warn('saveMyHours', err));
+    return true;
+  },
   listBills() {   // every bill; the app works out which dates a repeating one falls on (v2026.12.19-0922)
     if (pv() && pvRole() !== 'admin' && pvRole() !== 'bookkeeper') return [];
     return (_cache.bills || []).slice();
@@ -1732,7 +1785,7 @@ export const Storage = {
   },
   getJob(id) {
     if (pv()) return this.listJobs().find(j => j.id === id) || null;   // v2026.11.27-0333
-    return _cache.jobs.find(j => j.id === id && !j.deletedAt) || null;
+    return empMerged(_cache.jobs.find(j => j.id === id && !j.deletedAt) || null);
   },
   // settings.employeeLinks: { [employeeName]: uid }
   employeeUidsFor(names) {
@@ -1814,6 +1867,12 @@ export const Storage = {
       // have times, so it draws as a block), but it has no customer and never
       // reaches the hours chart or the QuickBooks export.
       noWork: !!job.noWork,
+      // Employees' own hours and notes, and which lines are confirmed (v2026.12.19-1046) — kept unless the
+      // caller passes new ones. empHours: { [uid]: { hours, hoursAt, note, at, by, log } };
+      // confirmed: { [crew name]: { by, at } }; confirmedUids: the same people, for the rules.
+      empHours: job.empHours !== undefined ? (job.empHours || {}) : ((existing && existing.empHours) || {}),
+      confirmed: job.confirmed !== undefined ? (job.confirmed || {}) : ((existing && existing.confirmed) || {}),
+      confirmedUids: job.confirmedUids !== undefined ? (job.confirmedUids || []) : ((existing && existing.confirmedUids) || []),
       created: existing ? existing.created : now,
       updated: now,
     };
@@ -1845,6 +1904,9 @@ export const Storage = {
     const by = (me && me.name) || _userEmail || '';
     const seen = {};
     const num = (h) => (Number.isFinite(Number(h)) && Number(h) > 0 ? Number(h) : null);
+    // An employee's own entry (v2026.12.19-1046): a change that matches it is logged as THEIRS, at their time.
+    const links = _cache.settings.employeeLinks || {};
+    const slots = (existing && existing.empHours) || {};
     return crewIn.map(c => {
       const name = String(c.name || '');
       const hours = num(c.hours);
@@ -1857,8 +1919,13 @@ export const Storage = {
       const oldHours = old ? num(old.hours) : null;
       if (name && hours !== oldHours) {
         if (!log.length && oldHours != null) log.push({ hours: oldHours, at: null, by: null });
-        log.push({ hours, at: now, by });
+        const sl = slots[links[name]];
+        const lastAt = (log.length && log[log.length - 1].at) || '';
+        const theirs = sl && num(sl.hours) === hours && (sl.hoursAt || '') > lastAt;
+        log.push(theirs ? { hours, at: sl.hoursAt, by: sl.by || name } : { hours, at: now, by });
       }
+      if (name && c.confirmNow) log.push({ hours, at: now, by, confirmed: true });
+      if (name && c.unconfirmNow) log.push({ hours, at: now, by, unconfirmed: true });
       const line = {
         name,
         hours,
@@ -3002,6 +3069,7 @@ const PREVIEW_BLOCKED = [
   'inviteUser', 'inviteNewOrg', 'cancelInvite', 'importCustomers',
   'saveInvoice', 'deleteInvoice', 'restoreInvoice', 'saveInvoiceLook', 'saveCustInvoice', 'deleteCustInvoice',
   'saveBill', 'deleteBill',   // v2026.12.17-2120
+  'saveMyHours',   // v2026.12.19-1046
 ];
 PREVIEW_BLOCKED.forEach(name => {
   const fn = Storage[name];

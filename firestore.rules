@@ -200,6 +200,13 @@ service cloud.firestore {
           request.auth.uid in resource.data.employeeUids;
         // Customers no longer read jobs (v2026.10.03-2042) — they read custJobs below.
         allow create, update, delete: if isAdmin();
+        // An employee on the job writes ONLY their own slot, empHours.<uid> — their hours and
+        // note — and not once an admin has confirmed them (v2026.12.19-1046).
+        allow update: if isEmployee() &&
+          ('employeeUids' in resource.data) && request.auth.uid in resource.data.employeeUids &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['empHours']) &&
+          request.resource.data.empHours.diff(resource.data.get('empHours', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+          !(request.auth.uid in resource.data.get('confirmedUids', []));
       }
 
       // Customer-safe copy of a job (v2026.10.03-2042): dates, address, who's coming and,

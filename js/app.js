@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.19-1046', 'Jobs: a Booking page and an Hours & notes page (− and +, filled in from the job length, Enter moves on, Confirm); employees enter their own hours and note; clearer hours history; red dot on past jobs missing hours; new jobs start at a default time or after the day’s last job'],
   ['v2026.12.19-0922', 'Bills: Mark paid, and repeats (weekly, every 2 weeks, monthly with business-day rules, yearly); changing or deleting a repeat asks just this one or all; typing on a zoomed or wide screen follows the cursor even in a box + Item just added'],
   ['v2026.12.17-2120', 'Bills on the calendar (+ › New bill; ⋯ › Show bills; red under Any time; admins and bookkeepers only); deleting a group asks whether to keep its lines; group totals also at the bottom; Paste list adds when tapped again; every screen lights a nav button'],
   ['v2026.12.16-0331', 'View as a customer with no account now shows their jobs'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-2308', 'Job editor: tapping an hours or other typing field scrolls it into view above Save/Cancel once the keyboard is up'],
   ['v2026.10.28-2305', 'Calendar: new Settings › Calendar swipe › Scroll — months scroll continuously, the month at the top is outlined and named'],
   ['v2026.10.28-0047', 'Android: app colour changed from blue to dark grey so the system buttons bar is dark (may need the app re-added to the home screen)'],
-  ['v2026.10.28-0044', 'Leaving a note with Calendar, Price, Hours or Customers, then pressing Back, reopens the same note where you were'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2260,7 +2260,7 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
       const jnote = isCustomerRole() ? '' : (j.description || '').trim();
       const noteLine = jnote ? `<span class="cal-job-note">${escapeHtml(jnote)}</span>` : '';
       return `<div class="cal-job cal-job-stacked${j.noWork ? ' cal-nowork' : ' cal-working'}">
-        <span class="cal-job-who">${escapeHtml(who)}</span>
+        <span class="cal-job-who">${escapeHtml(who)}${jobNeedsHours(j) ? '<span class="hrs-due" title="Hours needed"></span>' : ''}</span>
         <span class="cal-job-crew">${chips}</span>
         ${noteLine}
       </div>`;
@@ -2830,7 +2830,7 @@ function renderCalendarDay() {
       const ucrew = jobCrew(j);
       const chips = crewNames(ucrew).map(n =>
         `<span class="cal-chip" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(ucrew, n, false))}</span>`).join('');
-      return `<div class="cal-untimed-job${j.noWork ? ' cal-nowork' : ' cal-working'}" data-job="${escapeHtml(j.id)}">${escapeHtml(who)}${ucust} ${chips}</div>`;
+      return `<div class="cal-untimed-job${j.noWork ? ' cal-nowork' : ' cal-working'}" data-job="${escapeHtml(j.id)}">${escapeHtml(who)}${jobNeedsHours(j) ? '<span class="hrs-due" title="Hours needed"></span>' : ''}${ucust} ${chips}</div>`;
     }).join('');
   } else {
     untimedWrap.hidden = true;
@@ -2919,7 +2919,7 @@ function renderCalendarDay() {
     return `<div class="cal-block${j.id === calDaySelectedId ? ' cal-block-selected' : ''}${tight ? ' cal-block-tight' : ''}${addrFirst ? ' cal-block-addrhead' : ''}${sizeClass}${j.noWork ? ' cal-nowork' : ' cal-working'}" data-job="${escapeHtml(j.id)}" style="top:${top}px;height:${height}px;left:${left};width:${width};z-index:${1 + depth}">
       <div class="cal-block-time">${escapeHtml(timeTxt)}</div>
       <div class="cal-block-head">
-        <div class="cal-block-who">${escapeHtml(who)}</div>
+        <div class="cal-block-who">${escapeHtml(who)}${jobNeedsHours(j) ? '<span class="hrs-due" title="Hours needed"></span>' : ''}</div>
         <div class="cal-block-chips">${chips}</div>
       </div>
       ${addr}
@@ -4119,6 +4119,13 @@ function openJobMenu(jobId, opts = {}) {
   if (j.address) dir.href = mapsUrl(j.address);
   document.getElementById('job-menu-day').hidden = !opts.showDay;
   document.getElementById('job-menu-edit').hidden = !isAdminRole();
+  { // Booking / Hours & notes (v2026.12.19-1046): the likelier one first — hours once the day has come.
+    const hb = document.getElementById('job-menu-hours'), eb = document.getElementById('job-menu-edit');
+    const role = Storage.getRole();
+    hb.hidden = j.noWork || !(role === 'admin' || role === 'bookkeeper' || role === 'employee');
+    if (j.date && j.date <= ymd(new Date())) eb.before(hb); else eb.after(hb);
+    hb.innerHTML = 'Hours &amp; notes' + (jobNeedsHours(j) ? ' <span class="hrs-due"></span>' : '');
+  }
   document.getElementById('job-menu-duplicate').hidden = !isAdminRole();
   document.getElementById('job-menu-delete').hidden = !isAdminRole();
   menu.hidden = false;
@@ -4166,6 +4173,11 @@ function openJobMenu(jobId, opts = {}) {
     close();
     if (j) openJobModal(j.id, j.date);
   });
+  document.getElementById('job-menu-hours').addEventListener('click', () => {   // v2026.12.19-1046
+    const id = jobMenuId;
+    close();
+    if (id) openJobHours(id);
+  });
   // Same as the editor's Duplicate: opens the editor as an unsaved copy (v2026.11.07-0850).
   document.getElementById('job-menu-duplicate').addEventListener('click', () => {
     const j = Storage.getJob(jobMenuId);
@@ -4201,7 +4213,8 @@ function openJobModal(jobId, dateStr, opts = {}) {
   else {
     // A NEW job starts at the default length (Settings → Jobs, v2026.12.03-2212; was an hour); the end
     // follows once a start is set. A tap on the day view's timeline passes the start it landed on.
-    if (opts.start) document.getElementById('job-start').value = opts.start;
+    // v2026.12.19-1046: always timed — the tapped time, else after the day's last job, else Settings' default start.
+    document.getElementById('job-start').value = opts.start || nextFreeStart(dateStr || ymd(new Date()));
     setJobDuration(defaultJobMinutes() / 60);
     syncEndFromDuration();
   }
@@ -4218,6 +4231,7 @@ function openJobModal(jobId, dateStr, opts = {}) {
   // Duplicate only makes sense for a job that exists — a new one isn't saved yet.
   const dupBtn = document.getElementById('job-duplicate');
   if (dupBtn) dupBtn.hidden = !job;
+  { const th = document.getElementById('job-to-hours'); if (th) th.hidden = !job || !!job.noWork; }   // v2026.12.19-1046
   const noWorkBox = document.getElementById('job-nowork');
   if (noWorkBox) noWorkBox.checked = !!(job && job.noWork);
   applyNoWorkState();
@@ -5938,6 +5952,283 @@ function openPriceHistory(key) {
 // ---------- hours history (v2026.10.01-2326) ----------
 // Same sheet as the price history. The log lives on the job's crew line —
 // see Storage._crewWithHoursLog.
+// ---------- HOURS & NOTES (v2026.12.19-1046) ----------
+// The job editor split in two: Booking (customer, when, who's going — openJobModal) and this
+// page for what was worked. Admins change everyone's hours (−/+ by half an hour; a past job
+// starts each empty line at the job's length), billable, notes, the job description and
+// Confirm. An employee changes only their own hours and note (their slot) until confirmed.
+// Closing — ✕, Done, a tap outside, Back, or Enter after the last box — saves.
+var jhState = null, jhOpen = false;
+function jobLenHours(j) {
+  const d = Number(j && j.duration);
+  if (Number.isFinite(d) && d > 0) return d;
+  const sp = j ? jobSpan(j) : null;
+  return Math.round(((sp ? sp.trueEnd - sp.start : defaultJobMinutes()) / 60) * 4) / 4;
+}
+function jobDayHasCome(j) {
+  if (!j || !j.date) return false;
+  const today = ymd(new Date());
+  if (j.date < today) return true;
+  if (j.date > today) return false;
+  const sp = jobSpan(j);
+  const now = new Date().getHours() * 60 + new Date().getMinutes();
+  return !sp || sp.trueEnd <= now;
+}
+// Red dot (v2026.12.19-1046): a past job still missing hours, or (for admins) with hours not confirmed.
+function jobNeedsHours(j) {
+  if (!j || j.noWork || !jobDayHasCome(j)) return false;
+  const role = Storage.getRole();
+  if (role === 'employee') {
+    const uid = Storage.getUid();
+    if ((j.confirmedUids || []).includes(uid)) return false;
+    const sl = (j.empHours || {})[uid];
+    return !(sl && Number(sl.hours) > 0);
+  }
+  if (role !== 'admin' && role !== 'bookkeeper') return false;
+  const crew = jobCrew(j);
+  const conf = j.confirmed || {};
+  return crew.length > 0 && crew.some(c => !c.hours || !conf[c.name]);
+}
+function jhFmt(h) { return h == null ? '' : String(Math.round(Number(h) * 100) / 100); }
+function jhStepper(h, dis, i) {
+  const d = dis ? 'disabled' : '';
+  return `<span class="jh-step"><button type="button" class="jh-stepbtn" data-step="-0.5" ${d} aria-label="Half an hour less">−</button>`
+    + `<input class="inv-input jh-h" data-h="${i}" inputmode="decimal" autocomplete="off" value="${jhFmt(h)}" placeholder="hrs" ${d} />`
+    + `<button type="button" class="jh-stepbtn" data-step="0.5" ${d} aria-label="Half an hour more">+</button></span>`;
+}
+function myMemberName() { const me = Storage.getMember(Storage.getUid()); return (me && me.name) || ''; }
+function openJobHours(jobId) {
+  const j = Storage.getJob(jobId);
+  const m = document.getElementById('job-hours-modal');
+  if (!j || !m || j.noWork) return;
+  const role = Storage.getRole();
+  if (!['admin', 'bookkeeper', 'employee'].includes(role)) return;
+  const sp = jobSpan(j);
+  document.getElementById('jh-title').textContent = calHeadLabel(j) || 'Job';
+  document.getElementById('jh-sub').textContent = [
+    shortDate(j.date) + (sp ? ` · ${fmtClock(sp.start)}–${fmtClock(sp.trueEnd % 1440)}` : ''),
+    calAddrFirst(j) ? jobTitle(j) : (j.address || ''),
+  ].filter(Boolean).join(' · ');
+  document.getElementById('jh-booking').hidden = role !== 'admin';
+  const len = jobLenHours(j), come = jobDayHasCome(j) || (j.date && j.date <= ymd(new Date()));
+  if (role === 'employee') {
+    const uid = Storage.getUid();
+    const sl = (j.empHours || {})[uid] || {};
+    const locked = (j.confirmedUids || []).includes(uid);
+    const has = sl.hours != null;
+    jhState = { id: j.id, mode: 'emp', locked, snap: JSON.stringify([has ? sl.hours : null, sl.note || '']),
+      hours: has ? sl.hours : (come && !locked ? len : null), suggested: !has && come && !locked, note: sl.note || '' };
+  } else {
+    const links = Storage.getSettings().employeeLinks || {};
+    const conf = { ...(j.confirmed || {}) };
+    const src = Array.isArray(j.crew) ? j.crew.filter(c => c && c.name) : [];
+    const draft = jobCrew(j).map((c, i) => ({ ...c, src: src[i] || null, uid: links[c.name] || null }));
+    const snap = JSON.stringify({ c: draft.map(l => [l.name, l.hours, l.billable, l.note]), d: j.description || '', k: Object.keys(conf).sort() });
+    const admin = role === 'admin';
+    if (admin && come) draft.forEach(l => { if (l.hours == null) { l.hours = len; l.suggested = true; } });
+    jhState = { id: j.id, mode: admin ? 'admin' : 'view', draft, snap, conf, confAtOpen: { ...conf } };
+  }
+  jhRender();
+  jhOpen = true;
+  m.hidden = false;
+  invGrowWatch(m);
+}
+function jhRender() {
+  const st = jhState;
+  const j = st ? Storage.getJob(st.id) : null;
+  if (!j) return;
+  const box = document.getElementById('jh-crew');
+  const desc = document.getElementById('jh-desc');
+  const notes = document.getElementById('jh-emp-notes');
+  const same = document.getElementById('jh-same'), all = document.getElementById('jh-confirm-all');
+  if (st.mode === 'emp') {
+    box.innerHTML = `<div class="jh-line">
+      <div class="jh-row"><span class="jh-name">Your hours</span>${jhStepper(st.hours, st.locked, 'me')}
+        <button type="button" class="jh-hist" data-hist="me" title="History" aria-label="History">🕘</button></div>
+      <p class="jh-meta">${st.locked ? '✓ Confirmed — only the office can change these now.'
+        : (st.suggested ? 'Filled in from the job’s length — change it if you worked more or less. Not confirmed yet.' : 'Not confirmed yet.')}</p>
+      <textarea class="inv-input inv-grow jh-note" data-note="me" rows="1" placeholder="Your note for the day" ${st.locked ? 'disabled' : ''}>${escapeHtml(st.note)}</textarea>
+    </div>
+    <p class="jh-meta">On this job: ${escapeHtml(crewNames(jobCrew(j)).join(', ') || '—')}</p>`;
+    desc.value = j.description || '';
+    desc.disabled = true;
+    desc.closest('.jh-desc-wrap').hidden = !(j.description || '').trim();
+    notes.innerHTML = '';
+    same.hidden = all.hidden = true;
+    return;
+  }
+  const ro = st.mode === 'view';
+  box.innerHTML = st.draft.length ? st.draft.map((l, i) => {
+    const c = st.conf[l.name];
+    const log = l.src && Array.isArray(l.src.hoursLog) ? l.src.hoursLog : [];
+    const last = log.length ? log[log.length - 1] : null;
+    const meta = [];
+    if (l.suggested) meta.push('filled in from the job’s length');
+    else if (last && last.by && !last.confirmed && !last.unconfirmed) meta.push('entered by ' + last.by);
+    meta.push(c ? 'confirmed by ' + (c.by || '—') : 'not confirmed');
+    return `<div class="jh-line" data-i="${i}">
+      <div class="jh-row"><span class="cal-chip jh-chip" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
+        ${jhStepper(l.hours, ro, i)}
+        <button type="button" class="jh-hist" data-hist="${i}" title="History" aria-label="History">🕘</button></div>
+      <div class="jh-row jh-row2">
+        <label class="job-crew-bill"><input type="checkbox" data-bill="${i}" ${l.billable ? 'checked' : ''} ${ro ? 'disabled' : ''} /><span>Billable</span></label>
+        ${ro ? '' : `<button type="button" class="jh-confirm${c ? ' on' : ''}" data-confirm="${i}">${c ? '✓ Confirmed' : 'Confirm'}</button>`}
+        <span class="jh-meta">${escapeHtml(meta.join(' · '))}</span></div>
+      <textarea class="inv-input inv-grow jh-note" data-note="${i}" rows="1" placeholder="Note — travel, warranty, shop…" ${ro ? 'disabled' : ''}>${escapeHtml(l.note || '')}</textarea>
+    </div>`;
+  }).join('') : `<p class="muted setting-hint">Nobody on this job yet${st.mode === 'admin' ? ' — add people in Booking.' : '.'}</p>`;
+  desc.value = j.description || '';
+  desc.disabled = ro;
+  desc.closest('.jh-desc-wrap').hidden = false;
+  // Employees' own notes for the day, under their names.
+  const links = Storage.getSettings().employeeLinks || {};
+  const byUid = {};
+  Object.keys(links).forEach(n => { byUid[links[n]] = n; });
+  const en = Object.entries(j.empHours || {}).filter(([, sl]) => sl && (sl.note || '').trim());
+  notes.innerHTML = en.length ? '<h4 class="setting-sub-title job-sec">Employees’ notes</h4>'
+    + en.map(([u, sl]) => `<p class="jh-empnote"><b>${escapeHtml(byUid[u] || sl.by || 'Employee')}:</b> ${escapeHtml(sl.note)}</p>`).join('') : '';
+  same.hidden = ro || st.draft.length < 2;
+  all.hidden = ro || !st.draft.length;
+  invGrowWatch(box);
+}
+function jhSet(i, h) {
+  const st = jhState;
+  if (!st) return;
+  const v = h == null || !Number.isFinite(Number(h)) || Number(h) <= 0 ? null : Math.round(Number(h) * 100) / 100;
+  if (i === 'me') { st.hours = v; st.suggested = false; }
+  else if (st.draft[+i]) { st.draft[+i].hours = v; st.draft[+i].suggested = false; }
+}
+function jhClose() {
+  if (!jhOpen) return;
+  jhOpen = false;
+  const m = document.getElementById('job-hours-modal');
+  if (m) m.hidden = true;
+  const st = jhState;
+  jhState = null;
+  const j = st ? Storage.getJob(st.id) : null;
+  if (!j) return;
+  if (st.mode === 'emp') {
+    if (st.locked || JSON.stringify([st.hours, st.note || '']) === st.snap) return;
+    Storage.saveMyHours(st.id, st.hours, st.note);
+    return;
+  }
+  if (st.mode !== 'admin') return;
+  const desc = document.getElementById('jh-desc').value;
+  if (JSON.stringify({ c: st.draft.map(l => [l.name, l.hours, l.billable, l.note]), d: desc, k: Object.keys(st.conf).sort() }) === st.snap) return;
+  const links = Storage.getSettings().employeeLinks || {};
+  const crew = st.draft.map(l => ({
+    name: l.name, hours: l.hours, billable: l.billable, note: l.note || '',
+    ...(st.conf[l.name] && !st.confAtOpen[l.name] ? { confirmNow: true } : {}),
+    ...(!st.conf[l.name] && st.confAtOpen[l.name] ? { unconfirmNow: true } : {}),
+  }));
+  const { employeeNames, employeeHours } = crewLegacyFields(crew);
+  const confirmedUids = [...new Set(Object.keys(st.conf).map(n => links[n]).filter(Boolean))];
+  Storage.saveJob({ ...j, crew, employeeNames, employeeHours, description: desc, confirmed: st.conf, confirmedUids });
+}
+function openMyHoursHistory(jobId) {
+  if (!priceHistoryModal) return;
+  const j = Storage.getJob(jobId);
+  const sl = j ? (j.empHours || {})[Storage.getUid()] : null;
+  priceHistoryTitle.textContent = 'Your hours';
+  priceHistorySub.textContent = `${(j && calHeadLabel(j)) || ''} · ${j && j.date ? prettyDate(j.date) : ''}`;
+  const fmtH = (h) => (h == null ? 'cleared' : formatDuration(h));
+  const chron = sl && Array.isArray(sl.log) ? sl.log : [];
+  priceHistoryList.innerHTML = chron.length ? chron.map((e, i) => {
+    const what = i ? `${fmtH(chron[i - 1].hours)} → ${fmtH(e.hours)}` : fmtH(e.hours);
+    return `<li class="price-history-item"><span class="price-history-price">${escapeHtml(what)}</span>
+      <span class="price-history-date">${e.at ? escapeHtml(new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span></li>`;
+  }).reverse().join('') : '<li class="price-history-item">No hours entered yet.</li>';
+  priceHistoryModal.hidden = false;
+  priceHistoryOpenedAt = Date.now();
+}
+(() => {
+  const m = document.getElementById('job-hours-modal');
+  if (!m) return;
+  const box = document.getElementById('jh-crew');
+  document.getElementById('jh-close').addEventListener('click', jhClose);
+  document.getElementById('jh-done').addEventListener('click', jhClose);
+  m.addEventListener('click', (e) => { if (e.target === m) jhClose(); });
+  new MutationObserver(() => { if (m.hidden && jhOpen) jhClose(); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+  document.getElementById('jh-booking').addEventListener('click', () => {
+    const id = jhState && jhState.id;
+    jhClose();
+    const j = id ? Storage.getJob(id) : null;
+    if (j) openJobModal(j.id, j.date);
+  });
+  box.addEventListener('click', (e) => {
+    const st = jhState;
+    if (!st) return;
+    const step = e.target.closest('[data-step]');
+    if (step) {
+      const inp = step.parentElement.querySelector('.jh-h');
+      const k = inp.dataset.h;
+      const cur = parseFloat(inp.value);
+      const base = Number.isFinite(cur) ? cur : 0;
+      const next = Math.max(0, Math.round((base + Number(step.dataset.step)) * 2) / 2);
+      jhSet(k, next);
+      inp.value = jhFmt(next || null);
+      return;
+    }
+    const hist = e.target.closest('[data-hist]');
+    if (hist) {
+      if (hist.dataset.hist === 'me') openMyHoursHistory(st.id);
+      else { const l = st.draft[+hist.dataset.hist]; if (l) openHoursHistory(st.id, +hist.dataset.hist, l.name); }
+      return;
+    }
+    const cf = e.target.closest('[data-confirm]');
+    if (cf && st.mode === 'admin') {
+      const l = st.draft[+cf.dataset.confirm];
+      if (!l) return;
+      if (st.conf[l.name]) delete st.conf[l.name]; else st.conf[l.name] = { by: myMemberName(), at: new Date().toISOString() };
+      jhKeepTyping(jhRender);
+    }
+  });
+  box.addEventListener('input', (e) => {
+    const st = jhState;
+    if (!st) return;
+    const t = e.target;
+    if (t.matches('.jh-h')) jhSet(t.dataset.h, parseFloat(t.value.replace(',', '.')));
+    else if (t.matches('[data-note]')) { if (t.dataset.note === 'me') st.note = t.value; else if (st.draft[+t.dataset.note]) st.draft[+t.dataset.note].note = t.value; }
+  });
+  box.addEventListener('change', (e) => {
+    const b = e.target.closest('[data-bill]');
+    if (b && jhState && jhState.draft[+b.dataset.bill]) jhState.draft[+b.dataset.bill].billable = b.checked;
+  });
+  // Enter moves to the next person's hours; after the last, it closes (saving).
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('.jh-h')) return;
+    e.preventDefault();
+    const all = [...box.querySelectorAll('.jh-h:not([disabled])')];
+    const nx = all[all.indexOf(e.target) + 1];
+    if (nx) { nx.focus(); try { nx.select(); } catch (err) {} } else jhClose();
+  });
+  document.getElementById('jh-same').addEventListener('click', () => {
+    const st = jhState;
+    if (!st || st.mode !== 'admin' || !st.draft.length) return;
+    const h = st.draft[0].hours;
+    st.draft.forEach((l, i) => jhSet(i, h));
+    jhKeepTyping(jhRender);
+  });
+  document.getElementById('jh-confirm-all').addEventListener('click', () => {
+    const st = jhState;
+    if (!st || st.mode !== 'admin') return;
+    const by = myMemberName(), at = new Date().toISOString();
+    st.draft.forEach(l => { if (l.hours && !st.conf[l.name]) st.conf[l.name] = { by, at }; });
+    jhKeepTyping(jhRender);
+  });
+})();
+// Redraw the lines without losing what's typed in the description.
+function jhKeepTyping(fn) { const d = document.getElementById('jh-desc'); const v = d ? d.value : null; fn(); if (d && v !== null) d.value = v; }
+// From Booking to Hours & notes (v2026.12.19-1046): saves the booking first, the same as Save.
+{ const b = document.getElementById('job-to-hours');
+  if (b) b.addEventListener('click', () => {
+    const id = jobEditingId;
+    const save = document.getElementById('job-save');
+    if (!id || !save) return;
+    save.click();
+    setTimeout(() => { if (jobModal.hidden) openJobHours(id); }, 60);
+  });
+}
 function openHoursHistory(jobId, crewIndex, crewName) {
   if (!priceHistoryModal) return;
   const job = Storage.getJob(jobId);
@@ -5947,11 +6238,18 @@ function openHoursHistory(jobId, crewIndex, crewName) {
   if (!line) return;
   priceHistoryTitle.textContent = `${line.name} — hours`;
   priceHistorySub.textContent = `${jobTitle(job) || 'No customer'} · ${job.date ? prettyDate(job.date) : ''}`;
-  const log = Array.isArray(line.hoursLog) ? line.hoursLog.slice().reverse() : [];
   const fmtH = (h) => (h == null ? 'cleared' : formatDuration(h));
+  // From what, to what (v2026.12.19-1046); confirmations show as their own entries.
+  const chron = Array.isArray(line.hoursLog) ? line.hoursLog : [];
+  const log = chron.map((e, i) => {
+    const prev = i > 0 ? chron[i - 1].hours : undefined;
+    const what = e.confirmed ? `Confirmed at ${fmtH(e.hours)}` : e.unconfirmed ? 'Confirmation taken off'
+      : (e.at === null || prev === undefined ? fmtH(e.hours) : `${fmtH(prev)} → ${fmtH(e.hours)}`);
+    return { ...e, what };
+  }).reverse();
   priceHistoryList.innerHTML = log.length
     ? log.map(e => `<li class="price-history-item">
-        <span class="price-history-price">${escapeHtml(fmtH(e.hours))}</span>
+        <span class="price-history-price">${escapeHtml(e.what)}</span>
         <span class="price-history-date">${e.at ? escapeHtml(new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) : 'before history'}</span>
         <span class="price-history-avail">${escapeHtml(e.by || '')}</span>
       </li>`).join('')
@@ -15508,7 +15806,24 @@ function renderBusyHideDays() {
     Storage.setSetting('busyHideDays', days);
   });
 }
+// DEFAULT START (v2026.12.19-1046): Settings › Jobs; a new job starts then, or when the day's last job ends.
+function defaultJobStart() {
+  const v = String(Storage.getSettings().defaultJobStart || '');
+  return /^\d\d:\d\d$/.test(v) ? v : '08:00';
+}
+function nextFreeStart(date) {
+  const def = defaultJobStart();
+  const ends = Storage.listJobsByDate(date).map(jobSpan).filter(Boolean).map(sp => sp.trueEnd);
+  const last = ends.length ? Math.max(...ends) : null;
+  const defMin = minutesFromHHMM(def);
+  if (last == null || last >= 24 * 60 - 15 || last <= defMin) return def;
+  return `${String(Math.floor(last / 60)).padStart(2, '0')}:${String(last % 60).padStart(2, '0')}`;
+}
+{ const el = document.getElementById('default-job-start');
+  if (el) el.addEventListener('change', () => { if (/^\d\d:\d\d$/.test(el.value)) Storage.setSetting('defaultJobStart', el.value); });
+}
 function renderDefaultJobLen() {
+  { const el = document.getElementById('default-job-start'); if (el) el.value = defaultJobStart(); }
   const sel = document.getElementById('default-job-len');
   if (!sel) return;
   const cur = defaultJobMinutes();
@@ -18161,7 +18476,7 @@ function tutorialSteps(part) {
           return true;
         },
         target: () => document.getElementById('job-crew-add-btn'),
-        text: '“+ Add employee” puts someone on the job — one tap opens the list. Each person gets a line with their hours, and this is where the Hours chart gets its numbers: nothing reaches QuickBooks until they are filled in.',
+        text: 'This is the job’s Booking page: customer, when, and who’s going. “+ Add employee” puts someone on the job — one tap opens the list. The hours they work go on the job’s other page, Hours & notes (tap the job, or “Hours & notes →” here).',
       },
       {
         // The crew is a LIST, so the same person can be on a job twice. This is
@@ -18171,8 +18486,8 @@ function tutorialSteps(part) {
         screen: 'calendar',
         group: 'jobhours',
         requires: () => canEditJobs() && Storage.listJobs().length > 0,
-        target: () => document.getElementById('job-employees'),
-        text: 'Untick Billable for hours you are paying but cannot charge — travel, a warranty callback, shop time. You can add the same person twice: six hours billable on one line, two not on the next. “+ note” on a line adds a note saying what the time was; it stays in JobPilot.',
+        target: () => document.getElementById('job-to-hours'),
+        text: 'Hours & notes → saves the booking and opens the job’s hours page. You can add the same person twice — six hours billable on one line, two not on the next.',
       },
       {
         screen: 'calendar',
@@ -18200,7 +18515,45 @@ function tutorialSteps(part) {
         group: 'jobhours',
         requires: () => canEditJobs() && Storage.listJobs().length > 0,
         target: () => document.getElementById('job-delete'),
+        // (v2026.12.19-1046: the Hours & notes steps follow this one.)
         text: 'Delete job removes it at once and shows a bubble — tap that to undo. Closing the editor without saving works the same way: a bubble lets you tap straight back in with your edits intact.',
+      },
+      {
+        // v2026.12.19-1046: the Hours & notes page.
+        screen: 'calendar',
+        requires: () => canEditJobs() && Storage.listJobs().some(j => (j.employeeNames || []).length && !j.noWork),
+        setup: async () => {
+          if (jobModal && !jobModal.hidden) jobModal.hidden = true;
+          const job = Storage.listJobs().find(j => (j.employeeNames || []).length && !j.noWork);
+          if (!job) return false;
+          if (!calendarView.classList.contains('active')) showCalendar();
+          openJobHours(job.id);
+          await new Promise(r => setTimeout(r, 60));
+          return true;
+        },
+        target: () => document.getElementById('jh-crew'),
+        text: 'Hours & notes: what was worked. On a past job everyone’s hours start at the job’s length; − and + change them by half an hour, Enter jumps to the next person, and closing saves. Untick Billable for time you can’t charge — travel, a warranty callback. 🕘 shows every change: from what, to what, by whom and when. A red dot on a past job means hours are missing or not confirmed.',
+      },
+      {
+        screen: 'calendar',
+        requires: () => canEditJobs() && Storage.listJobs().some(j => (j.employeeNames || []).length && !j.noWork),
+        target: () => document.querySelector('#jh-crew .jh-confirm'),
+        text: 'Employees can enter their own hours and a note on their jobs — those count straight away, marked “not confirmed”. Confirm (or Confirm all) marks a line checked; after that only you can change it.',
+      },
+      {
+        // v2026.12.19-1046: employees enter their own.
+        screen: 'calendar',
+        requires: () => Storage.getRole() === 'employee' && Storage.listJobs().some(j => !j.noWork && j.date && j.date <= ymd(new Date())),
+        setup: async () => {
+          const job = Storage.listJobs().filter(j => !j.noWork && j.date && j.date <= ymd(new Date())).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+          if (!job) return false;
+          if (!calendarView.classList.contains('active')) showCalendar();
+          openJobHours(job.id);
+          await new Promise(r => setTimeout(r, 60));
+          return true;
+        },
+        target: () => document.getElementById('jh-crew'),
+        text: 'Tap one of your jobs, then Hours & notes, to enter the hours you worked and a note for the day. They count straight away; once the office confirms them they’re locked. A red dot on a past job means it still needs your hours.',
       },
     ];
   }
@@ -18234,7 +18587,7 @@ function tutorialSteps(part) {
         screen: 'settings',
         setup: () => { if (!settingsView.classList.contains('active')) showSettings(); return true; },
         target: () => document.getElementById('iif-btn'),
-        text: 'Hours collects what everyone actually worked — the hours you enter on each calendar job — so you can check it and send it to QuickBooks. It is here in Settings, under QuickBooks export, and in the calendar’s ⋯ menu. Long-press anyone’s hours, there or in the job editor, to see every value entered, when and by whom.',
+        text: 'Hours collects what everyone actually worked — the hours you enter on each calendar job — so you can check it and send it to QuickBooks. It is here in Settings, under QuickBooks export, and in the calendar’s ⋯ menu. Long-press anyone’s hours there, or tap 🕘 on a job’s Hours & notes page, to see every change — from what, to what, when and by whom.',
       },
       {
         screen: 'hours',
