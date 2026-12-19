@@ -4259,3 +4259,18 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 .job-switch > button { flex: 1; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 7px 10px; cursor: pointer; }
 .job-switch > button.on { background: var(--accent); color: #fff; cursor: default; opacity: 1; }
 .job-switch > button:disabled:not(.on) { color: var(--ink-soft); opacity: 0.55; cursor: default; }
+
+/* v2026.12.19-1147: Hours & notes — nothing moves under a finger */
+.jh-row1 { flex-wrap: nowrap; }
+.jh-row1 .jh-chip, .jh-row1 .jh-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.jh-row1 .jh-hist { flex: none; }
+.jh-row1 .jh-step { flex: none; margin-left: auto; }
+.jh-stepbtn { width: 40px; height: 40px; }
+.jh-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jh-confirm { min-width: 112px; text-align: center; }
+#jh-same { min-width: 220px; }
+@media (max-width: 430px), (max-height: 500px) {
+  #job-hours-modal { align-items: stretch; }
+  #job-hours-modal .job-panel { max-width: none; height: var(--app-vh, 100vh); max-height: none; border-radius: 0;
+    padding-top: calc(16px + env(safe-area-inset-top, 0px)); overflow-y: auto; }
+}

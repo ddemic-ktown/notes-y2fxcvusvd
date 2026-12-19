@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.19-1147', 'Hours & notes: nothing moves under your finger — fixed line layout, ✓ on its own line, − and + change the box in place, full screen on phones'],
   ['v2026.12.19-1125', 'Booking and Hours & notes: one switch at the top of both pages, in the same place'],
   ['v2026.12.19-1120', 'Hours & notes: the job’s length is a greyed suggestion that counts only once accepted (✓, −/+ or typing); Use job length for everyone'],
   ['v2026.12.19-1046', 'Jobs: a Booking page and an Hours & notes page (− and +, filled in from the job length, Enter moves on, Confirm); employees enter their own hours and note; clearer hours history; red dot on past jobs missing hours; new jobs start at a default time or after the day’s last job'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-2322', 'Calendar Scroll view: each week row grows to fit its busiest day (all jobs shown), up to about 30% of the screen'],
   ['v2026.10.28-2315', 'Settings › Members: Shared notes button per employee/customer — lists what is shared with them (notes and price table), open or unshare from there'],
   ['v2026.10.28-2312', 'Calendar for employees: the address is the heading, the customer name is smaller and grey underneath'],
-  ['v2026.10.28-2308', 'Job editor: tapping an hours or other typing field scrolls it into view above Save/Cancel once the keyboard is up'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -5994,13 +5994,57 @@ function jhFmt(h) { return h == null ? '' : String(Math.round(Number(h) * 100) /
 // day has come shows the job's length greyed out. It counts only once someone accepts it —
 // ✓, − or + (which start from it), or typing — so every hour that counts was put there on
 // purpose, and the red dot stays until then. Closing without touching anything saves nothing.
+// NOTHING MOVES UNDER A FINGER (v2026.12.19-1147). The first version put ✓ on the hours line; on a
+// 360 px phone that line wrapped, a tap on − / + / ✓ removed the ✓, the line unwrapped, the
+// sheet got shorter and everything slid under the finger. Now: the hours line never gains or
+// loses anything (name, 🕘, then − box + at the far right); ✓ sits on the next line and only
+// turns invisible once used, keeping its space; − / + / ✓ change the box in place; and the
+// page fills a phone's screen, so nothing above can move when something below changes size.
 function jhStepper(h, dis, i, sugg) {
   const d = dis ? 'disabled' : '';
   const s = h == null && sugg ? sugg : null;
   return `<span class="jh-step"><button type="button" class="jh-stepbtn" data-step="-0.5" ${d} aria-label="Half an hour less">−</button>`
-    + `<input class="inv-input jh-h${s ? ' jh-sugg' : ''}" data-h="${i}" data-sugg="${s || ''}" inputmode="decimal" autocomplete="off" value="${jhFmt(h)}" placeholder="${s ? jhFmt(s) : 'hrs'}" ${d} />`
-    + `<button type="button" class="jh-stepbtn" data-step="0.5" ${d} aria-label="Half an hour more">+</button></span>`
-    + (s && !dis ? `<button type="button" class="jh-accept" data-accept="${i}" title="Use the job’s length">✓ ${jhFmt(s)} h</button>` : '');
+    + `<input class="inv-input jh-h${s ? ' jh-sugg' : ''}" data-h="${i}" data-sugg="${sugg || ''}" inputmode="decimal" autocomplete="off" value="${jhFmt(h)}" placeholder="${s ? jhFmt(s) : 'hrs'}" ${d} />`
+    + `<button type="button" class="jh-stepbtn" data-step="0.5" ${d} aria-label="Half an hour more">+</button></span>`;
+}
+function jhAccept(h, dis, i, sugg) {   // a slot only on lines that had a suggestion; invisible once used
+  if (!sugg || dis) return '';
+  return `<button type="button" class="jh-accept" data-accept="${i}" title="Use the job’s length"${h != null ? ' style="visibility:hidden" tabindex="-1" aria-hidden="true"' : ''}>✓ ${jhFmt(sugg)} h</button>`;
+}
+// After a value changes: the box, the ✓ slot and the one-line status, without redrawing.
+function jhSync(k) {
+  const st = jhState;
+  if (!st) return;
+  const inp = document.querySelector(`#jh-crew .jh-h[data-h="${k}"]`);
+  const l = k === 'me' ? { hours: st.hours, sugg: st.sugg } : st.draft[+k];
+  if (!inp || !l) return;
+  inp.value = jhFmt(l.hours);
+  inp.classList.toggle('jh-sugg', l.hours == null && !!l.sugg);
+  inp.placeholder = l.hours == null && l.sugg ? jhFmt(l.sugg) : 'hrs';
+  const acc = document.querySelector(`#jh-crew [data-accept="${k}"]`);
+  if (acc) {
+    const used = l.hours != null;
+    acc.style.visibility = used ? 'hidden' : '';
+    if (used) { acc.setAttribute('tabindex', '-1'); acc.setAttribute('aria-hidden', 'true'); } else { acc.removeAttribute('tabindex'); acc.removeAttribute('aria-hidden'); }
+  }
+  const meta = document.querySelector(`#jh-crew [data-meta="${k}"]`);
+  if (meta) meta.textContent = jhMetaText(k);
+}
+function jhMetaText(k) {
+  const st = jhState;
+  if (!st) return '';
+  if (k === 'me') return st.locked ? '✓ Confirmed — only the office can change these now.'
+    : (st.hours == null && st.sugg ? 'Greyed = job length; tap ✓ if right · not confirmed' : 'Not confirmed yet.');
+  const l = st.draft[+k];
+  if (!l) return '';
+  const c = st.conf[l.name];
+  const log = l.src && Array.isArray(l.src.hoursLog) ? l.src.hoursLog : [];
+  const last = log.length ? log[log.length - 1] : null;
+  const meta = [];
+  if (l.hours == null && l.sugg) meta.push('not counted until ✓');
+  else if (last && last.by && !last.confirmed && !last.unconfirmed) meta.push('entered by ' + last.by);
+  meta.push(c ? 'confirmed by ' + (c.by || '—') : 'not confirmed');
+  return meta.join(' · ');
 }
 function myMemberName() { const me = Storage.getMember(Storage.getUid()); return (me && me.name) || ''; }
 function openJobHours(jobId) {
@@ -6049,10 +6093,10 @@ function jhRender() {
   const same = document.getElementById('jh-same'), all = document.getElementById('jh-confirm-all');
   if (st.mode === 'emp') {
     box.innerHTML = `<div class="jh-line">
-      <div class="jh-row"><span class="jh-name">Your hours</span>${jhStepper(st.hours, st.locked, 'me', st.sugg)}
-        <button type="button" class="jh-hist" data-hist="me" title="History" aria-label="History">🕘</button></div>
-      <p class="jh-meta">${st.locked ? '✓ Confirmed — only the office can change these now.'
-        : (st.hours == null && st.sugg ? 'Greyed: the job’s length — tap ✓ if that’s what you worked, or set your own. Not confirmed yet.' : 'Not confirmed yet.')}</p>
+      <div class="jh-row jh-row1"><span class="jh-name">Your hours</span>
+        <button type="button" class="jh-hist" data-hist="me" title="History" aria-label="History">🕘</button>${jhStepper(st.hours, st.locked, 'me', st.sugg)}</div>
+      ${st.sugg && !st.locked ? `<div class="jh-row jh-row2">${jhAccept(st.hours, st.locked, 'me', st.sugg)}</div>` : ''}
+      <p class="jh-meta" data-meta="me">${escapeHtml(jhMetaText('me'))}</p>
       <textarea class="inv-input inv-grow jh-note" data-note="me" rows="1" placeholder="Your note for the day" ${st.locked ? 'disabled' : ''}>${escapeHtml(st.note)}</textarea>
     </div>
     <p class="jh-meta">On this job: ${escapeHtml(crewNames(jobCrew(j)).join(', ') || '—')}</p>`;
@@ -6066,20 +6110,15 @@ function jhRender() {
   const ro = st.mode === 'view';
   box.innerHTML = st.draft.length ? st.draft.map((l, i) => {
     const c = st.conf[l.name];
-    const log = l.src && Array.isArray(l.src.hoursLog) ? l.src.hoursLog : [];
-    const last = log.length ? log[log.length - 1] : null;
-    const meta = [];
-    if (l.hours == null && l.sugg) meta.push('greyed: the job’s length, not counted until ✓');
-    else if (last && last.by && !last.confirmed && !last.unconfirmed) meta.push('entered by ' + last.by);
-    meta.push(c ? 'confirmed by ' + (c.by || '—') : 'not confirmed');
     return `<div class="jh-line" data-i="${i}">
-      <div class="jh-row"><span class="cal-chip jh-chip" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
-        ${jhStepper(l.hours, ro, i, l.sugg)}
-        <button type="button" class="jh-hist" data-hist="${i}" title="History" aria-label="History">🕘</button></div>
+      <div class="jh-row jh-row1"><span class="cal-chip jh-chip" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
+        <button type="button" class="jh-hist" data-hist="${i}" title="History" aria-label="History">🕘</button>
+        ${jhStepper(l.hours, ro, i, l.sugg)}</div>
       <div class="jh-row jh-row2">
+        ${jhAccept(l.hours, ro, i, l.sugg)}
         <label class="job-crew-bill"><input type="checkbox" data-bill="${i}" ${l.billable ? 'checked' : ''} ${ro ? 'disabled' : ''} /><span>Billable</span></label>
-        ${ro ? '' : `<button type="button" class="jh-confirm${c ? ' on' : ''}" data-confirm="${i}">${c ? '✓ Confirmed' : 'Confirm'}</button>`}
-        <span class="jh-meta">${escapeHtml(meta.join(' · '))}</span></div>
+        ${ro ? '' : `<button type="button" class="jh-confirm${c ? ' on' : ''}" data-confirm="${i}">${c ? '✓ Confirmed' : 'Confirm'}</button>`}</div>
+      <p class="jh-meta" data-meta="${i}">${escapeHtml(jhMetaText(i))}</p>
       <textarea class="inv-input inv-grow jh-note" data-note="${i}" rows="1" placeholder="Note — travel, warranty, shop…" ${ro ? 'disabled' : ''}>${escapeHtml(l.note || '')}</textarea>
     </div>`;
   }).join('') : `<p class="muted setting-hint">Nobody on this job yet${st.mode === 'admin' ? ' — add people in Booking.' : '.'}</p>`;
@@ -6171,17 +6210,18 @@ function openMyHoursHistory(jobId) {
       const inp = step.parentElement.querySelector('.jh-h');
       const k = inp.dataset.h;
       const cur = parseFloat(inp.value);
-      const base = Number.isFinite(cur) ? cur : (parseFloat(inp.dataset.sugg) || 0);   // from the suggestion
+      const base = Number.isFinite(cur) ? cur : (parseFloat(inp.dataset.sugg) || 0);   // from the suggestion (v2026.12.19-1120)
       const next = Math.max(0, Math.round((base + Number(step.dataset.step)) * 2) / 2);
       jhSet(k, next);
-      if (inp.dataset.sugg) jhKeepTyping(jhRender); else inp.value = jhFmt(next || null);
+      jhSync(k);
       return;
     }
     const acc = e.target.closest('[data-accept]');
     if (acc) {
+      if (acc.style.visibility === 'hidden') return;
       const k = acc.dataset.accept;
       jhSet(k, k === 'me' ? st.sugg : (st.draft[+k] || {}).sugg);
-      jhKeepTyping(jhRender);
+      jhSync(k);
       return;
     }
     const hist = e.target.closest('[data-hist]');
@@ -6195,14 +6235,26 @@ function openMyHoursHistory(jobId) {
       const l = st.draft[+cf.dataset.confirm];
       if (!l) return;
       if (st.conf[l.name]) delete st.conf[l.name]; else st.conf[l.name] = { by: myMemberName(), at: new Date().toISOString() };
-      jhKeepTyping(jhRender);
+      // In place (v2026.12.19-1147): every line of this person, button and status.
+      st.draft.forEach((x, n) => {
+        if (x.name !== l.name) return;
+        const b = document.querySelector(`#jh-crew [data-confirm="${n}"]`);
+        if (b) { b.classList.toggle('on', !!st.conf[l.name]); b.textContent = st.conf[l.name] ? '✓ Confirmed' : 'Confirm'; }
+        jhSync(String(n));
+      });
     }
   });
   box.addEventListener('input', (e) => {
     const st = jhState;
     if (!st) return;
     const t = e.target;
-    if (t.matches('.jh-h')) jhSet(t.dataset.h, parseFloat(t.value.replace(',', '.')));
+    if (t.matches('.jh-h')) {
+      jhSet(t.dataset.h, parseFloat(t.value.replace(',', '.')));
+      const acc = document.querySelector(`#jh-crew [data-accept="${t.dataset.h}"]`);   // typing uses up the suggestion
+      if (acc && t.value.trim()) acc.style.visibility = 'hidden';
+      const meta = document.querySelector(`#jh-crew [data-meta="${t.dataset.h}"]`);
+      if (meta) meta.textContent = jhMetaText(t.dataset.h);
+    }
     else if (t.matches('[data-note]')) { if (t.dataset.note === 'me') st.note = t.value; else if (st.draft[+t.dataset.note]) st.draft[+t.dataset.note].note = t.value; }
   });
   box.addEventListener('change', (e) => {
@@ -6222,14 +6274,20 @@ function openMyHoursHistory(jobId) {
     if (!st || st.mode !== 'admin' || !st.draft.length) return;
     if (st.draft.some(l => l.hours == null && l.sugg)) st.draft.forEach((l, i) => { if (l.hours == null && l.sugg) jhSet(i, l.sugg); });
     else { const h = st.draft[0].hours; st.draft.forEach((l, i) => jhSet(i, h)); }
-    jhKeepTyping(jhRender);
+    st.draft.forEach((l, i) => jhSync(String(i)));
+    const same = document.getElementById('jh-same');   // same width either way (CSS), so nothing moves
+    if (same) same.textContent = st.draft.some(l => l.hours == null && l.sugg) ? 'Use job length for everyone' : 'Same hours for everyone';
   });
   document.getElementById('jh-confirm-all').addEventListener('click', () => {
     const st = jhState;
     if (!st || st.mode !== 'admin') return;
     const by = myMemberName(), at = new Date().toISOString();
     st.draft.forEach(l => { if (l.hours && !st.conf[l.name]) st.conf[l.name] = { by, at }; });
-    jhKeepTyping(jhRender);
+    st.draft.forEach((l, n) => {
+      const b = document.querySelector(`#jh-crew [data-confirm="${n}"]`);
+      if (b) { b.classList.toggle('on', !!st.conf[l.name]); b.textContent = st.conf[l.name] ? '✓ Confirmed' : 'Confirm'; }
+      jhSync(String(n));
+    });
   });
 })();
 // Redraw the lines without losing what's typed in the description.
