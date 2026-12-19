@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.19-1120', 'Hours & notes: the job’s length is a greyed suggestion that counts only once accepted (✓, −/+ or typing); Use job length for everyone'],
   ['v2026.12.19-1046', 'Jobs: a Booking page and an Hours & notes page (− and +, filled in from the job length, Enter moves on, Confirm); employees enter their own hours and note; clearer hours history; red dot on past jobs missing hours; new jobs start at a default time or after the day’s last job'],
   ['v2026.12.19-0922', 'Bills: Mark paid, and repeats (weekly, every 2 weeks, monthly with business-day rules, yearly); changing or deleting a repeat asks just this one or all; typing on a zoomed or wide screen follows the cursor even in a box + Item just added'],
   ['v2026.12.17-2120', 'Bills on the calendar (+ › New bill; ⋯ › Show bills; red under Any time; admins and bookkeepers only); deleting a group asks whether to keep its lines; group totals also at the bottom; Paste list adds when tapped again; every screen lights a nav button'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-2312', 'Calendar for employees: the address is the heading, the customer name is smaller and grey underneath'],
   ['v2026.10.28-2308', 'Job editor: tapping an hours or other typing field scrolls it into view above Save/Cancel once the keyboard is up'],
   ['v2026.10.28-2305', 'Calendar: new Settings › Calendar swipe › Scroll — months scroll continuously, the month at the top is outlined and named'],
-  ['v2026.10.28-0047', 'Android: app colour changed from blue to dark grey so the system buttons bar is dark (may need the app re-added to the home screen)'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -5990,11 +5990,17 @@ function jobNeedsHours(j) {
   return crew.length > 0 && crew.some(c => !c.hours || !conf[c.name]);
 }
 function jhFmt(h) { return h == null ? '' : String(Math.round(Number(h) * 100) / 100); }
-function jhStepper(h, dis, i) {
+// SUGGESTED, NOT SAVED (v2026.12.19-1120, Davor's pick after weighing it): an empty box on a job whose
+// day has come shows the job's length greyed out. It counts only once someone accepts it —
+// ✓, − or + (which start from it), or typing — so every hour that counts was put there on
+// purpose, and the red dot stays until then. Closing without touching anything saves nothing.
+function jhStepper(h, dis, i, sugg) {
   const d = dis ? 'disabled' : '';
+  const s = h == null && sugg ? sugg : null;
   return `<span class="jh-step"><button type="button" class="jh-stepbtn" data-step="-0.5" ${d} aria-label="Half an hour less">−</button>`
-    + `<input class="inv-input jh-h" data-h="${i}" inputmode="decimal" autocomplete="off" value="${jhFmt(h)}" placeholder="hrs" ${d} />`
-    + `<button type="button" class="jh-stepbtn" data-step="0.5" ${d} aria-label="Half an hour more">+</button></span>`;
+    + `<input class="inv-input jh-h${s ? ' jh-sugg' : ''}" data-h="${i}" data-sugg="${s || ''}" inputmode="decimal" autocomplete="off" value="${jhFmt(h)}" placeholder="${s ? jhFmt(s) : 'hrs'}" ${d} />`
+    + `<button type="button" class="jh-stepbtn" data-step="0.5" ${d} aria-label="Half an hour more">+</button></span>`
+    + (s && !dis ? `<button type="button" class="jh-accept" data-accept="${i}" title="Use the job’s length">✓ ${jhFmt(s)} h</button>` : '');
 }
 function myMemberName() { const me = Storage.getMember(Storage.getUid()); return (me && me.name) || ''; }
 function openJobHours(jobId) {
@@ -6017,7 +6023,7 @@ function openJobHours(jobId) {
     const locked = (j.confirmedUids || []).includes(uid);
     const has = sl.hours != null;
     jhState = { id: j.id, mode: 'emp', locked, snap: JSON.stringify([has ? sl.hours : null, sl.note || '']),
-      hours: has ? sl.hours : (come && !locked ? len : null), suggested: !has && come && !locked, note: sl.note || '' };
+      hours: has ? sl.hours : null, sugg: !has && come && !locked ? len : null, note: sl.note || '' };
   } else {
     const links = Storage.getSettings().employeeLinks || {};
     const conf = { ...(j.confirmed || {}) };
@@ -6025,7 +6031,7 @@ function openJobHours(jobId) {
     const draft = jobCrew(j).map((c, i) => ({ ...c, src: src[i] || null, uid: links[c.name] || null }));
     const snap = JSON.stringify({ c: draft.map(l => [l.name, l.hours, l.billable, l.note]), d: j.description || '', k: Object.keys(conf).sort() });
     const admin = role === 'admin';
-    if (admin && come) draft.forEach(l => { if (l.hours == null) { l.hours = len; l.suggested = true; } });
+    if (admin && come) draft.forEach(l => { if (l.hours == null) l.sugg = len; });
     jhState = { id: j.id, mode: admin ? 'admin' : 'view', draft, snap, conf, confAtOpen: { ...conf } };
   }
   jhRender();
@@ -6043,10 +6049,10 @@ function jhRender() {
   const same = document.getElementById('jh-same'), all = document.getElementById('jh-confirm-all');
   if (st.mode === 'emp') {
     box.innerHTML = `<div class="jh-line">
-      <div class="jh-row"><span class="jh-name">Your hours</span>${jhStepper(st.hours, st.locked, 'me')}
+      <div class="jh-row"><span class="jh-name">Your hours</span>${jhStepper(st.hours, st.locked, 'me', st.sugg)}
         <button type="button" class="jh-hist" data-hist="me" title="History" aria-label="History">🕘</button></div>
       <p class="jh-meta">${st.locked ? '✓ Confirmed — only the office can change these now.'
-        : (st.suggested ? 'Filled in from the job’s length — change it if you worked more or less. Not confirmed yet.' : 'Not confirmed yet.')}</p>
+        : (st.hours == null && st.sugg ? 'Greyed: the job’s length — tap ✓ if that’s what you worked, or set your own. Not confirmed yet.' : 'Not confirmed yet.')}</p>
       <textarea class="inv-input inv-grow jh-note" data-note="me" rows="1" placeholder="Your note for the day" ${st.locked ? 'disabled' : ''}>${escapeHtml(st.note)}</textarea>
     </div>
     <p class="jh-meta">On this job: ${escapeHtml(crewNames(jobCrew(j)).join(', ') || '—')}</p>`;
@@ -6063,12 +6069,12 @@ function jhRender() {
     const log = l.src && Array.isArray(l.src.hoursLog) ? l.src.hoursLog : [];
     const last = log.length ? log[log.length - 1] : null;
     const meta = [];
-    if (l.suggested) meta.push('filled in from the job’s length');
+    if (l.hours == null && l.sugg) meta.push('greyed: the job’s length, not counted until ✓');
     else if (last && last.by && !last.confirmed && !last.unconfirmed) meta.push('entered by ' + last.by);
     meta.push(c ? 'confirmed by ' + (c.by || '—') : 'not confirmed');
     return `<div class="jh-line" data-i="${i}">
       <div class="jh-row"><span class="cal-chip jh-chip" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
-        ${jhStepper(l.hours, ro, i)}
+        ${jhStepper(l.hours, ro, i, l.sugg)}
         <button type="button" class="jh-hist" data-hist="${i}" title="History" aria-label="History">🕘</button></div>
       <div class="jh-row jh-row2">
         <label class="job-crew-bill"><input type="checkbox" data-bill="${i}" ${l.billable ? 'checked' : ''} ${ro ? 'disabled' : ''} /><span>Billable</span></label>
@@ -6087,7 +6093,9 @@ function jhRender() {
   const en = Object.entries(j.empHours || {}).filter(([, sl]) => sl && (sl.note || '').trim());
   notes.innerHTML = en.length ? '<h4 class="setting-sub-title job-sec">Employees’ notes</h4>'
     + en.map(([u, sl]) => `<p class="jh-empnote"><b>${escapeHtml(byUid[u] || sl.by || 'Employee')}:</b> ${escapeHtml(sl.note)}</p>`).join('') : '';
-  same.hidden = ro || st.draft.length < 2;
+  const anySugg = st.draft.some(l => l.hours == null && l.sugg);
+  same.textContent = anySugg ? 'Use job length for everyone' : 'Same hours for everyone';
+  same.hidden = ro || (!anySugg && st.draft.length < 2);
   all.hidden = ro || !st.draft.length;
   invGrowWatch(box);
 }
@@ -6095,8 +6103,8 @@ function jhSet(i, h) {
   const st = jhState;
   if (!st) return;
   const v = h == null || !Number.isFinite(Number(h)) || Number(h) <= 0 ? null : Math.round(Number(h) * 100) / 100;
-  if (i === 'me') { st.hours = v; st.suggested = false; }
-  else if (st.draft[+i]) { st.draft[+i].hours = v; st.draft[+i].suggested = false; }
+  if (i === 'me') st.hours = v;
+  else if (st.draft[+i]) st.draft[+i].hours = v;
 }
 function jhClose() {
   if (!jhOpen) return;
@@ -6163,10 +6171,17 @@ function openMyHoursHistory(jobId) {
       const inp = step.parentElement.querySelector('.jh-h');
       const k = inp.dataset.h;
       const cur = parseFloat(inp.value);
-      const base = Number.isFinite(cur) ? cur : 0;
+      const base = Number.isFinite(cur) ? cur : (parseFloat(inp.dataset.sugg) || 0);   // from the suggestion
       const next = Math.max(0, Math.round((base + Number(step.dataset.step)) * 2) / 2);
       jhSet(k, next);
-      inp.value = jhFmt(next || null);
+      if (inp.dataset.sugg) jhKeepTyping(jhRender); else inp.value = jhFmt(next || null);
+      return;
+    }
+    const acc = e.target.closest('[data-accept]');
+    if (acc) {
+      const k = acc.dataset.accept;
+      jhSet(k, k === 'me' ? st.sugg : (st.draft[+k] || {}).sugg);
+      jhKeepTyping(jhRender);
       return;
     }
     const hist = e.target.closest('[data-hist]');
@@ -6205,8 +6220,8 @@ function openMyHoursHistory(jobId) {
   document.getElementById('jh-same').addEventListener('click', () => {
     const st = jhState;
     if (!st || st.mode !== 'admin' || !st.draft.length) return;
-    const h = st.draft[0].hours;
-    st.draft.forEach((l, i) => jhSet(i, h));
+    if (st.draft.some(l => l.hours == null && l.sugg)) st.draft.forEach((l, i) => { if (l.hours == null && l.sugg) jhSet(i, l.sugg); });
+    else { const h = st.draft[0].hours; st.draft.forEach((l, i) => jhSet(i, h)); }
     jhKeepTyping(jhRender);
   });
   document.getElementById('jh-confirm-all').addEventListener('click', () => {
@@ -18532,7 +18547,7 @@ function tutorialSteps(part) {
           return true;
         },
         target: () => document.getElementById('jh-crew'),
-        text: 'Hours & notes: what was worked. On a past job everyone’s hours start at the job’s length; − and + change them by half an hour, Enter jumps to the next person, and closing saves. Untick Billable for time you can’t charge — travel, a warranty callback. 🕘 shows every change: from what, to what, by whom and when. A red dot on a past job means hours are missing or not confirmed.',
+        text: 'Hours & notes: what was worked. On a past job an empty box shows the job’s length greyed out — it doesn’t count until someone taps ✓ (or − / +, which start from it, or types a number); “Use job length for everyone” does them all. Enter jumps to the next person, and closing saves. Untick Billable for time you can’t charge — travel, a warranty callback. 🕘 shows every change: from what, to what, by whom and when. A red dot on a past job means hours are missing or not confirmed.',
       },
       {
         screen: 'calendar',
@@ -18553,7 +18568,7 @@ function tutorialSteps(part) {
           return true;
         },
         target: () => document.getElementById('jh-crew'),
-        text: 'Tap one of your jobs, then Hours & notes, to enter the hours you worked and a note for the day. They count straight away; once the office confirms them they’re locked. A red dot on a past job means it still needs your hours.',
+        text: 'Tap one of your jobs, then Hours & notes, to enter the hours you worked and a note for the day — tap ✓ if the greyed job length is right. They count straight away; once the office confirms them they’re locked. A red dot on a past job means it still needs your hours.',
       },
     ];
   }

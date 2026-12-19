@@ -4248,3 +4248,7 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 .jh-empnote { margin: 2px 0; font-size: 14px; }
 #price-history-modal { z-index: 110; }
 .hrs-due { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; margin-left: 5px; vertical-align: middle; flex: none; }
+
+/* v2026.12.19-1120: suggested hours */
+.jh-h.jh-sugg::placeholder { color: var(--ink-soft); opacity: 0.7; font-style: italic; }
+.jh-accept { border: 1px solid var(--job-ok); color: var(--job-ok); background: none; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
