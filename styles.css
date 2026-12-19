@@ -4216,3 +4216,11 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 .bill-fields { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
 .bill-fields .inv-field { display: flex; flex-direction: column; gap: 3px; }
 #bill-delete { color: var(--danger); border-color: var(--danger); margin-right: auto; }
+
+/* v2026.12.19-0922: paid bills, repeat rules, the choice menu */
+.cal-bill.cal-bill-paid { background: var(--line) !important; color: var(--ink-soft) !important; border-color: var(--line) !important; text-decoration: line-through; font-weight: 400; }
+.cal-bill.cal-bill-paid .cal-job-who { color: var(--ink-soft) !important; }
+.bill-rule { display: flex; flex-direction: column; gap: 10px; }
+.bill-nth { display: flex; gap: 8px; }
+.bill-nth select { flex: 1; }
+#choice-menu { position: fixed; z-index: 3000; left: auto; }

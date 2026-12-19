@@ -1690,6 +1690,10 @@ export const Storage = {
       .sort((a, b) => String(a.supplier || '').localeCompare(String(b.supplier || '')));
   },
   getBill(id) { return (_cache.bills || []).find(b => b.id === id) || null; },
+  listBills() {   // every bill; the app works out which dates a repeating one falls on (v2026.12.19-0922)
+    if (pv() && pvRole() !== 'admin' && pvRole() !== 'bookkeeper') return [];
+    return (_cache.bills || []).slice();
+  },
   saveBill(bill) {
     if (_role !== 'admin' && _role !== 'bookkeeper') return null;
     const id = bill.id || uid();

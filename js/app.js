@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.19-0922', 'Bills: Mark paid, and repeats (weekly, every 2 weeks, monthly with business-day rules, yearly); changing or deleting a repeat asks just this one or all; typing on a zoomed or wide screen follows the cursor even in a box + Item just added'],
   ['v2026.12.17-2120', 'Bills on the calendar (+ › New bill; ⋯ › Show bills; red under Any time; admins and bookkeepers only); deleting a group asks whether to keep its lines; group totals also at the bottom; Paste list adds when tapped again; every screen lights a nav button'],
   ['v2026.12.16-0331', 'View as a customer with no account now shows their jobs'],
   ['v2026.12.16-0308', 'Customers see their own jobs in solid green on the calendar, so they stand out from the grey Booked times'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-2305', 'Calendar: new Settings › Calendar swipe › Scroll — months scroll continuously, the month at the top is outlined and named'],
   ['v2026.10.28-0047', 'Android: app colour changed from blue to dark grey so the system buttons bar is dark (may need the app re-added to the home screen)'],
   ['v2026.10.28-0044', 'Leaving a note with Calendar, Price, Hours or Customers, then pressing Back, reopens the same note where you were'],
-  ['v2026.10.26-0853', 'Moving a note to another customer or to general notes flashes the breadcrumb instead of showing a pop-up message'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1989,7 +1989,106 @@ function calJobsByDate(d) { return Storage.listJobsByDate(d).filter(calFilterMat
 // Show bills turns them off and on (synced pref na-show-bills; on to start).
 function canBills() { return isAdminRole() || isBookkeeperRole(); }
 function showBillsOn() { try { return localStorage.getItem('na-show-bills') !== '0'; } catch (e) { return true; } }
-function calBillsFor(d) { return canBills() && showBillsOn() ? Storage.listBillsByDate(d) : []; }
+// REPEATING BILLS (v2026.12.19-0922). bill.repeat = { every: 'none'|'week'|'2week'|'month'|'year', until,
+// and for 'month': rule 'day'|'dayBefore'|'dayAfter'|'firstBiz'|'lastBiz'|'nth', day, nth (5 = last),
+// weekday }. Each repeat has a SLOT key — the nominal date for weekly ones, 'YYYY-MM' monthly,
+// 'YYYY' yearly, 'once' for a one-off — so a rule change doesn't lose which ones are paid.
+// bill.paid[slot] = date marked paid; bill.over[slot] = this one's own supplier/amount/note/date
+// ("Just this one"); bill.skip = slots deleted on their own.
+var bcHolidayCache = {};
+function bcHolidays(y) {   // BC bank holidays; one on a weekend is taken on the next free weekday
+  if (bcHolidayCache[y]) return bcHolidayCache[y];
+  const H = new Set();
+  const nthMon = (m, n) => { const d = new Date(y, m, 1); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); d.setDate(d.getDate() + 7 * (n - 1)); return d; };
+  // Easter (anonymous Gregorian), for Good Friday
+  const a1 = y % 19, b1 = Math.floor(y / 100), c1 = y % 100, d1 = Math.floor(b1 / 4), e1 = b1 % 4, f1 = Math.floor((b1 + 8) / 25),
+    g1 = Math.floor((b1 - f1 + 1) / 3), h1 = (19 * a1 + b1 - d1 - g1 + 15) % 30, i1 = Math.floor(c1 / 4), k1 = c1 % 4,
+    l1 = (32 + 2 * e1 + 2 * i1 - h1 - k1) % 7, m1 = Math.floor((a1 + 11 * h1 + 22 * l1) / 451),
+    em = Math.floor((h1 + l1 - 7 * m1 + 114) / 31) - 1, ed = ((h1 + l1 - 7 * m1 + 114) % 31) + 1;
+  const goodFri = new Date(y, em, ed - 2);
+  const victoria = new Date(y, 4, 24); while (victoria.getDay() !== 1) victoria.setDate(victoria.getDate() - 1);
+  [nthMon(1, 3), goodFri, victoria, nthMon(7, 1), nthMon(8, 1), nthMon(9, 2)].forEach(d => H.add(ymd(d)));
+  [[0, 1], [6, 1], [8, 30], [10, 11], [11, 25], [11, 26]].forEach(([m, day]) => {
+    const d = new Date(y, m, day);
+    while (d.getDay() === 0 || d.getDay() === 6 || H.has(ymd(d))) d.setDate(d.getDate() + 1);
+    H.add(ymd(d));
+  });
+  return (bcHolidayCache[y] = H);
+}
+function isBizDay(d) { const w = d.getDay(); return w !== 0 && w !== 6 && !bcHolidays(d.getFullYear()).has(ymd(d)); }
+function billMonthDate(rp, y, m) {
+  const dim = new Date(y, m + 1, 0).getDate();
+  const N = Math.min(Math.max(1, Number(rp.day) || 1), dim);
+  const step = (d, by) => { while (!isBizDay(d)) d.setDate(d.getDate() + by); return ymd(d); };
+  switch (rp.rule) {
+    case 'dayBefore': return step(new Date(y, m, N), -1);
+    case 'dayAfter': return step(new Date(y, m, N), 1);
+    case 'firstBiz': return step(new Date(y, m, 1), 1);
+    case 'lastBiz': return step(new Date(y, m, dim), -1);
+    case 'nth': {
+      const wd = Number(rp.weekday) || 0, n = Number(rp.nth) || 1;
+      const d = n >= 5 ? new Date(y, m, dim) : new Date(y, m, 1);
+      while (d.getDay() !== wd) d.setDate(d.getDate() + (n >= 5 ? -1 : 1));
+      if (n < 5) d.setDate(d.getDate() + 7 * (n - 1));
+      return ymd(d);
+    }
+    default: return ymd(new Date(y, m, N));
+  }
+}
+function billRepeating(b) { return !!(b && b.repeat && b.repeat.every && b.repeat.every !== 'none'); }
+// The repeats of a bill that land between from and to (YYYY-MM-DD), → [{ key, date }].
+function billOccs(b, from, to) {
+  const out = [];
+  const skip = new Set(b.skip || []), over = b.over || {};
+  const add = (key, date) => {
+    if (skip.has(key)) return;
+    const d = (over[key] && over[key].date) || date;
+    if (d >= from && d <= to) out.push({ key, date: d });
+  };
+  if (!b.date) return out;
+  if (!billRepeating(b)) { add('once', b.date); return out; }
+  const rp = b.repeat, until = rp.until || '';
+  const lo = shiftYmd(from, -45), hi = shiftYmd(to, 45);   // moved ones and business-day shifts
+  if (rp.every === 'week' || rp.every === '2week') {
+    const stepDays = rp.every === 'week' ? 7 : 14;
+    const gap = Math.round((parseYmd(lo) - parseYmd(b.date)) / 864e5);
+    for (let k = Math.max(0, Math.floor(gap / stepDays)); k < 2000; k++) {
+      const d = shiftYmd(b.date, k * stepDays);
+      if (d > hi || (until && d > until)) break;
+      add(d, d);
+    }
+  } else if (rp.every === 'month') {
+    const s = parseYmd(b.date), l = parseYmd(lo);
+    let y = Math.max(s.getFullYear() * 12 + s.getMonth(), l.getFullYear() * 12 + l.getMonth());
+    for (let n = 0; n < 24; n++, y++) {
+      const yy = Math.floor(y / 12), mm = y % 12;
+      const d = billMonthDate(rp, yy, mm);
+      if (d > hi || (until && d > until)) break;
+      if (d < b.date) continue;
+      add(`${yy}-${String(mm + 1).padStart(2, '0')}`, d);
+    }
+  } else if (rp.every === 'year') {
+    const s = parseYmd(b.date);
+    for (let yy = Math.max(s.getFullYear(), parseYmd(lo).getFullYear()); yy <= parseYmd(hi).getFullYear(); yy++) {
+      const dim = new Date(yy, s.getMonth() + 1, 0).getDate();
+      const d = ymd(new Date(yy, s.getMonth(), Math.min(s.getDate(), dim)));
+      if (until && d > until) break;
+      if (d < b.date) continue;
+      add(String(yy), d);
+    }
+  }
+  return out;
+}
+// What a date shows: one entry per bill repeat on it, with this one's own changes applied.
+function calBillsFor(d) {
+  if (!canBills() || !showBillsOn()) return [];
+  const out = [];
+  Storage.listBills().forEach(b => billOccs(b, d, d).forEach(o => {
+    const v = { ...b, ...((b.over || {})[o.key] || {}), date: o.date };
+    out.push({ ...v, id: b.id, key: o.key, paid: !!(b.paid || {})[o.key] });
+  }));
+  return out.sort((x, y) => String(x.supplier || '').localeCompare(String(y.supplier || '')));
+}
 function billLabel(b, short) {
   const amt = Number(b.amount);
   const money = Number.isFinite(amt) && amt ? (short ? '$' + Math.round(amt).toLocaleString('en-CA') : invMoney(amt)) : '$';
@@ -2192,7 +2291,7 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
       ? ' ' + busy.ranges.map(([x, y]) => `${fmtClock(x)}–${fmtClock(y % 1440)}`).join(', ') : ''}</span></div>` : '';
     return `<div class="${classes.join(' ')}" data-date="${s}">
       <div class="cal-daynum">${d.getDate()}${headDots ? `<span class="cal-day-dots">${headDots}</span>` : ''}</div>${lines}${groupedLines}${bookedLine}${more}${bills.map(b =>
-        `<div class="cal-job ${shortPills ? 'cal-job-line' : 'cal-job-stacked'} cal-bill"><span class="cal-job-who">${escapeHtml(billLabel(b, shortPills))}</span></div>`).join('')}
+        `<div class="cal-job ${shortPills ? 'cal-job-line' : 'cal-job-stacked'} cal-bill${b.paid ? ' cal-bill-paid' : ''}"><span class="cal-job-who">${escapeHtml(billLabel(b, shortPills))}</span></div>`).join('')}
     </div>`;
 }
 
@@ -2748,7 +2847,7 @@ function renderCalendarDay() {
   const dayBills = calBillsFor(calSelectedDate);
   if (dayBills.length) {
     if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
-    untimedWrap.insertAdjacentHTML('beforeend', dayBills.map(b => `<div class="cal-untimed-bill cal-bill" data-bill="${escapeHtml(b.id)}">${escapeHtml(billLabel(b))}${b.note ? ` <span class="cal-bill-note">${escapeHtml(String(b.note).split('\n')[0].slice(0, 80))}</span>` : ''}</div>`).join(''));
+    untimedWrap.insertAdjacentHTML('beforeend', dayBills.map(b => `<div class="cal-untimed-bill cal-bill${b.paid ? ' cal-bill-paid' : ''}" data-bill="${escapeHtml(b.id)}" data-key="${escapeHtml(b.key)}" data-date="${escapeHtml(b.date)}">${b.paid ? '✓ ' : ''}${escapeHtml(billLabel(b))}${b.note ? ` <span class="cal-bill-note">${escapeHtml(String(b.note).split('\n')[0].slice(0, 80))}</span>` : ''}</div>`).join(''));
   }
   const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
@@ -3033,7 +3132,7 @@ function wireDayInteractions(canEdit) {
     el.addEventListener('click', () => openJobMenu(el.dataset.job));
   });
   document.querySelectorAll('#cal-day-untimed [data-bill]').forEach(el => {   // v2026.12.17-2120
-    el.addEventListener('click', () => openBillModal(el.dataset.bill));
+    el.addEventListener('click', () => openBillModal(el.dataset.bill, el.dataset.date, el.dataset.key));
   });
 
   dayLongPressCancels.clear();
@@ -4761,57 +4860,189 @@ async function deleteJobWithUndo(jobId) {
     if (calendarDayView && calendarDayView.classList.contains('active')) renderCalendarDay(); else renderCalendar();
   });
 });
-// The bill window (v2026.12.17-2120). ✕, a tap outside or Save all keep what's typed — nothing is lost by
-// closing; Delete removes it, with the bubble to undo.
-var billEditingId = null, billOpen = false;
-function openBillModal(id, date) {
+// The bill window (v2026.12.17-2120; repeats and Mark paid v2026.12.19-0922). ✕, a tap outside, Back and Save all
+// keep what's typed. On a repeating bill a change applies to JUST THIS ONE or ALL OF THEM: Save
+// asks (a small menu — a choice, not a confirm); ✕/outside/Back make it this one only and the
+// bubble offers "all of them" instead. Mark paid acts at once, with its bubble.
+var billOpen = false, billCtx = null;
+const $b = (id) => document.getElementById(id);
+function billRepeatForm() {
+  const every = $b('bill-repeat').value;
+  if (every === 'none') return { every: 'none' };
+  const r = { every, until: $b('bill-until').value || '' };
+  if (every === 'month') {
+    r.rule = $b('bill-rule').value;
+    r.day = Math.min(31, Math.max(1, parseInt($b('bill-day').value, 10) || parseYmd($b('bill-date').value || ymd(new Date())).getDate()));
+    r.nth = Number($b('bill-nth').value) || 1;
+    r.weekday = Number($b('bill-weekday').value) || 0;
+  }
+  return r;
+}
+function billReadForm() {
+  const raw = $b('bill-amount').value.replace(/[$,\s]/g, '');
+  return {
+    supplier: $b('bill-supplier').value.trim(),
+    amount: raw === '' ? '' : (Number.isFinite(parseFloat(raw)) ? Math.round(parseFloat(raw) * 100) / 100 : ''),
+    date: $b('bill-date').value || ymd(new Date()),
+    note: $b('bill-note').value.trim(),
+    repeat: billRepeatForm(),
+  };
+}
+function billSyncRepeatUI(prefill) {
+  const every = $b('bill-repeat').value;
+  const due = parseYmd($b('bill-date').value || ymd(new Date()));
+  $b('bill-month-rule').hidden = every !== 'month';
+  $b('bill-until-wrap').hidden = every === 'none';
+  if (every === 'month' && prefill) {
+    if (!$b('bill-day').value) $b('bill-day').value = due.getDate();
+    $b('bill-weekday').value = String(due.getDay());
+    $b('bill-nth').value = String(Math.min(5, Math.ceil(due.getDate() / 7)));
+  }
+  const rule = $b('bill-rule').value;
+  $b('bill-day-wrap').hidden = every !== 'month' || !['day', 'dayBefore', 'dayAfter'].includes(rule);
+  $b('bill-nth-wrap').hidden = every !== 'month' || rule !== 'nth';
+  // The next few dates, so a rule can be checked at a glance.
+  const next = $b('bill-next');
+  if (every === 'none') { next.textContent = ''; return; }
+  const start = $b('bill-date').value || ymd(new Date());
+  const occ = billOccs({ date: start, repeat: billRepeatForm() }, start, shiftYmd(start, 800)).slice(0, 4);
+  next.textContent = occ.length ? 'Next: ' + occ.map(o => parseYmd(o.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })).join(' · ') : '';
+}
+function openBillModal(id, date, key) {
   if (!canBills()) return;
-  const m = document.getElementById('bill-modal');
+  const m = $b('bill-modal');
   if (!m) return;
   const b = id ? Storage.getBill(id) : null;
-  billEditingId = b ? b.id : null;
-  document.getElementById('bill-modal-title').textContent = b ? 'Bill' : 'New bill';
-  document.getElementById('bill-supplier').value = b ? (b.supplier || '') : '';
-  document.getElementById('bill-amount').value = b && Number.isFinite(Number(b.amount)) && b.amount !== '' ? String(b.amount) : '';
-  document.getElementById('bill-date').value = b ? (b.date || '') : (date || ymd(new Date()));
-  document.getElementById('bill-note').value = b ? (b.note || '') : '';
-  document.getElementById('bill-delete').hidden = !b;
+  const k = b ? (key || (billRepeating(b) ? null : 'once')) : null;
+  const v = b ? { ...b, ...((k && (b.over || {})[k]) || {}), date: date || b.date } : null;
+  const rp = b && b.repeat ? b.repeat : { every: 'none' };
+  $b('bill-modal-title').textContent = b ? (billRepeating(b) ? 'Bill (repeats)' : 'Bill') : 'New bill';
+  $b('bill-supplier').value = v ? (v.supplier || '') : '';
+  $b('bill-amount').value = v && v.amount !== '' && v.amount !== undefined && Number.isFinite(Number(v.amount)) ? String(v.amount) : '';
+  $b('bill-date').value = v ? (v.date || '') : (date || ymd(new Date()));
+  $b('bill-note').value = v ? (v.note || '') : '';
+  $b('bill-repeat').value = rp.every || 'none';
+  $b('bill-until').value = rp.until || '';
+  $b('bill-rule').value = rp.rule || 'day';
+  $b('bill-day').value = rp.day ? String(rp.day) : '';
+  $b('bill-nth').value = String(rp.nth || 1);
+  $b('bill-weekday').value = String(rp.weekday || 0);
+  billSyncRepeatUI(!rp.rule);
+  billCtx = b ? { id: b.id, key: k, orig: billReadForm() } : { id: null };
+  $b('bill-delete').hidden = !b;
+  $b('bill-paid').hidden = !b || !k;
+  $b('bill-paid').textContent = b && k && (b.paid || {})[k] ? 'Mark unpaid' : 'Mark paid';
   billOpen = true;
   m.hidden = false;
   invGrowWatch(m);
-  if (!b) setTimeout(() => document.getElementById('bill-supplier').focus(), 50);
+  if (!b) setTimeout(() => $b('bill-supplier').focus(), 50);
 }
-function billCloseSaving() {
-  const m = document.getElementById('bill-modal');
+// The two ways a change lands, worked out from the bill as it was (prev).
+function billApplyOne(prev, f, ctx) {
+  const o = {};
+  ['supplier', 'amount', 'note', 'date'].forEach(x => { if (f[x] !== ctx.orig[x]) o[x] = f[x]; });
+  const over = { ...(prev.over || {}) };
+  over[ctx.key] = { ...(over[ctx.key] || {}), ...o };
+  return { ...prev, over };
+}
+function billApplyAll(prev, f, ctx) {
+  const next = { ...prev, supplier: f.supplier, amount: f.amount, note: f.note, repeat: f.repeat };
+  if (f.date !== ctx.orig.date) next.date = shiftYmd(prev.date, Math.round((parseYmd(f.date) - parseYmd(ctx.orig.date)) / 864e5));
+  // This one's own changes to the same boxes give way to the new values for all.
+  const over = { ...(prev.over || {}) };
+  if (over[ctx.key]) {
+    const keep = { ...over[ctx.key] };
+    ['supplier', 'amount', 'note', 'date'].forEach(x => { if (f[x] !== ctx.orig[x]) delete keep[x]; });
+    if (Object.keys(keep).length) over[ctx.key] = keep; else delete over[ctx.key];
+  }
+  next.over = over;
+  return next;
+}
+// A small choice menu by a button (a ONE MENU AT A TIME menu: a tap outside only closes it).
+function showChoiceMenu(anchor, items) {
+  let m = $b('choice-menu');
+  if (!m) { m = document.createElement('div'); m.id = 'choice-menu'; m.className = 'editor-more-dropdown choice-menu'; m.hidden = true; document.body.appendChild(m); }
+  m.innerHTML = items.map((it, i) => `<button type="button" class="editor-more-item${it.danger ? ' danger-item' : ''}" data-i="${i}">${escapeHtml(it.label)}</button>`).join('');
+  const r = anchor.getBoundingClientRect();
+  m.style.top = Math.max(8, r.top - 8 - 44 * items.length) + 'px';
+  m.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
+  m.hidden = false;
+  m.onclick = (e) => { const b = e.target.closest('[data-i]'); if (!b) return; m.hidden = true; items[+b.dataset.i].fn(); };
+}
+function billHide() { billOpen = false; const m = $b('bill-modal'); if (m) m.hidden = true; }
+function billCloseSaving(via) {
+  const m = $b('bill-modal');
   if (!m || !billOpen) return;
-  billOpen = false;
-  const supplier = document.getElementById('bill-supplier').value.trim();
-  const raw = document.getElementById('bill-amount').value.replace(/[$,\s]/g, '');
-  const amount = raw === '' ? '' : (Number.isFinite(parseFloat(raw)) ? Math.round(parseFloat(raw) * 100) / 100 : '');
-  const date = document.getElementById('bill-date').value || ymd(new Date());
-  const note = document.getElementById('bill-note').value.trim();
-  m.hidden = true;
-  if (!supplier && amount === '' && !note) return;   // nothing typed
-  const prev = billEditingId ? Storage.getBill(billEditingId) : null;
-  Storage.saveBill({ ...(prev || {}), id: billEditingId || undefined, supplier, amount, date, note });
-  billEditingId = null;
+  const f = billReadForm(), ctx = billCtx || { id: null };
+  if (!ctx.id) {
+    billHide();
+    if (!f.supplier && f.amount === '' && !f.note) return;   // nothing typed
+    Storage.saveBill({ supplier: f.supplier, amount: f.amount, date: f.date, note: f.note, repeat: f.repeat });
+    return;
+  }
+  const prev = Storage.getBill(ctx.id);
+  if (!prev) { billHide(); return; }
+  const changed = ['supplier', 'amount', 'note', 'date'].some(x => f[x] !== ctx.orig[x]) || JSON.stringify(f.repeat) !== JSON.stringify(ctx.orig.repeat);
+  if (!changed) { billHide(); return; }
+  const copy = JSON.parse(JSON.stringify(prev));
+  if (!billRepeating(prev) || !ctx.key) {
+    billHide();
+    Storage.saveBill({ ...prev, supplier: f.supplier, amount: f.amount, date: f.date, note: f.note, repeat: f.repeat });
+    return;
+  }
+  if (via === 'save') {
+    showChoiceMenu($b('bill-save'), [
+      { label: 'Just this one', fn: () => { billHide(); Storage.saveBill(billApplyOne(prev, f, ctx)); showActionToast('Changed this one — tap to undo', () => Storage.saveBill(copy)); } },
+      { label: 'All of them', fn: () => { billHide(); Storage.saveBill(billApplyAll(prev, f, ctx)); showActionToast('Changed all of them — tap to undo', () => Storage.saveBill(copy)); } },
+    ]);
+    return;
+  }
+  billHide();
+  Storage.saveBill(billApplyOne(prev, f, ctx));
+  showActionToast('Changed this one only — tap to change all of them', () => Storage.saveBill(billApplyAll(copy, f, ctx)));
 }
 (() => {
-  const m = document.getElementById('bill-modal');
+  const m = $b('bill-modal');
   if (!m) return;
-  document.getElementById('bill-close').addEventListener('click', billCloseSaving);
-  document.getElementById('bill-save').addEventListener('click', billCloseSaving);
-  m.addEventListener('click', (e) => { if (e.target === m) billCloseSaving(); });
+  $b('bill-close').addEventListener('click', () => billCloseSaving('close'));
+  $b('bill-save').addEventListener('click', () => billCloseSaving('save'));
+  m.addEventListener('click', (e) => { if (e.target === m) billCloseSaving('close'); });
   // Back closes the window too (the modal history handling) — keep what was typed then as well.
-  new MutationObserver(() => { if (m.hidden && billOpen) billCloseSaving(); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
-  document.getElementById('bill-delete').addEventListener('click', () => {
-    const gone = billEditingId ? Storage.getBill(billEditingId) : null;
-    billOpen = false;
-    m.hidden = true;
-    billEditingId = null;
-    if (!gone) return;
-    Storage.deleteBill(gone.id);
-    showActionToast('Bill deleted — tap to undo', () => Storage.saveBill({ ...gone }));
+  new MutationObserver(() => { if (m.hidden && billOpen) billCloseSaving('close'); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+  ['bill-repeat', 'bill-rule', 'bill-day', 'bill-nth', 'bill-weekday', 'bill-until', 'bill-date'].forEach(id => {
+    const el = $b(id);
+    if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => billSyncRepeatUI(id === 'bill-repeat'));
+  });
+  $b('bill-paid').addEventListener('click', () => {
+    const ctx = billCtx;
+    const b = ctx && ctx.id ? Storage.getBill(ctx.id) : null;
+    if (!b || !ctx.key) return;
+    const copy = JSON.parse(JSON.stringify(b));
+    const paid = { ...(b.paid || {}) };
+    const nowPaid = !paid[ctx.key];
+    if (nowPaid) paid[ctx.key] = ymd(new Date()); else delete paid[ctx.key];
+    Storage.saveBill({ ...b, paid });
+    $b('bill-paid').textContent = nowPaid ? 'Mark unpaid' : 'Mark paid';
+    showActionToast(nowPaid ? 'Marked paid — tap to undo' : 'Marked unpaid — tap to undo', () => {
+      Storage.saveBill(copy);
+      if (billOpen && billCtx && billCtx.id === copy.id) $b('bill-paid').textContent = (copy.paid || {})[ctx.key] ? 'Mark unpaid' : 'Mark paid';
+    });
+  });
+  $b('bill-delete').addEventListener('click', () => {
+    const ctx = billCtx;
+    const gone = ctx && ctx.id ? Storage.getBill(ctx.id) : null;
+    if (!gone) { billHide(); return; }
+    const copy = JSON.parse(JSON.stringify(gone));
+    const all = () => { billHide(); Storage.deleteBill(gone.id); showActionToast('Bill deleted — tap to undo', () => Storage.saveBill(copy)); };
+    if (!billRepeating(gone) || !ctx.key) { all(); return; }
+    showChoiceMenu($b('bill-delete'), [
+      { label: 'Just this one', danger: true, fn: () => {
+        billHide();
+        Storage.saveBill({ ...gone, skip: [...new Set([...(gone.skip || []), ctx.key])] });
+        showActionToast('This one deleted — tap to undo', () => Storage.saveBill(copy));
+      } },
+      { label: 'All of them', danger: true, fn: all },
+    ]);
   });
 })();
 
@@ -11427,7 +11658,8 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
   // screen; never scroll past the box's end; keep the line two lines above the keyboard,
   // checking again once the keyboard has opened and the box has grown.
   const follow = (el) => {
-    if (z <= 1 || !el || !pan.contains(el) || document.activeElement !== el) return;
+    if (!el || !pan.contains(el) || document.activeElement !== el) return;
+    if (z <= 1 && pan.scrollWidth <= pan.clientWidth + 1) return;   // nothing off to the side (v2026.12.19-0922)
     if (el.tagName !== 'TEXTAREA' && !(el.tagName === 'INPUT' && /^(text|search|email|tel|url|)$/i.test(el.getAttribute('type') || ''))) return;
     let pos; try { pos = el.selectionEnd; } catch (err) { return; }
     if (pos == null) return;
@@ -11464,6 +11696,23 @@ function setupMagnify(pan, { max = 4, min = 0.2, keepWidth = false, scroller = n
     clearTimeout(followLater);
     followLater = setTimeout(() => follow(t), 350);   // after the keyboard opens / the box grows
   };
+  // v2026.12.19-0922: also whenever the cursor moves, and a light check five times a second while a box
+  // here has it — in a box "+ Item" had just put the cursor in, the typing signals alone
+  // weren't enough (Davor could repeat it; tapping out and back in fixed it).
+  let lastAt = null;
+  document.addEventListener('selectionchange', () => {
+    const t = document.activeElement;
+    if (t && pan.contains(t)) { cancelAnimationFrame(followRaf); followRaf = requestAnimationFrame(() => follow(t)); }
+  });
+  setInterval(() => {
+    const t = document.activeElement;
+    if (!t || !pan.contains(t) || !/^(TEXTAREA|INPUT)$/.test(t.tagName)) { lastAt = null; return; }
+    if (z <= 1 && pan.scrollWidth <= pan.clientWidth + 1) return;
+    let at; try { at = t.selectionEnd + ':' + t.value.length; } catch (err) { return; }
+    if (lastAt && lastAt.el === t && lastAt.at === at) return;   // the cursor hasn't moved: leave the screen where you put it
+    lastAt = { el: t, at };
+    follow(t);
+  }, 200);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => {
     const t = document.activeElement;
     if (t && pan.contains(t)) { cancelAnimationFrame(followRaf); followRaf = requestAnimationFrame(() => follow(t)); }
@@ -17889,7 +18138,7 @@ function tutorialSteps(part) {
         setup: () => goMonth(),
         target: () => document.getElementById('cal-fab'),
         text: (isAdminRole() ? 'The + also adds a bill (New bill)' : 'The + adds a bill')
-          + ' — who it’s to, how much and when it’s due. Bills show in red under Any time on their day, and as a red line in the month; ⋯ › Show bills turns them off and on. Only admins and bookkeepers ever see them.',
+          + ' — who it’s to, how much and when it’s due, and whether it repeats (weekly, every 2 weeks, monthly — even “the business day before the 20th” — or yearly). Bills show in red under Any time on their day and as a red line in the month; tap one to change it or Mark paid, and a paid one turns grey. ⋯ › Show bills turns them off and on. Only admins and bookkeepers ever see them.',
       },
       {
         // THE STEP THIS TOUR WAS MISSING. The Hours chart is built entirely

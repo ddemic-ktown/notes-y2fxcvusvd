@@ -1423,9 +1423,31 @@
         <label class="inv-field"><span class="inv-lab">Amount</span><input id="bill-amount" class="inv-input" inputmode="decimal" placeholder="$0.00" autocomplete="off" /></label>
         <label class="inv-field"><span class="inv-lab">Due</span><input id="bill-date" class="inv-input" type="date" /></label>
         <label class="inv-field"><span class="inv-lab">Note</span><textarea id="bill-note" class="inv-input inv-grow" rows="2"></textarea></label>
+        <!-- v2026.12.19-0922: repeats -->
+        <label class="inv-field"><span class="inv-lab">Repeats</span><select id="bill-repeat" class="inv-input">
+          <option value="none">Never</option><option value="week">Weekly</option><option value="2week">Every 2 weeks</option>
+          <option value="month">Monthly</option><option value="year">Yearly</option></select></label>
+        <div id="bill-month-rule" class="bill-rule" hidden>
+          <label class="inv-field"><span class="inv-lab">Which day</span><select id="bill-rule" class="inv-input">
+            <option value="day">On a day of the month</option>
+            <option value="dayBefore">On a day, or the business day before</option>
+            <option value="dayAfter">On a day, or the business day after</option>
+            <option value="firstBiz">First business day</option>
+            <option value="lastBiz">Last business day</option>
+            <option value="nth">A weekday, like the 2nd Tuesday</option></select></label>
+          <label class="inv-field" id="bill-day-wrap"><span class="inv-lab">Day of the month</span><input id="bill-day" class="inv-input" type="number" inputmode="numeric" min="1" max="31" /></label>
+          <div id="bill-nth-wrap" class="bill-nth" hidden>
+            <select id="bill-nth" class="inv-input"><option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option><option value="4">4th</option><option value="5">Last</option></select>
+            <select id="bill-weekday" class="inv-input"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select>
+          </div>
+        </div>
+        <label class="inv-field" id="bill-until-wrap" hidden><span class="inv-lab">Until (optional)</span><input id="bill-until" class="inv-input" type="date" /></label>
+        <p id="bill-next" class="muted setting-hint"></p>
+        <p class="muted setting-hint">Business days skip weekends and BC bank holidays.</p>
       </div>
       <div class="modal-actions">
         <button id="bill-delete" class="secondary" type="button" hidden>Delete</button>
+        <button id="bill-paid" class="secondary" type="button" hidden>Mark paid</button>
         <button id="bill-save" class="primary" type="button">Save</button>
       </div>
     </div>
