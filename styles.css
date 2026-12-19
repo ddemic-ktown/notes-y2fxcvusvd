@@ -4252,3 +4252,10 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 /* v2026.12.19-1120: suggested hours */
 .jh-h.jh-sugg::placeholder { color: var(--ink-soft); opacity: 0.7; font-style: italic; }
 .jh-accept { border: 1px solid var(--job-ok); color: var(--job-ok); background: none; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+/* v2026.12.19-1125: Booking | Hours & notes switch, top of both pages */
+.job-switch { display: flex; border: 1px solid var(--accent); border-radius: 999px; overflow: hidden; margin: 2px 0 10px; }
+.job-switch[hidden] { display: none; }
+.job-switch > button { flex: 1; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 7px 10px; cursor: pointer; }
+.job-switch > button.on { background: var(--accent); color: #fff; cursor: default; opacity: 1; }
+.job-switch > button:disabled:not(.on) { color: var(--ink-soft); opacity: 0.55; cursor: default; }

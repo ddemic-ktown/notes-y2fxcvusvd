@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.19-1125', 'Booking and Hours & notes: one switch at the top of both pages, in the same place'],
   ['v2026.12.19-1120', 'Hours & notes: the job’s length is a greyed suggestion that counts only once accepted (✓, −/+ or typing); Use job length for everyone'],
   ['v2026.12.19-1046', 'Jobs: a Booking page and an Hours & notes page (− and +, filled in from the job length, Enter moves on, Confirm); employees enter their own hours and note; clearer hours history; red dot on past jobs missing hours; new jobs start at a default time or after the day’s last job'],
   ['v2026.12.19-0922', 'Bills: Mark paid, and repeats (weekly, every 2 weeks, monthly with business-day rules, yearly); changing or deleting a repeat asks just this one or all; typing on a zoomed or wide screen follows the cursor even in a box + Item just added'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.10.28-2315', 'Settings › Members: Shared notes button per employee/customer — lists what is shared with them (notes and price table), open or unshare from there'],
   ['v2026.10.28-2312', 'Calendar for employees: the address is the heading, the customer name is smaller and grey underneath'],
   ['v2026.10.28-2308', 'Job editor: tapping an hours or other typing field scrolls it into view above Save/Cancel once the keyboard is up'],
-  ['v2026.10.28-2305', 'Calendar: new Settings › Calendar swipe › Scroll — months scroll continuously, the month at the top is outlined and named'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -4231,7 +4231,7 @@ function openJobModal(jobId, dateStr, opts = {}) {
   // Duplicate only makes sense for a job that exists — a new one isn't saved yet.
   const dupBtn = document.getElementById('job-duplicate');
   if (dupBtn) dupBtn.hidden = !job;
-  { const th = document.getElementById('job-to-hours'); if (th) th.hidden = !job || !!job.noWork; }   // v2026.12.19-1046
+  { const th = document.getElementById('job-switch-to-hours'); if (th) th.disabled = !job || !!job.noWork; }   // greyed until saved (v2026.12.19-1125)
   const noWorkBox = document.getElementById('job-nowork');
   if (noWorkBox) noWorkBox.checked = !!(job && job.noWork);
   applyNoWorkState();
@@ -6015,7 +6015,7 @@ function openJobHours(jobId) {
     shortDate(j.date) + (sp ? ` · ${fmtClock(sp.start)}–${fmtClock(sp.trueEnd % 1440)}` : ''),
     calAddrFirst(j) ? jobTitle(j) : (j.address || ''),
   ].filter(Boolean).join(' · ');
-  document.getElementById('jh-booking').hidden = role !== 'admin';
+  document.getElementById('jh-switch').hidden = role !== 'admin';   // only admins open Booking (v2026.12.19-1125)
   const len = jobLenHours(j), come = jobDayHasCome(j) || (j.date && j.date <= ymd(new Date()));
   if (role === 'employee') {
     const uid = Storage.getUid();
@@ -6235,7 +6235,7 @@ function openMyHoursHistory(jobId) {
 // Redraw the lines without losing what's typed in the description.
 function jhKeepTyping(fn) { const d = document.getElementById('jh-desc'); const v = d ? d.value : null; fn(); if (d && v !== null) d.value = v; }
 // From Booking to Hours & notes (v2026.12.19-1046): saves the booking first, the same as Save.
-{ const b = document.getElementById('job-to-hours');
+{ const b = document.getElementById('job-switch-to-hours');
   if (b) b.addEventListener('click', () => {
     const id = jobEditingId;
     const save = document.getElementById('job-save');
@@ -18491,7 +18491,7 @@ function tutorialSteps(part) {
           return true;
         },
         target: () => document.getElementById('job-crew-add-btn'),
-        text: 'This is the job’s Booking page: customer, when, and who’s going. “+ Add employee” puts someone on the job — one tap opens the list. The hours they work go on the job’s other page, Hours & notes (tap the job, or “Hours & notes →” here).',
+        text: 'This is the job’s Booking page: customer, when, and who’s going. “+ Add employee” puts someone on the job — one tap opens the list. The hours they work go on the job’s other page, Hours & notes (the switch at the top).',
       },
       {
         // The crew is a LIST, so the same person can be on a job twice. This is
@@ -18501,8 +18501,8 @@ function tutorialSteps(part) {
         screen: 'calendar',
         group: 'jobhours',
         requires: () => canEditJobs() && Storage.listJobs().length > 0,
-        target: () => document.getElementById('job-to-hours'),
-        text: 'Hours & notes → saves the booking and opens the job’s hours page. You can add the same person twice — six hours billable on one line, two not on the next.',
+        target: () => document.querySelector('#job-modal .job-switch'),
+        text: 'A job has two pages, switched here at the top of both: Booking, and Hours & notes. Switching saves the booking first. You can add the same person twice — six hours billable on one line, two not on the next.',
       },
       {
         screen: 'calendar',

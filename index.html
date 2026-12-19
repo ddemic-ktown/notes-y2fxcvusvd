@@ -392,6 +392,8 @@
         <h2 class="modal-title" id="job-modal-title">New job</h2>
         <button id="job-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
+      <!-- v2026.12.19-1125: the same switch, in the same place, on both pages -->
+      <div class="job-switch" role="tablist"><button type="button" class="on" aria-selected="true" disabled>Booking</button><button id="job-switch-to-hours" type="button">Hours &amp; notes</button></div>
       <!-- v2026.12.12-1108: Date moved under When; No work stays here, since it changes the whole sheet -->
       <div class="job-nowork-row">
         <label class="setting-check job-nowork-check">
@@ -452,8 +454,7 @@
       <div class="job-crew-add">
         <button id="job-crew-add-btn" class="secondary setting-wide-btn" type="button">+ &nbsp;Add employee</button>
       </div>
-      <!-- v2026.12.19-1046: hours, billable and line notes live on Hours & notes now -->
-      <button id="job-to-hours" class="inv-link job-to-hours" type="button" hidden>Hours &amp; notes →</button>
+
       <h4 class="setting-sub-title job-sec"><label for="job-desc">Job note</label></h4>
       <textarea id="job-desc" class="csv-textarea" rows="2" placeholder="Optional"></textarea>
       <div class="setting-btn-col job-extra-btns">
@@ -619,8 +620,8 @@
         <h2 class="modal-title" id="jh-title">Hours &amp; notes</h2>
         <button id="jh-close" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
+      <div id="jh-switch" class="job-switch" role="tablist"><button id="jh-booking" type="button">Booking</button><button type="button" class="on" aria-selected="true" disabled>Hours &amp; notes</button></div>
       <p id="jh-sub" class="modal-hint"></p>
-      <button id="jh-booking" class="inv-link" type="button">← Booking</button>
       <div id="jh-crew" class="jh-crew"></div>
       <div class="jh-btns">
         <button id="jh-same" class="secondary" type="button">Same hours for everyone</button>
