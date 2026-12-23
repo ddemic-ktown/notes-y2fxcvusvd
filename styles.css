@@ -61,7 +61,7 @@ body.dark-mode .note-card.keyword-card { background: #0f2a1e; border-color: #065
   border-radius: var(--radius);
   padding: 10px 14px;
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   cursor: pointer;
 }
 .secondary:hover { border-color: var(--accent); color: var(--accent); }
@@ -77,7 +77,7 @@ body.dark-mode .note-card.keyword-card { background: #0f2a1e; border-color: #065
   border-radius: var(--radius);
   padding: 10px 14px;
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -88,7 +88,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: calc(16px * var(--ts, 1))/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
   /* Kill the browser's pull-to-refresh. Screens like the calendar month grid
      don't scroll, so a vertical drag reached the browser and reloaded the app
@@ -140,7 +140,7 @@ body.hours-open {
 
 /* Boot splash — borrows .signin-card so it matches the "Signing you in…" card */
 #boot-view.active { display: flex; align-items: center; justify-content: center; padding: 20px; }
-.boot-update-note { margin-top: 10px !important; font-size: 13px; }
+.boot-update-note { margin-top: 10px !important; font-size: calc(13px * var(--ts, 1)); }
 
 /* Sign-in screen */
 #signin-view.active { display: flex; align-items: center; justify-content: center; padding: 20px; }
@@ -154,7 +154,7 @@ body.hours-open {
   box-shadow: var(--shadow);
   text-align: center;
 }
-.signin-card h1 { margin: 0 0 8px; font-size: 22px; }
+.signin-card h1 { margin: 0 0 8px; font-size: calc(22px * var(--ts, 1)); }
 .signin-card p { color: var(--ink-soft); margin: 0 0 18px; }
 .signin-card button.primary {
   background: var(--accent);
@@ -162,13 +162,13 @@ body.hours-open {
   border: 0;
   border-radius: var(--radius);
   padding: 11px 16px;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   width: 100%;
 }
-.signin-error { color: var(--danger); font-size: 13px; margin-top: 12px !important; min-height: 1em; }
-.signin-message { color: var(--ink-soft); font-size: 13px; margin: 12px 0 0 !important; min-height: 1em; }
+.signin-error { color: var(--danger); font-size: calc(13px * var(--ts, 1)); margin-top: 12px !important; min-height: 1em; }
+.signin-message { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); margin: 12px 0 0 !important; min-height: 1em; }
 .signin-input {
   width: 100%;
   box-sizing: border-box;
@@ -180,7 +180,7 @@ body.hours-open {
   /* 16px minimum prevents iOS Safari auto-zoom on focus — the job sheet's
      date, start, end and hours fields are all .signin-input, and the zoom is
      what made them look misaligned. (v2026.09.21-2226) */
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   margin-bottom: 10px;
 }
 .signin-card button.secondary {
@@ -189,7 +189,7 @@ body.hours-open {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 11px 16px;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   width: 100%;
@@ -200,7 +200,7 @@ body.hours-open {
   background: none;
   border: 0;
   color: var(--accent);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   cursor: pointer;
   padding: 8px 0 0;
   text-decoration: underline;
@@ -210,7 +210,7 @@ body.hours-open {
   align-items: center;
   gap: 10px;
   color: var(--ink-soft);
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   margin: 14px 0 10px;
 }
 .signin-divider::before, .signin-divider::after {
@@ -225,7 +225,7 @@ body.hours-open {
   background: var(--danger);
   color: #fff;
   padding: 12px 16px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
 }
 .init-error-banner p { margin: 0 0 8px; }
 .init-error-actions { display: flex; gap: 8px; }
@@ -235,7 +235,7 @@ body.hours-open {
   border: 1px solid rgba(255,255,255,0.5);
   border-radius: var(--radius);
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -258,7 +258,7 @@ body.hours-open {
   background: none;
   border: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 600;
   text-transform: none;
   letter-spacing: normal;
@@ -282,11 +282,11 @@ body.hours-open {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
-.files-local-note { color: var(--ink-soft); font-size: 11px; margin: 6px 0 0; }
+.files-local-note { color: var(--ink-soft); font-size: calc(11px * var(--ts, 1)); margin: 6px 0 0; }
 
 /* Full-screen file gallery */
 .file-gallery-view {
@@ -310,7 +310,7 @@ body.hours-open {
   color: var(--ink-soft);
   border: 0;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -341,7 +341,7 @@ body.hours-open {
   border: 0;
   background: none;
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   cursor: default;
 }
 .gallery-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -353,9 +353,9 @@ body.hours-open {
   gap: 6px;
   padding: 8px;
 }
-.gallery-tile-doc .file-icon { font-size: 32px; }
+.gallery-tile-doc .file-icon { font-size: calc(32px * var(--ts, 1)); }
 .gallery-tile-doc .file-name {
-  font-size: 11px;
+  font-size: calc(11px * var(--ts, 1));
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -371,7 +371,7 @@ body.hours-open {
   border-radius: 50%;
   background: rgba(0,0,0,0.55);
   color: #fff;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -452,7 +452,7 @@ body.hours-open {
   padding: 4px 6px;
   /* 16px minimum — iOS auto-zoom; this is the per-person hours box on the job
      sheet. (v2026.09.21-2226) */
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   text-align: right;
 }
 .employee-type-select, #employee-type-input {
@@ -461,12 +461,12 @@ body.hours-open {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 4px 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
 }
 
 .iif-range-row { display: flex; gap: 10px; margin: 4px 0 10px; flex-wrap: wrap; }
 .iif-range-label {
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   color: var(--ink-soft);
   display: flex;
   align-items: center;
@@ -486,7 +486,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
 }
 
 .search-hit-flash {
@@ -501,7 +501,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   display: inline-block;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 11px;
+  font-size: calc(11px * var(--ts, 1));
   font-weight: 600;
   border-radius: 999px;
   padding: 1px 8px;
@@ -521,7 +521,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border: none;
   background: none;
   color: var(--accent);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   padding: 4px 6px;
@@ -542,7 +542,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 }
 .contact-btn {
   text-decoration: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   color: var(--accent);
   border: 1px solid var(--line);
@@ -552,7 +552,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   white-space: nowrap;
 }
 .contact-btn:active { opacity: 0.7; }
-.contact-value { font-size: 12px; color: var(--ink-soft); margin-right: 4px; }
+.contact-value { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); margin-right: 4px; }
 
 /* Customers + Price Table side by side at the top of the home screen */
 .nav-card-row { display: flex; gap: 8px; align-items: stretch; }
@@ -591,7 +591,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   background: none;
   color: var(--ink-soft);
   font-family: inherit;
-  font-size: 11px;
+  font-size: calc(11px * var(--ts, 1));
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -603,7 +603,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* The month/day you are ON, sat between the two cues. Full-strength ink and a
    size up, so the destinations either side read as destinations. */
 .cal-cue-current {
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-weight: 800;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -623,7 +623,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
    line, and one long customer name then widened all seven columns past a phone screen. */
 .cal-headrow, .cal-cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .cal-head {
-  text-align: center; font-size: 11px; font-weight: 700; color: var(--ink-soft);
+  text-align: center; font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: var(--ink-soft);
   text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 0;
 }
 .cal-cells { flex: 1; min-height: 0; grid-auto-rows: minmax(64px, 1fr); overflow-y: auto; overscroll-behavior-y: contain; }
@@ -641,14 +641,14 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .cal-cell.cal-empty { background: var(--bg); }          /* nobody scheduled */
 .cal-cell.cal-other { opacity: 0.45; }                   /* spill from next/prev month */
 .cal-cell.cal-today { border-color: var(--accent); border-width: 2px; }
-.cal-daynum { font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+.cal-daynum { font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: var(--ink-soft); }
 .cal-cell.cal-today .cal-daynum { color: var(--accent); }
 .cal-job { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
 /* No `color` here on purpose: the employee's colour is now arbitrary (Settings
    → Time Logger has a picker), so white text is not always readable. Each chip
    sets its own via chipStyle() / employeeTextColour(). */
 .cal-chip {
-  font-size: 9px; font-weight: 700; line-height: 1.4;
+  font-size: calc(9px * var(--ts, 1)); font-weight: 700; line-height: 1.4;
   padding: 1px 5px; border-radius: 999px; white-space: nowrap;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
@@ -659,7 +659,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
    of them lines up — ragged pills of one character each read as noise. */
 .cal-chip-initial {
   min-width: 15px; padding: 1px 0; text-align: center;
-  font-size: 10px; letter-spacing: 0;
+  font-size: calc(10px * var(--ts, 1)); letter-spacing: 0;
 }
 
 /* WEEK VIEW — same seven columns, one row. The cells stop being thumbnails and
@@ -703,7 +703,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   .cal-mblock { border-width: 5px; }
   .cal-cell.cal-today { border-width: 5px; }
 }
-.cal-mtitle { font-size: 14px; font-weight: 700; color: var(--ink); padding: 4px 4px 6px; }
+.cal-mtitle { font-size: calc(14px * var(--ts, 1)); font-weight: 700; color: var(--ink); padding: 4px 4px 6px; }
 .cal-mblock-active .cal-mtitle { color: var(--accent); }
 .cal-scroll .cal-cells { flex: none; overflow: visible; grid-auto-rows: minmax(84px, auto); }
 /* A week row is as tall as its busiest day (v2026.10.28-2322), but one day may only take
@@ -715,7 +715,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   .cal-scroll .cal-cell { max-height: none; overflow: hidden; }
 }
 .cal-cell.cal-blank { background: transparent; border-color: transparent; cursor: default; }
-.cal-job-who { font-size: 10px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-job-who { font-size: calc(10px * var(--ts, 1)); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Desktop grid: one entry per job, customer on its own line with the crew
    underneath. `column` is the whole difference from the phone's single row —
    .cal-job is a flex container either way. A small left border keeps two jobs
@@ -729,21 +729,21 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* Job note, one clamped line under the crew. Softer than the customer so the
    entry still reads top-down: who, then who's going, then the detail. */
 .cal-job-note {
-  font-size: 10px; color: var(--ink-soft);
+  font-size: calc(10px * var(--ts, 1)); color: var(--ink-soft);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.cal-more { font-size: 10px; color: var(--ink-soft); font-weight: 600; }
+.cal-more { font-size: calc(10px * var(--ts, 1)); color: var(--ink-soft); font-weight: 600; }
 /* Phone month view (v2026.11.27-0229): text at half size — pinch in to read it. */
 @media (max-width: 430px) {
-  #calendar-view .cal-daynum { font-size: 6px; }
-  #calendar-view .cal-job-who { font-size: 5px; }
-  #calendar-view .cal-more { font-size: 5px; }
-  #calendar-view .cal-chip { font-size: 5px; padding: 0 2px; }
-  #calendar-view .cal-chip-initial { min-width: 8px; padding: 0; font-size: 5px; }
+  #calendar-view .cal-daynum { font-size: calc(6px * var(--ts, 1)); }
+  #calendar-view .cal-job-who { font-size: calc(5px * var(--ts, 1)); }
+  #calendar-view .cal-more { font-size: calc(5px * var(--ts, 1)); }
+  #calendar-view .cal-chip { font-size: calc(5px * var(--ts, 1)); padding: 0 2px; }
+  #calendar-view .cal-chip-initial { min-width: 8px; padding: 0; font-size: calc(5px * var(--ts, 1)); }
   #calendar-view .cal-day-dots { gap: 1px; margin-left: 2px; }
 }
 .cal-day-card .cal-day-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-.cal-day-card .cal-chip { font-size: 11px; padding: 2px 8px; }
+.cal-day-card .cal-chip { font-size: calc(11px * var(--ts, 1)); padding: 2px 8px; }
 
 /* Day timeline — hour rail on the left, jobs as positioned blocks */
 .cal-day-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -753,14 +753,14 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
-.cal-untimed-label { margin: 0 0 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.cal-untimed-label { margin: 0 0 4px; font-size: calc(11px * var(--ts, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
 .cal-untimed-job {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding: 6px 8px; margin-bottom: 4px; font-size: 14px;
+  padding: 6px 8px; margin-bottom: 4px; font-size: calc(14px * var(--ts, 1));
   background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
   cursor: pointer;
 }
-.cal-block-addr { font-size: 10px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-block-addr { font-size: calc(10px * var(--ts, 1)); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cal-day-scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 /* Day hours (v2026.12.04-2336): under the timeline. Room on the right for the +. */
@@ -770,9 +770,9 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border-top: 1px solid var(--line); background: var(--surface);
 }
 .cal-day-hours .cal-untimed-label { margin: 0 0 4px; }
-.cal-day-hours-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: 14px; }
-.cal-day-hours-row .cal-chip { font-size: 12px; padding: 2px 8px; }
-.cal-day-hours-split { color: var(--ink-soft); font-size: 12px; }
+.cal-day-hours-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; font-size: calc(14px * var(--ts, 1)); }
+.cal-day-hours-row .cal-chip { font-size: calc(12px * var(--ts, 1)); padding: 2px 8px; }
+.cal-day-hours-split { color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); }
 /* v2026.11.25-2104: two fingers zoom the TIMELINE here, not the page. */
 .cal-day-scroll { touch-action: pan-x pan-y; }
 /* (v2026.11.27-0540) The rest of the day view screen — header, toolbar, day cues — no page
@@ -809,7 +809,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .zoom-list .note-card .note-title { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 #customers-list .note-card .note-preview { display: block; -webkit-line-clamp: unset; line-clamp: none; }
 .zoom-list .note-card .note-date {
-  font-size: calc(12px * (0.67 + 0.33 * var(--list-zoom, 1)) / var(--list-zoom, 1));
+  font-size: calc((12px * (0.67 + 0.33 * var(--list-zoom, 1)) / var(--list-zoom, 1)) * var(--ts, 1));
 }
 .zoom-list.zoom-list-big .note-card .note-head { flex-direction: column; align-items: flex-start; gap: 2px; }
 .cal-timeline { position: relative; }
@@ -819,7 +819,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 }
 .cal-hour-label {
   position: absolute; top: -7px; left: 4px; width: 44px;
-  font-size: 11px; color: var(--ink-soft); background: var(--bg); padding-right: 4px;
+  font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); background: var(--bg); padding-right: 4px;
 }
 .cal-block {
   position: absolute;
@@ -848,28 +848,28 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .cal-timeline.cal-lifting .cal-block:not(.cal-block-dragging) { opacity: 0.35; transition: opacity 0.15s; }
 .cal-live-time {
   position: absolute; z-index: 60; pointer-events: none; white-space: nowrap;
-  font-size: 11px; font-weight: 700; line-height: 1.5; padding: 1px 7px; border-radius: 999px;
+  font-size: calc(11px * var(--ts, 1)); font-weight: 700; line-height: 1.5; padding: 1px 7px; border-radius: 999px;
   background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow);
 }
-.cal-block-time { font-size: 10px; color: var(--ink-soft); }
+.cal-block-time { font-size: calc(10px * var(--ts, 1)); color: var(--ink-soft); }
 /* Day text follows the day zoom (v2026.11.27-0244, --day-text set in renderCalendarDay). */
 #cal-day-timeline .cal-hour-label { zoom: var(--day-text, 1); }
 /* Customer + crew on ONE row when they fit. `flex: 0 1 auto` on the name is
    what allows it: the name takes only what it needs, so the chips sit beside a
    short name and wrap under a long one. */
 .cal-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
-.cal-block-who { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+.cal-block-who { font-size: calc(13px * var(--ts, 1)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
 .cal-block-chips { display: flex; flex-wrap: wrap; gap: 2px; flex: 0 1 auto; min-width: 0; }
-.cal-block-chips .cal-chip { font-size: 9px; padding: 1px 5px; }
+.cal-block-chips .cal-chip { font-size: calc(9px * var(--ts, 1)); padding: 1px 5px; }
 /* Short block — nothing fits underneath, so the row may not wrap and the chips
    keep their width. The name gives way instead. */
 .cal-block-tight { padding-top: 1px; padding-bottom: 1px; }
 .cal-block-tight .cal-block-head { flex-wrap: nowrap; }
 .cal-block-tight .cal-block-chips { flex: 0 0 auto; flex-wrap: nowrap; }
-.cal-block-tight .cal-block-who { font-size: 12px; }
+.cal-block-tight .cal-block-who { font-size: calc(12px * var(--ts, 1)); }
 /* Job note — fills whatever room is left, clipped at two lines. */
 .cal-block-note {
-  font-size: 10px;
+  font-size: calc(10px * var(--ts, 1));
   color: var(--ink-soft);
   margin-top: 2px;
   overflow: hidden;
@@ -921,17 +921,17 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
   background: var(--accent); color: var(--accent-ink);
   display: flex; align-items: center; justify-content: center;
-  font-size: 16px; line-height: 1; font-weight: 700;
+  font-size: calc(16px * var(--ts, 1)); line-height: 1; font-weight: 700;
 }
 .customer-create-row:active { background: var(--bg); }
 /* Home search: one row, both creates. Wraps on a narrow phone so the label and
    the buttons never squash each other. */
 .home-create-row { flex-wrap: wrap; gap: 8px 10px; padding: 10px 12px; }
-.home-create-label { color: var(--ink-soft); font-size: 13px; }
+.home-create-label { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); }
 .home-create-btns { display: flex; gap: 8px; margin-left: auto; }
 .home-create-btn {
   display: flex; align-items: center; gap: 6px;
-  font: inherit; font-size: 14px; font-weight: 600;
+  font: inherit; font-size: calc(14px * var(--ts, 1)); font-weight: 600;
   color: var(--accent);
   background: transparent;
   border: 1px solid var(--accent);
@@ -957,12 +957,12 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .cal-filter-bar {
   display: flex; align-items: center; gap: 8px; flex-shrink: 0;
   padding: 6px 12px; background: var(--accent); color: var(--accent-ink);
-  font-size: 14px; font-weight: 600;
+  font-size: calc(14px * var(--ts, 1)); font-weight: 600;
 }
 .cal-filter-bar[hidden] { display: none; }
 .cal-filter-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-filter-clear {
-  flex-shrink: 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  flex-shrink: 0; font: inherit; font-size: calc(13px * var(--ts, 1)); font-weight: 700; cursor: pointer;
   color: var(--accent); background: var(--accent-ink);
   border: 0; border-radius: 999px; padding: 5px 12px;
 }
@@ -971,9 +971,9 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   background: var(--bg); color: var(--ink);
   border: 1px solid var(--line); border-radius: var(--radius);
   padding: 10px 8px; font-family: inherit;
-  font-size: 16px;   /* 16px minimum — iOS auto-zoom */
+  font-size: calc(16px * var(--ts, 1));   /* 16px minimum — iOS auto-zoom */
 }
-.cal-results-count { margin: 0 0 8px; font-size: 12px; color: var(--ink-soft); }
+.cal-results-count { margin: 0 0 8px; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 .cal-result {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -988,11 +988,11 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .cal-result.cal-nowork  { border-left-color: var(--job-off); }
 .cal-result.cal-nowork .cal-result-who { color: var(--job-off); }
 .cal-result p { margin: 0; }
-.cal-result-when { font-size: 11px; color: var(--ink-soft); }
-.cal-result-who { font-size: 15px; font-weight: 600; }
-.cal-result-addr { font-size: 12px; color: var(--ink-soft); }
+.cal-result-when { font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); }
+.cal-result-who { font-size: calc(15px * var(--ts, 1)); font-weight: 600; }
+.cal-result-addr { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 .cal-result-crew { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
-.cal-result-note { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
+.cal-result-note { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); margin-top: 4px; }
 
 /* ---- Job crew editor ----------------------------------------------------
    One row per LINE, not per employee: the same person can be added twice, so
@@ -1009,8 +1009,8 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .hours-dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; pointer-events: none; }
 .hours-dot-inline { position: static; display: inline-block; margin-left: -4px; flex: 0 0 auto; }
 .job-crew-line .job-emp-hours { width: 74px; flex: 0 0 auto; -webkit-touch-callout: none; }   /* long-press = history (v2026.10.01-2326) */
-.job-crew-bill { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
-.job-crew-del { background: none; border: none; color: var(--danger); cursor: pointer; font-size: 15px; padding: 4px 6px; margin-left: auto; }
+.job-crew-bill { display: flex; align-items: center; gap: 4px; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); cursor: pointer; }
+.job-crew-del { background: none; border: none; color: var(--danger); cursor: pointer; font-size: calc(15px * var(--ts, 1)); padding: 4px 6px; margin-left: auto; }
 /* A textarea, not an input (v2026.09.24-2219): the height is set from
    scrollHeight by autoGrowNote, so no drag handle and no inner scrollbar until
    the cap. 16px minimum — iOS auto-zoom (§13 #14). */
@@ -1018,14 +1018,14 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   /* One line minimum (v2026.09.30-2250): the box is sized while the sheet is still hidden,
      where scrollHeight is 0, and the placeholder hung half outside it. */
   min-height: calc(1.35em + 24px);
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   resize: none;
   overflow-y: auto;
   max-height: 8.5em;          /* ~6 lines, then it scrolls */
   line-height: 1.35;
   display: block;
 }
-.job-crew-empty { color: var(--ink-soft); font-size: 13px; }
+.job-crew-empty { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); }
 .job-crew-add { margin: 6px 0 4px; }
 /* Hours chart: the spare column marks rows that aren't chargeable. */
 /* Address beside the customer — softer and smaller, so the NAME still reads
@@ -1033,7 +1033,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .iif-addr { color: var(--ink-soft); font-size: 0.85em; font-weight: 400; }
 .iif-flag { text-align: center; }
 .iif-nb {
-  font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+  font-size: calc(10px * var(--ts, 1)); font-weight: 700; letter-spacing: 0.02em;
   padding: 1px 5px; border-radius: 999px;
   background: var(--ink-soft); color: var(--surface);
 }
@@ -1062,34 +1062,34 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
    the name. JS drops a block a tier for every column it shares, so big type
    never lands in a narrow box. */
 .cal-block-lg { padding: 5px 8px; }
-.cal-block-lg .cal-block-time { font-size: 12px; }
+.cal-block-lg .cal-block-time { font-size: calc(12px * var(--ts, 1)); }
 .cal-block-lg .cal-block-who {
-  font-size: 17px; white-space: normal;
+  font-size: calc(17px * var(--ts, 1)); white-space: normal;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-clamp: 2;
 }
-.cal-block-lg .cal-block-chips .cal-chip { font-size: 11px; padding: 2px 7px; }
+.cal-block-lg .cal-block-chips .cal-chip { font-size: calc(11px * var(--ts, 1)); padding: 2px 7px; }
 .cal-block-lg .cal-block-addr {
-  font-size: 12px; white-space: normal;
+  font-size: calc(12px * var(--ts, 1)); white-space: normal;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-clamp: 2;
 }
-.cal-block-lg .cal-block-note { font-size: 12px; margin-top: 3px; }
+.cal-block-lg .cal-block-note { font-size: calc(12px * var(--ts, 1)); margin-top: 3px; }
 
 .cal-block-xl { padding: 7px 10px; }
-.cal-block-xl .cal-block-time { font-size: 14px; }
+.cal-block-xl .cal-block-time { font-size: calc(14px * var(--ts, 1)); }
 .cal-block-xl .cal-block-who {
-  font-size: 21px; white-space: normal;
+  font-size: calc(21px * var(--ts, 1)); white-space: normal;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-clamp: 3;
 }
-.cal-block-xl .cal-block-chips .cal-chip { font-size: 13px; padding: 3px 9px; }
+.cal-block-xl .cal-block-chips .cal-chip { font-size: calc(13px * var(--ts, 1)); padding: 3px 9px; }
 .cal-block-xl .cal-block-addr {
-  font-size: 14px; white-space: normal;
+  font-size: calc(14px * var(--ts, 1)); white-space: normal;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-clamp: 2;
 }
-.cal-block-xl .cal-block-note { font-size: 14px; margin-top: 4px; }
+.cal-block-xl .cal-block-note { font-size: calc(14px * var(--ts, 1)); margin-top: 4px; }
 /* Employees: address as the heading, customer name subdued (v2026.10.28-2312). */
-.cal-block-addrhead .cal-block-who { font-size: 15px; }
-.cal-block-addrhead.cal-block-lg .cal-block-who { font-size: 19px; }
-.cal-block-addrhead.cal-block-xl .cal-block-who { font-size: 23px; }
+.cal-block-addrhead .cal-block-who { font-size: calc(15px * var(--ts, 1)); }
+.cal-block-addrhead.cal-block-lg .cal-block-who { font-size: calc(19px * var(--ts, 1)); }
+.cal-block-addrhead.cal-block-xl .cal-block-who { font-size: calc(23px * var(--ts, 1)); }
 .cal-block-cust { opacity: 0.85; }
 .cal-untimed-cust { font-size: 0.85em; color: var(--ink-soft); }
 .cal-resize {
@@ -1112,7 +1112,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border: 1px solid var(--line); border-radius: var(--radius);
   padding: 11px 4px;
   font-family: inherit;
-  font-size: 16px;       /* 16px minimum — iOS auto-zoom (§13 #14) */
+  font-size: calc(16px * var(--ts, 1));       /* 16px minimum — iOS auto-zoom (§13 #14) */
   margin-bottom: 10px;
 }
 .job-dur-sep { font-weight: 700; margin-bottom: 10px; }
@@ -1145,7 +1145,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .job-address-other { font-style: italic; color: var(--ink-soft); }
 .job-address-choices { margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
 .job-address-pick {
-  text-align: left; padding: 8px 10px; font-size: 14px; font-family: inherit;
+  text-align: left; padding: 8px 10px; font-size: calc(14px * var(--ts, 1)); font-family: inherit;
   border: 1px solid var(--line); border-radius: var(--radius);
   background: var(--bg); color: var(--ink); cursor: pointer;
 }
@@ -1156,7 +1156,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* Label above the pre-typing suggestions. Not a result — can't be tapped. */
 .picker-heading {
   pointer-events: none;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   opacity: 0.6;
@@ -1169,7 +1169,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   display: flex; flex-direction: column; gap: 8px;
   background: var(--bg); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 10px 12px;
-  font-size: 13px; color: var(--ink);
+  font-size: calc(13px * var(--ts, 1)); color: var(--ink);
 }
 .employee-card-top { display: flex; align-items: center; gap: 8px; }
 /* min-width:0 is what lets the name ellipsis instead of forcing the row wider
@@ -1177,7 +1177,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .employee-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .employee-remove {
   background: transparent; border: 0; color: var(--ink-soft);
-  font-size: 20px; line-height: 1; cursor: pointer; padding: 0 6px;
+  font-size: calc(20px * var(--ts, 1)); line-height: 1; cursor: pointer; padding: 0 6px;
   border-radius: 999px; flex-shrink: 0;
 }
 /* Deliberately quiet and word-shaped, not an icon: renaming rewrites every job
@@ -1185,7 +1185,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
    the name — not a glyph anyone taps to find out what it does. */
 .employee-rename {
   background: transparent; border: 1px solid var(--line); color: var(--ink-soft);
-  font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer;
+  font-size: calc(12px * var(--ts, 1)); font-weight: 600; line-height: 1; cursor: pointer;
   padding: 5px 8px; border-radius: 6px; flex-shrink: 0;
 }
 .employee-rename:active { opacity: 0.7; }
@@ -1194,7 +1194,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
    word-shaped like Rename — an icon here would be guessed at. */
 .invite-resend-btn {
   background: transparent; border: 1px solid var(--line); color: var(--ink-soft);
-  font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer;
+  font-size: calc(12px * var(--ts, 1)); font-weight: 600; line-height: 1; cursor: pointer;
   padding: 5px 8px; border-radius: 6px; flex-shrink: 0;
 }
 .invite-resend-btn:disabled { opacity: 0.55; cursor: default; }
@@ -1206,10 +1206,10 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* Side by side when there's room, stacked on a narrow phone (below). */
 .employee-card-fields { display: flex; gap: 8px; }
 .employee-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.employee-payroll-input { font-size: 16px; padding: 7px 10px; }   /* v2026.10.01-2229; 16px: iOS zoom */
-.employee-field-label { font-size: 11px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
+.employee-payroll-input { font-size: calc(16px * var(--ts, 1)); padding: 7px 10px; }   /* v2026.10.01-2229; 16px: iOS zoom */
+.employee-field-label { font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
 .employee-field select {
-  width: 100%; min-width: 0; padding: 6px 8px; font-size: 13px;
+  width: 100%; min-width: 0; padding: 6px 8px; font-size: calc(13px * var(--ts, 1));
   border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); color: var(--ink);
 }
@@ -1245,7 +1245,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   border-bottom: 1px solid var(--line);
   border-right: 1px solid var(--line);
   padding: calc(8px * var(--price-scale)) calc(10px * var(--price-scale));
-  font-size: calc(14px * var(--price-scale));
+  font-size: calc((14px * var(--price-scale)) * var(--ts, 1));
   text-align: left;
   white-space: nowrap;
   background: var(--surface);
@@ -1253,7 +1253,7 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 /* Sticky header row and item column so you never lose your place */
 .price-table thead th {
   position: sticky; top: 0; z-index: 2;
-  background: var(--bg); font-size: calc(13px * var(--price-scale));
+  background: var(--bg); font-size: calc((13px * var(--price-scale)) * var(--ts, 1));
 }
 .price-table .price-item, .price-table .price-corner {
   position: sticky; left: 0; z-index: 3;
@@ -1292,14 +1292,14 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
 .price-top { display: flex; align-items: center; gap: 2px; }
 .price-sub { display: flex; align-items: center; gap: 4px; margin-top: 1px; }
 .price-sub .avail-dot { margin-left: 0; }
-.price-date { font-size: calc(11px * var(--price-scale)); color: var(--ink-soft); white-space: nowrap; }
+.price-date { font-size: calc((11px * var(--price-scale)) * var(--ts, 1)); color: var(--ink-soft); white-space: nowrap; }
 .price-value { font-weight: 600; }
 .price-unavailable { text-decoration: line-through; color: var(--ink-soft); font-weight: 500; }
 .price-empty { color: var(--ink-soft); }
 /* Cheapest available price in a row */
 .price-best { color: #15803d; }
 body.dark-mode .price-best { color: #4ade80; }
-.price-best-badge { color: #15803d; font-size: 11px; font-weight: 700; margin-left: 3px; }
+.price-best-badge { color: #15803d; font-size: calc(11px * var(--ts, 1)); font-weight: 700; margin-left: 3px; }
 body.dark-mode .price-best-badge { color: #4ade80; }
 .price-empty-state { color: var(--ink-soft); font-style: italic; padding: 24px 12px; white-space: normal; }
 .avail-dot {
@@ -1313,7 +1313,7 @@ body.dark-mode .price-best-badge { color: #4ade80; }
 .avail-later { background: #9ca3af; }
 .avail-no { background: #dc2626; }
 /* Legend, now a sheet off the ⋯ menu rather than a strip under the table */
-.price-legend-list { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.price-legend-list { list-style: none; margin: 0; padding: 0; font-size: calc(14px * var(--ts, 1)); }
 .price-legend-list li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
 .price-legend-list li + li { border-top: 1px solid var(--line); }
 .price-legend-list .avail-dot { flex-shrink: 0; }
@@ -1343,16 +1343,16 @@ body.dark-mode .price-best-badge { color: #4ade80; }
      --app-vh, so the zoom panned onto empty space and read as a blank screen.
      It also latched body.vv-zoomed, which hides the + FAB. Same rule as
      .search-input. (v2026.09.21-2226) */
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--bg);
   color: var(--ink);
 }
 .price-cell-actions { display: flex; gap: 6px; }
-.price-last { font-size: 12px; color: var(--ink-soft); margin-bottom: 4px; white-space: nowrap; }
+.price-last { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); margin-bottom: 4px; white-space: nowrap; }
 .price-cell-actions button {
-  flex: 1; padding: 6px 8px; font-size: 13px; border-radius: 6px; cursor: pointer;
+  flex: 1; padding: 6px 8px; font-size: calc(13px * var(--ts, 1)); border-radius: 6px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-family: inherit;
 }
 .price-cell-actions .price-save { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
@@ -1365,7 +1365,7 @@ body.dark-mode .price-best-badge { color: #4ade80; }
 .price-select-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 8px 12px; border-bottom: 1px solid var(--line);
-  background: var(--surface); font-size: 13px; font-weight: 600;
+  background: var(--surface); font-size: calc(13px * var(--ts, 1)); font-weight: 600;
 }
 .price-select-bar[hidden] { display: none; }
 .price-pick { margin-right: 6px; vertical-align: middle; }
@@ -1404,18 +1404,18 @@ body.dark-mode .price-best-badge { color: #4ade80; }
 }
 .price-history-item {
   display: flex; align-items: center; gap: 8px; padding: 10px 4px;
-  border-bottom: 1px solid var(--line); font-size: 14px;
+  border-bottom: 1px solid var(--line); font-size: calc(14px * var(--ts, 1));
 }
 .price-history-price { font-weight: 600; min-width: 62px; }
-.price-history-date { color: var(--ink-soft); font-size: 13px; }
-.price-history-avail { color: var(--ink-soft); font-size: 12px; flex: 1; }
+.price-history-date { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); }
+.price-history-avail { color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); flex: 1; }
 /* 44px is the iOS minimum, and this was about 20 — reported as "can't seem to
    be able to erase a historical price", which is what a target you keep missing
    feels like. The glyph is unchanged; the BOX around it grew, pulled back into
    line with negative margins so the row does not get taller. (v2026.09.24-2044) */
 .price-history-del {
   background: none; border: none; color: var(--danger); cursor: pointer;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   min-width: 44px; min-height: 44px;
   margin: -10px -6px -10px 0;
   display: flex; align-items: center; justify-content: center;
@@ -1442,7 +1442,7 @@ body.dark-mode .price-best-badge { color: #4ade80; }
   background: none;
   border: none;
   color: var(--ink);
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-family: inherit;
   text-align: left;
   padding: 14px 16px;
@@ -1458,8 +1458,8 @@ body.dark-mode .price-best-badge { color: #4ade80; }
   border-bottom: 2px solid var(--line);
   background: var(--bg);
 }
-.assign-none-title { margin: 0; font-size: 15px; color: var(--accent); font-weight: 600; }
-.assign-none-hint { margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
+.assign-none-title { margin: 0; font-size: calc(15px * var(--ts, 1)); color: var(--accent); font-weight: 600; }
+.assign-none-hint { margin: 2px 0 0; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 
 /* "Add to Home Screen" hint after an emailed-link sign-in in a browser */
 .install-hint {
@@ -1477,7 +1477,7 @@ body.dark-mode .price-best-badge { color: #4ade80; }
   max-width: 520px;
   margin: 0 auto;
 }
-.install-hint p { margin: 0 0 10px; font-size: 14px; }
+.install-hint p { margin: 0 0 10px; font-size: calc(14px * var(--ts, 1)); }
 .install-hint button { width: 100%; }
 #linkin-card .signin-input { margin-bottom: 10px; }
 #linkin-card .primary, #linkin-card .secondary { width: 100%; margin-top: 6px; }
@@ -1501,7 +1501,7 @@ body.back-floating .float-back {
   background: var(--surface); color: var(--ink);
   border: 1px solid var(--line);
   box-shadow: 0 6px 16px rgba(0,0,0,0.2);
-  font-size: 34px; line-height: 1; padding: 0 0 4px;
+  font-size: calc(34px * var(--ts, 1)); line-height: 1; padding: 0 0 4px;
   cursor: pointer;
   z-index: 101;   /* above the fixed full-screen views (100) */
 }
@@ -1523,7 +1523,7 @@ body.back-floating .fab-menu { right: 90px; }
   background: var(--surface);
   color: var(--ink);
   border-radius: 6px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   line-height: 1;
   padding: 3px 6px;
   cursor: pointer;
@@ -1539,7 +1539,7 @@ body.back-floating .fab-menu { right: 90px; }
   z-index: 1300;
   background: rgba(20, 20, 24, 0.92);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   padding: 8px 14px;
   border-radius: 999px;
   box-shadow: 0 4px 14px rgba(0,0,0,0.3);
@@ -1556,7 +1556,7 @@ body.back-floating .fab-menu { right: 90px; }
 .create-similar {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 400;
   color: var(--ink-soft);
 }
@@ -1569,7 +1569,7 @@ body.back-floating .fab-menu { right: 90px; }
   z-index: 1300;
   background: rgba(20, 20, 24, 0.95);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   line-height: 1.5;
   border-radius: 8px;
   padding: 8px 12px;
@@ -1578,13 +1578,13 @@ body.back-floating .fab-menu { right: 90px; }
   pointer-events: none;
 }
 .shared-tooltip[hidden] { display: none; }
-.shared-tooltip .tooltip-role { color: rgba(255,255,255,0.65); font-size: 11px; margin-left: 6px; }
+.shared-tooltip .tooltip-role { color: rgba(255,255,255,0.65); font-size: calc(11px * var(--ts, 1)); margin-left: 6px; }
 
 .changelog-list { list-style: none; margin: 0; padding: 0; }
-.changelog-item { font-size: 13px; color: var(--ink-soft); padding: 4px 0; }
+.changelog-item { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); padding: 4px 0; }
 .changelog-ver { color: var(--accent); font-weight: 600; margin-right: 6px; }
 
-.modal-hint { color: var(--ink-soft); font-size: 14px; margin: 0 0 14px; }
+.modal-hint { color: var(--ink-soft); font-size: calc(14px * var(--ts, 1)); margin: 0 0 14px; }
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
 .modal-actions .primary {
   background: var(--accent);
@@ -1592,7 +1592,7 @@ body.back-floating .fab-menu { right: 90px; }
   border: 0;
   border-radius: var(--radius);
   padding: 10px 16px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -1602,7 +1602,7 @@ body.back-floating .fab-menu { right: 90px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 10px 16px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -1613,7 +1613,7 @@ body.back-floating .fab-menu { right: 90px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 8px 14px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -1632,7 +1632,7 @@ body.back-floating .fab-menu { right: 90px; }
   gap: 6px;
   padding-top: max(6px, env(safe-area-inset-top));
 }
-.app-header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+.app-header h1 { margin: 0; font-size: calc(18px * var(--ts, 1)); font-weight: 600; }
 
 /* Breadcrumbs — replace the per-screen Home button and screen title.
    Headers are sticky, so the trail stays visible while scrolling. */
@@ -1654,16 +1654,16 @@ body.back-floating .fab-menu { right: 90px; }
   background: none;
   border: none;
   color: var(--accent);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   padding: 6px 2px;   /* thumb-sized target without visual bulk */
   cursor: pointer;
   flex-shrink: 1;
   min-width: 0;
 }
 .crumb-link:active { opacity: 0.6; }
-.crumb-sep { color: var(--ink-soft); font-size: 12px; flex-shrink: 0; }
+.crumb-sep { color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); flex-shrink: 0; }
 .crumb-current {
-  font-size: 17px;
+  font-size: calc(17px * var(--ts, 1));
   font-weight: 600;
   color: var(--ink);
   flex-shrink: 1;
@@ -1671,7 +1671,7 @@ body.back-floating .fab-menu { right: 90px; }
 }
 /* Narrow screens: keep Home and the current screen, shrink the middle */
 @media (max-width: 430px) {
-  .crumb-link { font-size: 12px; max-width: 38%; }
+  .crumb-link { font-size: calc(12px * var(--ts, 1)); max-width: 38%; }
 }
 .editor-header .crumbs { flex: 1; }
 /* Note moved to another customer / general notes (v2026.10.26-0853): three soft pulses. */
@@ -1683,8 +1683,8 @@ body.back-floating .fab-menu { right: 90px; }
 @media (prefers-reduced-motion: reduce) {
   .crumbs.crumbs-flash { animation: crumbs-flash 1.2s ease-in-out 1; }
 }
-.editor-header .crumb-current { font-size: 15px; }
-.app-version { font-size: 12px; color: var(--ink-soft); }
+.editor-header .crumb-current { font-size: calc(15px * var(--ts, 1)); }
+.app-version { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 /* Sync toast: quiet by default, only speaks when something is pending. It was
    a pill in the home header until v2026.09.18-1006, where its `nowrap` sentence
    and `flex-shrink: 0` grew the header row past the screen — the settings
@@ -1702,7 +1702,7 @@ body.back-floating .fab-menu { right: 90px; }
   margin: 0 auto;
   width: fit-content;
   max-width: 100%;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 600;
   padding: 8px 14px;
   border-radius: 999px;
@@ -1722,7 +1722,7 @@ body.dark-mode .sync-toast.sync-offline { background: #78350f; color: #fde68a; b
 /* Magnified along with the page like every other fixed control, so it hides
    while pinch-zoomed for the same reason the FAB does. */
 body.vv-zoomed .sync-toast { display: none !important; }
-.update-btn { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; flex-shrink: 0; }
+.update-btn { font-size: calc(12px * var(--ts, 1)); font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; flex-shrink: 0; }
 .update-btn:active { opacity: 0.8; }
 .home-header { flex-direction: column; align-items: stretch; gap: 4px; }
 .home-header-top { display: flex; align-items: center; gap: 8px; }
@@ -1739,25 +1739,25 @@ body.vv-zoomed .sync-toast { display: none !important; }
 body:not(.show-app-back) #settings-view .customers-header-top { display: none; }
 /* Day view's row now carries its own ⋯ (v2026.11.10-2054), so it stays; ⋯ sits at the right. */
 #calendar-day-view .customers-header-top > .editor-more-wrap { margin-left: auto; }
-.zoom-btn { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.zoom-btn { font-size: calc(13px * var(--ts, 1)); font-weight: 700; white-space: nowrap; }
 .signin-link-hint { margin: 2px 0 6px; text-align: center; }
 /* One top line: Back, nav bar, the screen's own buttons (v2026.10.02-1913) */
 .nav-line { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; flex-basis: 100%; }
 .nav-line > .home-nav { flex: 1 1 auto; min-width: 0; }
 .nav-line > *:not(.home-nav) { flex-shrink: 0; }
-.nav-line .home-nav-btn { font-size: 12px; padding: 4px 4px; }
+.nav-line .home-nav-btn { font-size: calc(12px * var(--ts, 1)); padding: 4px 4px; }
 .home-nav-btn .nav-short { display: none; }
 .nav-house { vertical-align: -3px; }
 .home-nav.nav-compact .nav-long { display: none; }
 .home-nav.nav-compact .nav-short { display: inline; }
-@media (min-width: 600px) { .nav-line .home-nav-btn { font-size: 13px; padding: 4px 8px; } }
+@media (min-width: 600px) { .nav-line .home-nav-btn { font-size: calc(13px * var(--ts, 1)); padding: 4px 8px; } }
 /* Settings search (v2026.10.02-1913) */
 .settings-search-wrap { margin-bottom: 8px; }
-.settings-version { margin: 0 0 8px; font-size: 12px; color: var(--ink-soft); text-align: center; }   /* v2026.10.03-0725 */
+.settings-version { margin: 0 0 8px; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); text-align: center; }   /* v2026.10.03-0725 */
 /* Day view directions pin (v2026.10.03-0725) */
 .cal-pin {
   position: absolute; top: 2px; right: 2px; z-index: 2;
-  font-size: 14px; line-height: 1; padding: 4px; text-decoration: none;
+  font-size: calc(14px * var(--ts, 1)); line-height: 1; padding: 4px; text-decoration: none;
   border-radius: 6px; background: var(--surface);
 }
 .cal-pin:active { opacity: 0.6; }
@@ -1774,7 +1774,7 @@ body:not(.show-app-back) #settings-view .customers-header-top { display: none; }
 .home-nav[hidden] { display: none; }
 .home-nav-btn {
   flex: 1 1 0; min-width: 0; padding: 4px 6px;   /* slimmer (v2026.10.01-1713) */
-  font: inherit; font-size: 13px; font-weight: 600; line-height: 1.3;
+  font: inherit; font-size: calc(13px * var(--ts, 1)); font-weight: 600; line-height: 1.3;
   background: var(--surface); color: var(--ink);
   border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1800,7 +1800,7 @@ body.dark-mode input[type="date"], body.dark-mode input[type="time"] { color-sch
 .cal-now-label {
   position: absolute; left: 4px; top: -9px; z-index: 1;
   background: #2563eb; color: #fff; border-radius: 4px;
-  font-size: 10px; font-weight: 600; line-height: 16px; padding: 0 4px; white-space: nowrap;
+  font-size: calc(10px * var(--ts, 1)); font-weight: 600; line-height: 16px; padding: 0 4px; white-space: nowrap;
 }
 .customers-header { flex-direction: column; align-items: stretch; gap: 4px; }
 .customers-header-top { display: flex; align-items: center; gap: 8px; }
@@ -1834,11 +1834,11 @@ body.dark-mode input[type="date"], body.dark-mode input[type="time"] { color-sch
    search box gives up the space. */
 .editor-row-tools #undo-btn { margin-left: 12px; }
 .editor-row-tools #redo-btn { margin-left: 6px; }
-.editor-header .note-search-input { font-size: 16px; padding: 7px 12px; flex: 1; min-width: 0; }
-.editor-header .search-count { font-size: 12px; color: var(--ink-soft); min-width: 30px; text-align: center; flex-shrink: 0; }
-.editor-header .icon-btn:not(.date-btn) { padding: 4px 6px; font-size: 18px; }
+.editor-header .note-search-input { font-size: calc(16px * var(--ts, 1)); padding: 7px 12px; flex: 1; min-width: 0; }
+.editor-header .search-count { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); min-width: 30px; text-align: center; flex-shrink: 0; }
+.editor-header .icon-btn:not(.date-btn) { padding: 4px 6px; font-size: calc(18px * var(--ts, 1)); }
 .editor-header .date-btn {
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 600;
   padding: 6px 10px;
   border: 1px solid var(--line);
@@ -1850,7 +1850,7 @@ body.dark-mode input[type="date"], body.dark-mode input[type="time"] { color-sch
 .editor-header .date-btn:hover { background: var(--surface); border-color: var(--accent); color: var(--accent); }
 
 .editor-more-wrap { position: relative; margin-left: auto; }
-.editor-more-btn { font-size: 18px; letter-spacing: 1px; padding: 4px 10px; }
+.editor-more-btn { font-size: calc(18px * var(--ts, 1)); letter-spacing: 1px; padding: 4px 10px; }
 .editor-more-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -1877,7 +1877,7 @@ body.dark-mode input[type="date"], body.dark-mode input[type="time"] { color-sch
   background: none;
   border: none;
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 500;
   cursor: pointer;
 }
@@ -1917,7 +1917,7 @@ body.dark-mode .editor-more-item.danger-item { color: #f87171; }
   border: 1px solid #fde68a;
   border-radius: 999px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   flex: 1 1 0;
@@ -1954,7 +1954,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   min-width: 0;
 }
 .date-popover .popover-btn {
@@ -1963,7 +1963,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   border: 0;
   border-radius: var(--radius);
   padding: 8px 12px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
 }
@@ -1988,23 +1988,23 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   border-radius: 999px;
   background: var(--bg);
   color: var(--ink);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   outline: none;
 }
 .note-search-bar input:focus { border-color: var(--accent); background: var(--surface); }
 .note-search-bar .search-count {
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   color: var(--ink-soft);
   min-width: 36px;
   text-align: center;
   flex-shrink: 0;
 }
-.editor-meta { font-size: 12px; color: var(--ink-soft); }
+.editor-meta { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 
 .icon-btn {
   background: transparent;
   border: 0;
-  font-size: 22px;
+  font-size: calc(22px * var(--ts, 1));
   padding: 4px 10px;
   color: var(--ink);
   cursor: pointer;
@@ -2015,7 +2015,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
    would otherwise sit them lower than the neighbouring text icons. */
 .icon-btn svg { width: 1em; height: 1em; display: block; }
 .icon-btn.date-btn {
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 600;
   padding: 6px 10px;
   border: 1px solid var(--line);
@@ -2026,7 +2026,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
 }
 .icon-btn.danger { color: var(--danger); }
 
-.icon-btn.home-btn:not(.date-btn) { font-size: 24px; line-height: 1; padding: 2px 8px; }
+.icon-btn.home-btn:not(.date-btn) { font-size: calc(24px * var(--ts, 1)); line-height: 1; padding: 2px 8px; }
 
 /* Tutorial overlay */
 .tutorial-overlay {
@@ -2058,10 +2058,10 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
 #update-pill-btn { padding: 10px 16px; }
 .tutorial-resume button {
   background: transparent; border: 0; color: #fff; cursor: pointer;
-  font-family: inherit; font-size: 13px; font-weight: 600;
+  font-family: inherit; font-size: calc(13px * var(--ts, 1)); font-weight: 600;
 }
 #tutorial-resume-btn { padding: 10px 6px 10px 16px; }
-#tutorial-resume-close { padding: 10px 14px 10px 6px; font-size: 15px; opacity: 0.85; }
+#tutorial-resume-close { padding: 10px 14px 10px 6px; font-size: calc(15px * var(--ts, 1)); opacity: 0.85; }
 #tutorial-resume-close:hover { opacity: 1; }
 .tutorial-bubble {
   position: fixed;
@@ -2103,7 +2103,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   right: -16px;
   top: var(--arrow-v, 24px);
 }
-.tutorial-text { margin: 0 0 10px; font-size: 14px; line-height: 1.5; }
+.tutorial-text { margin: 0 0 10px; font-size: calc(14px * var(--ts, 1)); line-height: 1.5; }
 .tutorial-actions {
   display: flex;
   align-items: center;
@@ -2112,7 +2112,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
 .tutorial-progress {
   flex: 1;
   text-align: center;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   color: rgba(255,255,255,0.65);
   white-space: nowrap;
 }
@@ -2122,7 +2122,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   color: #fff;
   border-radius: 8px;
   padding: 6px 14px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -2134,7 +2134,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   color: rgba(255,255,255,0.85);
   border-radius: 8px;
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -2149,7 +2149,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   background: none;
   border: none;
   color: rgba(255,255,255,0.7);
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   cursor: pointer;
   padding: 2px 4px;
   line-height: 1;
@@ -2179,13 +2179,13 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   border-radius: var(--radius);
   background: rgba(245, 166, 35, 0.15);
   color: var(--ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-family: inherit;
   cursor: pointer;
 }
 .compiled-warning[hidden] { display: none; }
 .compiled-resolve-item { margin: 0 0 16px; }
-.compiled-resolve-item p { margin: 0 0 8px; font-size: 14px; }
+.compiled-resolve-item p { margin: 0 0 8px; font-size: calc(14px * var(--ts, 1)); }
 .compiled-resolve-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .compiled-action {
   padding: 8px 10px;
@@ -2193,7 +2193,7 @@ body.dark-mode .customer-link-btn { background: #2d2a1e; border-color: #78600a; 
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-family: inherit;
   cursor: pointer;
 }
@@ -2214,7 +2214,7 @@ body.dark-mode .compiled-action.danger-soft { color: #f87171; border-color: #b91
 .hours-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 /* Who checklist (v2026.10.01-2313) */
 .iif-who-wrap { position: relative; }
-.iif-who-btn { text-align: left; cursor: pointer; font: inherit; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iif-who-btn { text-align: left; cursor: pointer; font: inherit; font-size: calc(14px * var(--ts, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .iif-who-panel {
   position: absolute; top: 100%; right: 0; z-index: 50; margin-top: 4px;
   min-width: 190px; max-height: 60vh; overflow-y: auto;
@@ -2224,15 +2224,15 @@ body.dark-mode .compiled-action.danger-soft { color: #f87171; border-color: #b91
 }
 .iif-who-panel[hidden] { display: none; }
 .iif-who-opt {
-  text-align: left; font: inherit; font-size: 14px; font-weight: 600; color: var(--accent);
+  text-align: left; font: inherit; font-size: calc(14px * var(--ts, 1)); font-weight: 600; color: var(--accent);
   background: none; border: 0; padding: 8px 10px; cursor: pointer;
 }
 .iif-who-opt + .iif-who-row { border-top: 1px solid var(--line); }
-.iif-who-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 14px; }
+.iif-who-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: calc(14px * var(--ts, 1)); }
 .iif-who-row input { width: 18px; height: 18px; margin: 0; }
 /* Carries the spinner while parsing and the "no hours note" message — nothing
    else. Collapses when empty so a cleared status leaves no gap. */
-.iif-status { font-size: 13px; color: var(--ink-soft); padding: 8px 12px 0; flex-shrink: 0; }
+.iif-status { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); padding: 8px 12px 0; flex-shrink: 0; }
 .iif-status:empty { display: none; }
 /* Trailing space so ANY row — including the last — can be scrolled up to sit
    directly under the pinned note line. Without it the bottom rows stay at the
@@ -2287,7 +2287,7 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
 /* .iif-saved / .iif-differs are no longer applied (v2026.08.19-0819 removed the
    separate hour records the green/red pair described). Rules left in place: they
    cost nothing and are the fastest way back if records ever return. */
-.iif-tag { font-size: calc(11px * var(--price-scale)); color: var(--ink-soft); font-style: italic; }
+.iif-tag { font-size: calc((11px * var(--price-scale)) * var(--ts, 1)); color: var(--ink-soft); font-style: italic; }
 
 /* The editing cell: input plus the ✓ that commits it and closes the keyboard.
    Safe inside the cell only because Hours is the LAST column — the sticky tick
@@ -2307,7 +2307,7 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
   min-width: 30px; min-height: 34px;
   border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); color: var(--ink);
-  font-size: 17px; font-weight: 700; line-height: 1;
+  font-size: calc(17px * var(--ts, 1)); font-weight: 700; line-height: 1;
   cursor: pointer; padding: 0;
 }
 .iif-edit-colon:active { opacity: 0.8; }
@@ -2316,28 +2316,28 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
   min-width: 34px; min-height: 34px;      /* a thumb target, not a glyph */
   border: 1px solid var(--accent); border-radius: 6px;
   background: var(--accent); color: #fff;
-  font-size: 15px; font-weight: 700; line-height: 1;
+  font-size: calc(15px * var(--ts, 1)); font-weight: 700; line-height: 1;
   cursor: pointer; padding: 0;
 }
 .iif-edit-done:active { opacity: 0.8; }
 
 /* Employee chips in the hours chart — same colours as the calendar, but this
    is a dense table, so they sit tighter than a calendar cell's. */
-.iif-emp-chip { font-size: calc(11px * var(--price-scale, 1)); padding: 2px 8px; display: inline-block; }
+.iif-emp-chip { font-size: calc((11px * var(--price-scale, 1)) * var(--ts, 1)); padding: 2px 8px; display: inline-block; }
 
 /* TOTALS — each person per day, one table per week (Sun–Sat, matching the
    calendar grid). Inside the scroller, under the chart. */
 .iif-totals { padding: 14px 4px 24px; display: flex; flex-direction: column; gap: 16px; }
 .iif-totals-table {
   border-collapse: collapse; width: 100%;
-  font-size: calc(12px * var(--price-scale, 1));
+  font-size: calc((12px * var(--price-scale, 1)) * var(--ts, 1));
 }
 .iif-totals-table th, .iif-totals-table td {
   border: 1px solid var(--line); padding: 4px 6px; text-align: center; white-space: nowrap;
 }
 .iif-totals-table thead th {
   background: var(--bg); color: var(--ink-soft);
-  font-size: calc(11px * var(--price-scale, 1)); font-weight: 700;
+  font-size: calc((11px * var(--price-scale, 1)) * var(--ts, 1)); font-weight: 700;
 }
 .iif-totals-table .iif-tot-name { text-align: left; }
 .iif-totals-table thead .iif-tot-name { color: var(--ink); }
@@ -2359,7 +2359,7 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
   border-radius: 6px;
   background: var(--bg);
   color: var(--ink-soft);
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   white-space: pre-wrap;
   word-break: break-word;
   /* Long note lines must not push the chart off the screen */
@@ -2374,7 +2374,7 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
 .iif-src-open { display: block; }
 .iif-src-input {
   display: block; width: 100%; resize: vertical;
-  padding: 6px 8px; font: inherit; font-size: 14px;
+  padding: 6px 8px; font: inherit; font-size: calc(14px * var(--ts, 1));
   border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--ink);
 }
@@ -2387,23 +2387,23 @@ body.dark-mode .iif-grid tbody tr.iif-differs td { background: #3f1212; }
   margin-top: 8px;
 }
 .iif-cell-bar[hidden] { display: none; }
-.iif-cell-what { font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-right: auto; }
-.iif-cell-hint { flex: 1 1 100%; font-size: 12px; color: #d97706; }
+.iif-cell-what { font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--ink-soft); margin-right: auto; }
+.iif-cell-hint { flex: 1 1 100%; font-size: calc(12px * var(--ts, 1)); color: #d97706; }
 .iif-cell-hint[hidden] { display: none; }
-.iif-cell-bar button { padding: 8px 16px; font-size: 14px; border-radius: var(--radius); cursor: pointer; }
-.iif-src-error { margin: 6px 0 0; font-size: 12px; color: var(--danger, #dc2626); }
+.iif-cell-bar button { padding: 8px 16px; font-size: calc(14px * var(--ts, 1)); border-radius: var(--radius); cursor: pointer; }
+.iif-src-error { margin: 6px 0 0; font-size: calc(12px * var(--ts, 1)); color: var(--danger, #dc2626); }
 .iif-src-error[hidden] { display: none; }
-.iif-cell-hint { display: block; margin-top: 4px; font-size: 12px; color: #d97706; }
+.iif-cell-hint { display: block; margin-top: 4px; font-size: calc(12px * var(--ts, 1)); color: #d97706; }
 .iif-pick-value { border-bottom: 1px dashed var(--ink-soft); }
 .iif-empty-emp { color: #dc2626; }
-.iif-score { font-size: calc(12px * var(--price-scale)); font-weight: 700; }
+.iif-score { font-size: calc((12px * var(--price-scale)) * var(--ts, 1)); font-weight: 700; }
 .iif-footer {
   display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-shrink: 0;
   padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
-.iif-download-btn { padding: 10px 20px; border: none; border-radius: var(--radius); font-weight: 600; font-size: 14px; cursor: pointer; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
+.iif-download-btn { padding: 10px 20px; border: none; border-radius: var(--radius); font-weight: 600; font-size: calc(14px * var(--ts, 1)); cursor: pointer; background: var(--accent); color: var(--accent-ink); white-space: nowrap; }
 
 .modal-panel {
   background: var(--surface);
@@ -2440,7 +2440,7 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 }
 .modal-title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--ts, 1));
   font-weight: 700;
 }
 .assign-member-item {
@@ -2449,7 +2449,7 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   gap: 10px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
 }
 .assign-member-item:last-child { border-bottom: none; }
 .assign-member-item input[type="checkbox"] {
@@ -2467,7 +2467,7 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--bg);
-  font-size: 16px; /* 16px minimum prevents iOS Safari auto-zoom on focus */
+  font-size: calc(16px * var(--ts, 1)); /* 16px minimum prevents iOS Safari auto-zoom on focus */
   color: var(--ink);
   outline: none;
   -webkit-appearance: none;
@@ -2503,7 +2503,7 @@ input[type="search"]::-webkit-search-cancel-button {
   border: none;
   background: none;
   color: var(--ink-soft);
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   line-height: 1;
   cursor: pointer;
   padding: 6px 8px;
@@ -2517,7 +2517,7 @@ input[type="search"]::-webkit-search-cancel-button {
   display: block;
   border: none;
   background: none;
-  font-size: 17px;
+  font-size: calc(17px * var(--ts, 1));
   cursor: pointer;
   padding: 6px 8px;
 }
@@ -2625,7 +2625,7 @@ input[type="search"]::-webkit-search-cancel-button {
   background: #fffbeb;
   border-color: #fde68a;
 }
-.note-card.nav-card .note-chevron { color: var(--ink-soft); font-size: 18px; flex-shrink: 0; }
+.note-card.nav-card .note-chevron { color: var(--ink-soft); font-size: calc(18px * var(--ts, 1)); flex-shrink: 0; }
 
 .nav-spinner {
   display: inline-block;
@@ -2668,7 +2668,7 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Aggregator match card (inside the detail view) */
 .note-card.aggregator-match .match-body {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   color: var(--ink);
   white-space: pre-wrap;
   word-break: break-word;
@@ -2677,7 +2677,7 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Small customer tag at top of a pinned recent-customer-note card */
 .customer-tag {
   display: block;
-  font-size: 11px;
+  font-size: calc(11px * var(--ts, 1));
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -2691,7 +2691,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 .note-card .note-title {
   font-weight: 700;
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -2700,13 +2700,13 @@ input[type="search"]::-webkit-search-cancel-button {
   text-overflow: ellipsis;
 }
 .note-card .note-date {
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   color: var(--ink-soft);
   flex-shrink: 0;
   white-space: nowrap;
 }
 .note-card .note-preview {
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   color: var(--ink-soft);
   margin: 4px 0 0;
   display: -webkit-box;
@@ -2738,7 +2738,7 @@ input[type="search"]::-webkit-search-cancel-button {
   gap: 12px;
 }
 .setting-row label {
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   color: var(--ink);
   margin: 0;
   flex: 1;
@@ -2752,7 +2752,7 @@ input[type="search"]::-webkit-search-cancel-button {
 .stepper-btn {
   width: 40px;
   height: 40px;
-  font-size: 20px;
+  font-size: calc(20px * var(--ts, 1));
   line-height: 1;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -2772,7 +2772,7 @@ input[type="search"]::-webkit-search-cancel-button {
   border-left: none;
   border-right: none;
   border-radius: 0;
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
   outline: none;
@@ -2783,7 +2783,7 @@ input[type="search"]::-webkit-search-cancel-button {
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
   outline: none;
@@ -2797,7 +2797,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 .setting-list-title {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   font-weight: 700;
   color: var(--ink-soft);
   text-transform: uppercase;
@@ -2828,13 +2828,13 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Why a row is locked, under the row it refers to. */
 .member-note {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   color: var(--ink-soft);
 }
 
 /* Settings: shared building blocks + narrow-phone friendliness */
-.setting-hint { font-size: 13px; margin: 0 0 8px; }
-.setting-inline-label { font-size: 13px; color: var(--ink-soft); margin: 0 0 6px; }
+.setting-hint { font-size: calc(13px * var(--ts, 1)); margin: 0 0 8px; }
+.setting-inline-label { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); margin: 0 0 6px; }
 .setting-btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .setting-btn-row > * { flex: 1 1 120px; }
 .setting-btn-col { display: flex; flex-direction: column; gap: 6px; }
@@ -2844,7 +2844,7 @@ input[type="search"]::-webkit-search-cancel-button {
   align-items: flex-start;
   gap: 10px;
   cursor: pointer;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   padding: 8px 0;
   border-top: 1px solid var(--line);
 }
@@ -2853,11 +2853,11 @@ input[type="search"]::-webkit-search-cancel-button {
 .setting-check-hint {
   display: block;
   font-style: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   color: var(--ink-soft);
   margin-top: 2px;
 }
-.setting-check-tight { border-top: none; padding-top: 0; font-size: 13px; color: var(--ink-soft); }
+.setting-check-tight { border-top: none; padding-top: 0; font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); }
 .csv-textarea {
   width: 100%;
   padding: 8px 10px;
@@ -2866,7 +2866,7 @@ input[type="search"]::-webkit-search-cancel-button {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   /* 16px minimum — iOS auto-zoom again; this is the job sheet's Description
      box as well as the CSV panes. (v2026.09.21-2226) */
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
   resize: vertical;
@@ -2890,7 +2890,7 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .setting-sub-title {
   margin: 14px 0 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ts, 1));
   font-weight: 700;
   color: var(--ink-soft);
   text-transform: uppercase;
@@ -2914,7 +2914,7 @@ input[type="search"]::-webkit-search-cancel-button {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
 }
 /* Long emails must not push the role select and ✕ off a narrow screen */
 .member-item .member-email {
@@ -2930,21 +2930,21 @@ input[type="search"]::-webkit-search-cancel-button {
   display: flex; flex-direction: column; gap: 8px;
   padding: 10px 12px; background: var(--bg);
   border: 1px solid var(--line); border-radius: var(--radius);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
 }
 .member-card-top { display: flex; align-items: flex-start; gap: 8px; }
 /* Settings › Members › Shared notes (v2026.10.28-2315) */
-.member-shared-btn { margin-top: 8px; align-self: flex-start; font-size: 13px; padding: 6px 12px; }
+.member-shared-btn { margin-top: 8px; align-self: flex-start; font-size: calc(13px * var(--ts, 1)); padding: 6px 12px; }
 .member-shared-price { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .member-shared-item { gap: 8px; }
 .member-shared-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: var(--ink); cursor: pointer; }
 .member-shared-name { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.member-shared-sub { font-size: 12px; color: var(--ink-soft); }
-.member-shared-unshare, .member-shared-price-toggle { font-size: 13px; padding: 6px 10px; flex-shrink: 0; }
+.member-shared-sub { font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
+.member-shared-unshare, .member-shared-price-toggle { font-size: calc(13px * var(--ts, 1)); padding: 6px 10px; flex-shrink: 0; }
 /* anywhere, not ellipsis: an address with no spaces still has to break. */
 .member-card-email { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .member-field { display: flex; flex-direction: column; gap: 3px; }
-.member-field-label { font-size: 11px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
+.member-field-label { font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
 .member-field select { width: 100%; min-width: 0; }
 
 .member-email {
@@ -2956,7 +2956,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 .member-role-select {
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   padding: 4px 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -2969,7 +2969,7 @@ input[type="search"]::-webkit-search-cancel-button {
   border: none;
   color: var(--danger);
   cursor: pointer;
-  font-size: 16px;
+  font-size: calc(16px * var(--ts, 1));
   padding: 2px 6px;
   flex-shrink: 0;
 }
@@ -2987,7 +2987,7 @@ input[type="search"]::-webkit-search-cancel-button {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
   outline: none;
@@ -2997,7 +2997,7 @@ input[type="search"]::-webkit-search-cancel-button {
   padding: 8px 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
 }
@@ -3010,7 +3010,7 @@ input[type="search"]::-webkit-search-cancel-button {
   border-radius: var(--radius);
   font-weight: 600;
   cursor: pointer;
-  font-size: 14px;
+  font-size: calc(14px * var(--ts, 1));
 }
 /* Narrow phones: stop settings rows squeezing side by side */
 @media (max-width: 430px) {
@@ -3033,7 +3033,7 @@ input[type="search"]::-webkit-search-cancel-button {
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   background: var(--bg);
   color: var(--ink);
   outline: none;
@@ -3057,21 +3057,21 @@ input[type="search"]::-webkit-search-cancel-button {
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 4px 4px 4px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ts, 1));
   color: var(--ink);
 }
 .keyword-pill button {
   background: transparent;
   border: 0;
   color: var(--ink-soft);
-  font-size: 18px;
+  font-size: calc(18px * var(--ts, 1));
   line-height: 1;
   cursor: pointer;
   padding: 0 8px;
   border-radius: 999px;
 }
 .keyword-pill button:hover { color: var(--danger); }
-.keyword-empty { color: var(--ink-soft); font-style: italic; font-size: 13px; }
+.keyword-empty { color: var(--ink-soft); font-style: italic; font-size: calc(13px * var(--ts, 1)); }
 
 .reorder-list { list-style: none; padding: 0; margin: 0; }
 .reorder-item {
@@ -3085,11 +3085,11 @@ input[type="search"]::-webkit-search-cancel-button {
   margin-bottom: 6px;
 }
 .reorder-item:last-child { margin-bottom: 0; }
-.reorder-label { flex: 1; font-size: 14px; color: var(--ink); }
+.reorder-label { flex: 1; font-size: calc(14px * var(--ts, 1)); color: var(--ink); }
 .reorder-item button {
   background: transparent;
   border: 0;
-  font-size: 20px;
+  font-size: calc(20px * var(--ts, 1));
   color: var(--ink);
   cursor: pointer;
   padding: 4px 10px;
@@ -3125,7 +3125,7 @@ body.vv-zoomed-pinch .editor-new-actions { display: none !important; }
   color: var(--accent-ink);
   border: 0;
   box-shadow: 0 6px 16px rgba(0,0,0,0.2);
-  font-size: 32px;
+  font-size: calc(32px * var(--ts, 1));
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -3287,7 +3287,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
   border: 0;
   outline: 0;
   padding: 4px 12px 2px;     /* was 16px 16px 6px (v2026.10.01-1904) */
-  font: 700 19px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 700 calc(19px * var(--ts, 1))/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--surface);
   color: var(--ink);
 }
@@ -3306,7 +3306,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
   outline: 0;
   resize: none;
   padding: 6px 16px 16px;
-  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: calc(16px * var(--ts, 1))/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background: var(--surface);
   color: var(--ink);
   min-height: 0;
@@ -3383,7 +3383,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .price-drop-v { width: 3px; }
 
 /* Manual refresh button (home header) */
-#refresh-btn { font-size: 18px; line-height: 1; }
+#refresh-btn { font-size: calc(18px * var(--ts, 1)); line-height: 1; }
 #refresh-btn.spinning { opacity: 0.5; }   /* a menu row now — no spin (v2026.10.01-1904) */
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 
@@ -3440,7 +3440,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .editor-new-actions[hidden] { display: none; }
 .new-action-btn {
   font-family: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   font-weight: 600;
   padding: 12px 20px;
   border-radius: 999px;
@@ -3459,7 +3459,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
   height: 30px;
   border-radius: 50%;
   border: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--ts, 1));
   line-height: 1;
   display: flex;
   align-items: center;
@@ -3500,7 +3500,7 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 /* Section breaks: a hairline and a small heading instead of a big gap. */
 .job-panel .job-sec {
   margin: 12px 0 6px; padding-top: 8px; border-top: 1px solid var(--line);
-  font-size: 11px; letter-spacing: 0.04em;
+  font-size: calc(11px * var(--ts, 1)); letter-spacing: 0.04em;
 }
 .job-panel .job-sec label { cursor: pointer; }
 /* Start, End and Hours stacked: label left, field right — they can no longer
@@ -3517,17 +3517,17 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .job-cust-chip {
   display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
   padding: 6px 6px 6px 12px; border-radius: 999px;
-  background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 15px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: calc(15px * var(--ts, 1));
 }
 .job-cust-chip-x {
   background: rgba(255,255,255,0.25); color: inherit; border: 0; border-radius: 999px;
-  width: 28px; height: 28px; font-size: 14px; line-height: 1; cursor: pointer; flex: 0 0 auto;
+  width: 28px; height: 28px; font-size: calc(14px * var(--ts, 1)); line-height: 1; cursor: pointer; flex: 0 0 auto;
 }
 #job-address-wrap { margin-top: 8px; }
 /* Tighter crew lines, and the note only once asked for. */
 .job-panel .job-crew-row { padding: 6px 8px; gap: 4px; align-items: stretch; }   /* .member-item centres; a line with no "+ note" floated mid-row */
 .job-crew-note-add {
-  background: none; border: 0; color: var(--accent); font: inherit; font-size: 12px;
+  background: none; border: 0; color: var(--accent); font: inherit; font-size: calc(12px * var(--ts, 1));
   cursor: pointer; padding: 4px 2px;
 }
 .job-extra-btns { margin-top: 10px; }
@@ -3547,15 +3547,15 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 1400; max-width: calc(100vw - 32px);
   background: rgba(20, 20, 24, 0.94); color: #fff; border: 0;
-  font: inherit; font-size: 14px; font-weight: 600; text-align: center;
+  font: inherit; font-size: calc(14px * var(--ts, 1)); font-weight: 600; text-align: center;
   padding: 12px 18px; border-radius: 999px; cursor: pointer;
   box-shadow: 0 6px 18px rgba(0,0,0,0.3);
 }
 
 /* Hours: customer picker + totals switch (v2026.10.03-2013) */
-.iif-cust-sel { font-size: 16px; max-width: 46vw; }   /* 16px: iOS focus zoom */
+.iif-cust-sel { font-size: calc(16px * var(--ts, 1)); max-width: 46vw; }   /* 16px: iOS focus zoom */
 .iif-tot-switch { display: flex; gap: 0; align-self: flex-start; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.iif-tot-mode { font: inherit; font-size: 13px; padding: 6px 12px; border: 0; background: var(--surface); color: var(--ink); cursor: pointer; }
+.iif-tot-mode { font: inherit; font-size: calc(13px * var(--ts, 1)); padding: 6px 12px; border: 0; background: var(--surface); color: var(--ink); cursor: pointer; }
 .iif-tot-mode + .iif-tot-mode { border-left: 1px solid var(--line); }
 .iif-tot-mode.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .iif-cust-row { cursor: pointer; }
@@ -3564,29 +3564,29 @@ body.vv-zoomed-pinch #calendar-view.active:not(:has(.cal-grid-scroll)) .cal-cell
 .iif-cust-sub td, .iif-cust-sub th { background: var(--bg); font-size: 0.95em; }
 
 /* My hours (customer) + customer link hours controls (v2026.10.03-2042) */
-.myh-date { font-size: 16px; }   /* iOS focus zoom */
+.myh-date { font-size: calc(16px * var(--ts, 1)); }   /* iOS focus zoom */
 .myh-main { padding: 12px; }
 .myh-table td.myh-who { text-align: left; white-space: normal; }
 .cust-link-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; }
-.cust-link-hours .setting-check { padding: 0; align-items: center; font-size: 14px; }
+.cust-link-hours .setting-check { padding: 0; align-items: center; font-size: calc(14px * var(--ts, 1)); }
 .cust-link-hours .setting-check input[type="checkbox"] { margin-top: 0; }
-.cust-link-hours input[type="date"] { font-size: 16px; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
+.cust-link-hours input[type="date"] { font-size: calc(16px * var(--ts, 1)); padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
 
 /* Customer link search (v2026.10.03-2145) */
 .cust-link-pick { display: flex; flex-direction: column; gap: 6px; flex: 1 1 100%; min-width: 0; }
 .cust-link-results { max-height: 260px; overflow-y: auto; }
-.cust-link-tag { margin-left: 6px; font-size: 11px; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
+.cust-link-tag { margin-left: 6px; font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; }
 
 /* Job menu links look like the buttons beside them (v2026.10.04-1840) */
 a.job-menu-link { display: block; text-align: center; text-decoration: none; box-sizing: border-box; }
 a.job-menu-link[hidden] { display: none; }
 /* Job menu info, bigger (v2026.11.09-1723) */
-#job-menu .modal-title { font-size: 22px; }
-.job-menu-sub { font-size: 16px; color: var(--ink); margin-bottom: 10px; }
+#job-menu .modal-title { font-size: calc(22px * var(--ts, 1)); }
+.job-menu-sub { font-size: calc(16px * var(--ts, 1)); color: var(--ink); margin-bottom: 10px; }
 .job-menu-crew { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
-.job-menu-crew .cal-chip { font-size: 13px; padding: 2px 9px; }
+.job-menu-crew .cal-chip { font-size: calc(13px * var(--ts, 1)); padding: 2px 9px; }
 .job-menu-crew[hidden], .job-menu-note[hidden] { display: none; }
-.job-menu-note { font-size: 16px; white-space: pre-wrap; margin: 0 0 14px; max-height: 40vh; overflow-y: auto; }
+.job-menu-note { font-size: calc(16px * var(--ts, 1)); white-space: pre-wrap; margin: 0 0 14px; max-height: 40vh; overflow-y: auto; }
 
 .myh-nc { color: var(--ink-soft); font-size: 0.9em; }   /* v2026.10.04-1847 */
 
@@ -3596,13 +3596,13 @@ a.job-menu-link[hidden] { display: none; }
      basis meant 100% of the header's HEIGHT, so the strip covered the toolbar. */
   flex: none; order: -1; align-self: stretch; width: 100%; box-sizing: border-box;
   margin: 0 0 4px; padding: 4px 10px; border: none; border-radius: 6px;
-  background: #f59e0b; color: #1f1300; font-size: 13px; font-weight: 700; text-align: center; cursor: pointer;
+  background: #f59e0b; color: #1f1300; font-size: calc(13px * var(--ts, 1)); font-weight: 700; text-align: center; cursor: pointer;
 }
 body.previewing .app-header { flex-wrap: wrap; }
 body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu { display: none !important; }
 .view-as-row { cursor: pointer; }
-.view-as-row .view-as-sub { margin-left: auto; font-size: 12px; }
-.view-as-label { list-style: none; font-size: 12px; font-weight: 700; color: var(--ink-soft); margin: 10px 2px 4px; }
+.view-as-row .view-as-sub { margin-left: auto; font-size: calc(12px * var(--ts, 1)); }
+.view-as-label { list-style: none; font-size: calc(12px * var(--ts, 1)); font-weight: 700; color: var(--ink-soft); margin: 10px 2px 4px; }
 
 /* Day view: ALL of a job's text, always (v2026.11.27-0429). Nothing trims or clamps; when it
    doesn't fit, fitDayBlock() shrinks that box's text (--fit) until it does. */
@@ -3610,7 +3610,7 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 /* v2026.12.14-1930: the notes shrink first (--fit-note); bigger text on a computer (--desk); never below
    70%, and a box that still can't fit everything ends in "…" (full text on hover). */
 #cal-day-timeline .cal-block > .cal-block-note { zoom: calc(var(--day-text, 1) * var(--desk, 1) * var(--fit, 1) * var(--fit-note, 1)); }
-@media (hover: hover) and (pointer: fine) { #cal-day-timeline { --desk: 1.25; } }
+/* (v2026.12.23-0958: the computer-only 25% went — Settings › Text size does it for everything now) */
 #cal-day-timeline .cal-block.cal-block-cut::after { content: '…'; position: absolute; right: 3px; bottom: 0; padding: 0 5px;
   font-weight: 700; line-height: 1.3; color: var(--ink); background: var(--surface); border-radius: 4px; pointer-events: none; }
 #cal-day-timeline .cal-block .cal-block-who,
@@ -3629,42 +3629,42 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 /* ---------- INVOICES (v2026.12.07-0415) ---------- */
 .inv-main { padding: 8px 12px 140px; max-width: 760px; margin: 0 auto; }
 .inv-card-top { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
-.inv-card-sub { color: var(--ink-soft); font-size: 13px; margin-top: 2px; }
+.inv-card-sub { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); margin-top: 2px; }
 .inv-fields { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
 .inv-field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .inv-field-row { display: flex; gap: 10px; }
-.inv-label { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
-.inv-input { font: inherit; font-size: 16px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+.inv-label { font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.04em; }
+.inv-input { font: inherit; font-size: calc(16px * var(--ts, 1)); padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
   background: var(--surface); color: var(--ink); min-width: 0; width: 100%; }
 .inv-input:disabled { opacity: 0.85; }
 .inv-cust-btn { text-align: left; }
 .inv-cust-results { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; background: var(--surface); }
 .inv-cust-results button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line);
   background: none; color: var(--ink); font: inherit; cursor: pointer; }
-.inv-prev { font-size: 13px; color: var(--ink-soft); }
+.inv-prev { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); }
 .inv-prev-row { display: grid; grid-template-columns: 70px 110px 1fr; gap: 8px; padding: 2px 0; }
-.inv-warn { color: var(--danger); font-size: 13px; margin: 2px 0 0; }
-.inv-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; padding: 4px 0; cursor: pointer; text-decoration: underline; }
+.inv-warn { color: var(--danger); font-size: calc(13px * var(--ts, 1)); margin: 2px 0 0; }
+.inv-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: calc(14px * var(--ts, 1)); padding: 4px 0; cursor: pointer; text-decoration: underline; }
 .inv-lines { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .inv-line { display: flex; align-items: flex-start; gap: 6px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 8px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
 .inv-line input { -webkit-user-select: text; user-select: text; }
 .inv-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .inv-nums { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
-.inv-nums label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--ink-soft); width: 86px; }
+.inv-nums label { display: flex; flex-direction: column; gap: 2px; font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); width: 86px; }
 .inv-nums .inv-total-label { width: 120px; }
 .inv-amount { margin-left: auto; font-weight: 600; padding-bottom: 8px; white-space: nowrap; }
-.inv-grip { touch-action: none; cursor: grab; color: var(--ink-soft); font-size: 18px; padding: 6px 2px; line-height: 1; }
-.inv-del { border: 0; background: none; color: var(--ink-soft); font-size: 16px; padding: 6px; cursor: pointer; }
+.inv-grip { touch-action: none; cursor: grab; color: var(--ink-soft); font-size: calc(18px * var(--ts, 1)); padding: 6px 2px; line-height: 1; }
+.inv-del { border: 0; background: none; color: var(--ink-soft); font-size: calc(16px * var(--ts, 1)); padding: 6px; cursor: pointer; }
 .inv-group { border: 2px solid var(--accent); border-radius: var(--radius); padding: 6px; display: flex; flex-direction: column; gap: 6px; background: var(--bg); }
 .inv-group-head { border: 0; background: transparent; padding: 2px; }
 .inv-group-desc { font-weight: 700; }
 .inv-group-items { display: flex; flex-direction: column; gap: 6px; padding-left: 16px; }
 .inv-add-sub { align-self: flex-start; margin-left: 16px; }
 .inv-add-row { display: flex; gap: 10px; margin: 14px 0; }
-.inv-totals { margin-left: auto; max-width: 280px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+.inv-totals { margin-left: auto; max-width: 280px; display: flex; flex-direction: column; gap: 4px; font-size: calc(15px * var(--ts, 1)); }
 .inv-totals > div { display: flex; justify-content: space-between; gap: 20px; }
-.inv-grand { font-weight: 700; font-size: 17px; border-top: 1px solid var(--line); padding-top: 4px; }
+.inv-grand { font-weight: 700; font-size: calc(17px * var(--ts, 1)); border-top: 1px solid var(--line); padding-top: 4px; }
 .inv-dragging { opacity: 0.45; }
 .inv-drop-mark { position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 5; }
 
@@ -3675,11 +3675,11 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
 .inv-pick-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .inv-pick-row input[type="checkbox"] { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .inv-pick-main { flex: 1; min-width: 0; }
-.inv-pick-sub { display: block; color: var(--ink-soft); font-size: 12px; margin-top: 2px; }
+.inv-pick-sub { display: block; color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); margin-top: 2px; }
 .inv-pick-price { white-space: nowrap; font-weight: 600; }
 .inv-paste { min-height: 170px; resize: vertical; }
 .inv-rate-row { display: grid; grid-template-columns: 96px 1fr 90px; gap: 8px; align-items: center; margin: 6px 0; }
-.inv-rate-type { font-size: 14px; }
+.inv-rate-type { font-size: calc(14px * var(--ts, 1)); }
 .inv-nums select.inv-input { padding: 7px 4px; }
 
 /* Invoices stage 3 (v2026.12.07-0450) */
@@ -3702,7 +3702,7 @@ body.previewing .fab, body.previewing #fab-menu, body.previewing #price-fab-menu
   display: grid; min-width: 720px; align-items: center; column-gap: 4px;
   grid-template-columns: 20px minmax(200px, 1fr) 104px 64px 76px 52px 70px 92px 28px;
 }
-.inv-table .inv-thead { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; padding: 4px; border-bottom: 2px solid var(--line); }
+.inv-table .inv-thead { font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; padding: 4px; border-bottom: 2px solid var(--line); }
 .inv-table .inv-line { padding: 2px 4px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: var(--surface); }
 .inv-table .inv-item-body, .inv-table .inv-nums, .inv-table .inv-nums label { display: contents; }
 .inv-table .inv-lab { display: none; }
@@ -3807,7 +3807,7 @@ body.dark-mode { --inv-labour: #2dd4bf; --inv-material: #fbbf24; }
 .inv-table .inv-line::before {
   counter-increment: invrow; content: counter(invrow);
   grid-column: 1; grid-row: 1; align-self: center;
-  font-size: 11px; color: var(--ink-soft); text-align: right; padding-right: 2px;
+  font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); text-align: right; padding-right: 2px;
   font-variant-numeric: tabular-nums;
 }
 .inv-table .inv-thead::before { content: '#'; grid-column: 1; text-align: right; padding-right: 2px; }
@@ -3855,8 +3855,8 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 #invoice-view .inv-table .inv-group-head.inv-k-labour { background: color-mix(in srgb, var(--k) 20%, var(--bg)); }
 #invoice-view .inv-table .inv-group-head.inv-k-labour .c-desc { background: transparent; }
 /* Colour key in the ⋯ menu */
-.inv-key { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); -webkit-user-select: none; user-select: none; }
-.inv-key-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.inv-key { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-top: 1px solid var(--line); font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); -webkit-user-select: none; user-select: none; }
+.inv-key-title { font-size: calc(11px * var(--ts, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .inv-key-row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .inv-swatch { display: inline-block; width: 18px; height: 14px; border-radius: 3px; flex: none;
   border: 1px solid var(--k); border-left-width: 4px; background: color-mix(in srgb, var(--k) 15%, var(--surface)); }
@@ -3869,7 +3869,7 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 
 /* v2026.12.09-2220: hours lines — Type, Name, Date (card view: side by side). */
 .inv-hrs { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
-.inv-hrs label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--ink-soft); }
+.inv-hrs label { display: flex; flex-direction: column; gap: 2px; font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); }
 .inv-hrs .c-type { width: 130px; }
 .inv-hrs .c-name { flex: 1; min-width: 110px; }
 .inv-hrs .c-date { width: 130px; }
@@ -3877,12 +3877,12 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 /* Group fold arrow and corner handle */
 .inv-gdesc { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
 .inv-gdesc .inv-input { flex: 1; min-width: 0; }
-.inv-fold { border: 0; background: none; color: var(--ink-soft); font-size: 15px; padding: 4px 6px; cursor: pointer; flex: none; line-height: 1; }
-.inv-fold-count { flex: none; font-size: 12px; color: var(--ink-soft); background: var(--line); border-radius: 10px; padding: 1px 7px; }
+.inv-fold { border: 0; background: none; color: var(--ink-soft); font-size: calc(15px * var(--ts, 1)); padding: 4px 6px; cursor: pointer; flex: none; line-height: 1; }
+.inv-fold-count { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); background: var(--line); border-radius: 10px; padding: 1px 7px; }
 .inv-group.inv-collapsed > .inv-group-items, .inv-group.inv-collapsed > .inv-add-sub, .inv-group.inv-collapsed > .inv-resize { display: none; }
 #invoice-view .inv-group { position: relative; }
 .inv-resize { position: absolute; right: 1px; bottom: 0; width: 26px; height: 24px; display: flex; align-items: flex-end; justify-content: flex-end;
-  padding: 0 3px 2px 0; color: var(--k, var(--accent)); font-size: 15px; line-height: 1; cursor: ns-resize; touch-action: none;
+  padding: 0 3px 2px 0; color: var(--k, var(--accent)); font-size: calc(15px * var(--ts, 1)); line-height: 1; cursor: ns-resize; touch-action: none;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; z-index: 4; }
 .inv-resize-in { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .inv-resize-out { opacity: 0.4; }
@@ -3934,8 +3934,8 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 .inv-table .inv-group-items .c-name > .inv-input { margin-left: 14px; width: calc(100% - 14px); }
 
 /* v2026.12.10-2046: a fold arrow you can see and hit. */
-.inv-fold { font-size: 20px; color: var(--accent); padding: 4px 8px; min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
-.inv-table .inv-fold { font-size: 18px; min-width: 28px; min-height: 28px; padding: 2px 4px; }
+.inv-fold { font-size: calc(20px * var(--ts, 1)); color: var(--accent); padding: 4px 8px; min-width: 34px; min-height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+.inv-table .inv-fold { font-size: calc(18px * var(--ts, 1)); min-width: 28px; min-height: 28px; padding: 2px 4px; }
 
 /* v2026.12.10-2238: same button, the chevron fills it. */
 .inv-fold { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 3px; }
@@ -3943,11 +3943,11 @@ body.dark-mode #invoice-view .inv-k-material, body.dark-mode .inv-key .inv-k-mat
 .inv-table .inv-fold { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 2px; }
 
 /* v2026.12.11-1625: growing descriptions, blank lines, the preview, price table room. */
-textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: block; min-height: 0; font: inherit; font-size: 16px; }
-.inv-table textarea.inv-desc { font-size: 15px; }
+textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: block; min-height: 0; font: inherit; font-size: calc(16px * var(--ts, 1)); }
+.inv-table textarea.inv-desc { font-size: calc(15px * var(--ts, 1)); }
 .inv-line textarea { -webkit-user-select: text; user-select: text; }
 .inv-blank { align-items: center; border-style: dashed; background: transparent; }
-.inv-blank-label { flex: 1; color: var(--ink-soft); font-size: 13px; font-style: italic; padding: 4px 6px; }
+.inv-blank-label { flex: 1; color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); font-style: italic; padding: 4px 6px; }
 .inv-table .inv-blank-label { grid-row: 1; }
 .inv-preview { position: fixed; inset: 0; z-index: 400; background: #4b5563; display: flex; flex-direction: column;
   height: 100vh; height: var(--app-vh, 100dvh); }
@@ -3969,7 +3969,7 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-add-menu[hidden] { display: none; }
 .inv-add-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: 0; background: none; color: var(--ink);
   font: inherit; font-weight: 600; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
-.inv-add-opt em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-soft); }
+.inv-add-opt em { font-style: normal; font-weight: 400; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
 .inv-add-opt:hover, .inv-add-opt:active { background: var(--bg); }
 /* Labour sheet and Several items tabs */
 .inv-man { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
@@ -3982,7 +3982,7 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-lines:not(.inv-table) .inv-item:not(.inv-open) .c-um:not(.inv-show),
 .inv-lines:not(.inv-table) .inv-item:not(.inv-open) .c-mk:not(.inv-show),
 .inv-lines:not(.inv-table) .inv-item:not(.inv-open) .c-type { display: none; }
-.inv-more-btn { border: 0; background: none; color: var(--ink-soft); font-size: 18px; line-height: 1; padding: 6px 4px 8px; cursor: pointer; align-self: flex-end; }
+.inv-more-btn { border: 0; background: none; color: var(--ink-soft); font-size: calc(18px * var(--ts, 1)); line-height: 1; padding: 6px 4px 8px; cursor: pointer; align-self: flex-end; }
 .inv-item.inv-open .inv-more-btn { color: var(--accent); }
 .inv-table .inv-more-btn { display: none; }
 .inv-hrs-manual textarea.inv-desc { flex: 1 1 100%; }
@@ -3990,28 +3990,28 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-suggest { position: absolute; z-index: 40; display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; padding: 4px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
 .inv-sug { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; border: 0; background: none; color: var(--ink);
-  font: inherit; font-size: 14px; padding: 9px 10px; border-radius: 6px; cursor: pointer; }
+  font: inherit; font-size: calc(14px * var(--ts, 1)); padding: 9px 10px; border-radius: 6px; cursor: pointer; }
 .inv-sug:hover, .inv-sug:active { background: var(--bg); }
 .inv-sug-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inv-sug-sub { flex: none; color: var(--ink-soft); font-size: 12px; }
-.inv-sug-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 8px; font-size: 11px; font-weight: 700; color: #fff; background: #0d9488; }
+.inv-sug-sub { flex: none; color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); }
+.inv-sug-tag { display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 8px; font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: #fff; background: #0d9488; }
 
 /* v2026.12.11-2200: the invoice + menu */
 .inv-fab-menu { min-width: 260px; max-width: calc(100vw - 36px); }
 .inv-fab-menu .fab-menu-item { font-weight: 600; }
-.inv-fab-menu .fab-menu-item em { display: block; font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+.inv-fab-menu .fab-menu-item em { display: block; font-style: normal; font-weight: 400; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); margin-top: 2px; }
 #inv-fab[hidden], .inv-fab-menu[hidden] { display: none; }
 
 /* v2026.12.11-2233: standard screen layout */
 .header-spacer { flex: 1; }
 .price-filter-clear {
-  flex-shrink: 0; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  flex-shrink: 0; font: inherit; font-size: calc(13px * var(--ts, 1)); font-weight: 700; cursor: pointer;
   color: var(--accent); background: var(--accent-ink); border: 0; border-radius: 999px; padding: 5px 12px; }
 .cal-filter-q { width: 100%; margin: 4px 0 6px; }
 .cal-filter-list { max-height: 30vh; overflow-y: auto; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
 .cal-filter-list:empty { display: none; }
 .cal-filter-list .setting-hint { margin: 8px 10px; }
-.cal-filter-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 15px; }
+.cal-filter-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: calc(15px * var(--ts, 1)); }
 .cal-filter-row:last-child { border-bottom: 0; }
 .cal-filter-row input { width: 18px; height: 18px; flex: none; }
 /* Invoice: more room to tap between lines */
@@ -4027,9 +4027,9 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 
 /* v2026.12.11-2253: one resize handle everywhere — the corner arrow, day-view size. */
 .cal-resize { background: none; display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 2px 1px 0;
-  color: var(--accent); font-size: 20px; line-height: 1; -webkit-user-select: none; user-select: none; }
+  color: var(--accent); font-size: calc(20px * var(--ts, 1)); line-height: 1; -webkit-user-select: none; user-select: none; }
 .cal-resize::after { content: '◢'; }
-.inv-resize { width: 30px; height: 24px; padding: 0 2px 1px 0; font-size: 20px; }
+.inv-resize { width: 30px; height: 24px; padding: 0 2px 1px 0; font-size: calc(20px * var(--ts, 1)); }
 /* Group resize, like a job's: the outline stretches live, lifted; the rest fades. */
 .inv-resize-frame { position: absolute; z-index: 6; pointer-events: none; border: 3px solid var(--accent);
   border-radius: var(--radius); box-shadow: 0 8px 22px rgba(0,0,0,0.35); }
@@ -4040,7 +4040,7 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 #cal-filter-btn.active, #calday-filter-btn.active { color: var(--accent); font-weight: 700; }
 
 /* v2026.12.11-2308: invoice status, resume setting */
-.inv-status { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; color: #fff; vertical-align: 1px; }
+.inv-status { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: calc(11px * var(--ts, 1)); font-weight: 700; color: #fff; vertical-align: 1px; }
 .inv-st-notsent { background: #6b7280; }
 .inv-st-sent { background: #2563eb; }
 .inv-st-paid { background: #16a34a; }
@@ -4048,7 +4048,7 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-card-status { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
 .inv-card-status[hidden] { display: none; }
 .inv-status-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.inv-st-btn { border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 14px; padding: 9px 6px; border-radius: 8px; cursor: pointer; }
+.inv-st-btn { border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: calc(14px * var(--ts, 1)); padding: 9px 6px; border-radius: 8px; cursor: pointer; }
 .inv-st-btn.active { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 700; }
 .inv-status-sel { max-width: 220px; }
 #inv-filter-btn.active { color: var(--accent); font-weight: 700; }
@@ -4056,16 +4056,16 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .resume-input { width: 90px; }
 
 /* v2026.12.11-2320 */
-.note-addr-head { font-weight: 700; font-size: 16px; color: var(--ink); margin-bottom: 1px; }
-.note-addr-cust { font-size: 13px; color: var(--ink-soft); margin-bottom: 4px; }
+.note-addr-head { font-weight: 700; font-size: calc(16px * var(--ts, 1)); color: var(--ink); margin-bottom: 1px; }
+.note-addr-cust { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); margin-bottom: 4px; }
 .editor-addr-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 16px 0; }
 .editor-addr-line[hidden] { display: none; }
-.editor-addr { font-weight: 700; font-size: 17px; color: var(--ink); }
-.editor-addr-cust { font-size: 13px; color: var(--ink-soft); }
+.editor-addr { font-weight: 700; font-size: calc(17px * var(--ts, 1)); color: var(--ink); }
+.editor-addr-cust { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); }
 .inv-status-line { display: flex; align-items: center; gap: 12px; }
 .inv-status-hist { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 .inv-status-hist[hidden] { display: none; }
-.inv-hist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; }
+.inv-hist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: calc(13px * var(--ts, 1)); }
 .inv-prev[hidden] { display: none; }
 
 /* v2026.12.12-0006: deposit and Visible to customer */
@@ -4074,7 +4074,7 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-deposit-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .inv-deposit { width: 110px; text-align: right; }
 .inv-status-line { flex-wrap: wrap; gap: 8px 12px; }
-.inv-share-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.inv-share-inline { display: inline-flex; align-items: center; gap: 6px; font-size: calc(14px * var(--ts, 1)); white-space: nowrap; cursor: pointer; }
 .inv-share-inline input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 
 /* v2026.12.12-0659 */
@@ -4128,12 +4128,12 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 
 /* v2026.12.12-1921: Tidy addresses */
 .tidy-find { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 6px; }
-.tidy-count { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.tidy-count { display: inline-flex; align-items: center; gap: 6px; font-size: calc(14px * var(--ts, 1)); }
 .tidy-count input { width: 70px; }
 .tidy-table { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 .tidy-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); }
 .tidy-row .tidy-name { text-align: left; font-weight: 600; }
-.tidy-row .tidy-street, .tidy-row .tidy-miss { grid-column: 1 / -1; font-size: 13px; }
+.tidy-row .tidy-street, .tidy-row .tidy-miss { grid-column: 1 / -1; font-size: calc(13px * var(--ts, 1)); }
 .tidy-row .tidy-map { grid-column: 2; grid-row: 1; text-decoration: none; padding: 4px 12px; border-radius: var(--radius); }
 .tidy-row .tidy-city { grid-column: 1 / -1; }
 .tidy-row.tidy-done { opacity: 0.55; }
@@ -4150,7 +4150,7 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 .tidy-table .tidy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name map" "addr addr" "box box";
   gap: 4px 12px; align-items: center; padding: 10px 12px; }
 .tidy-table .tidy-row .tidy-name { grid-area: name; text-align: left; font-weight: 700; overflow-wrap: anywhere; }
-.tidy-table .tidy-row .tidy-street { grid-area: addr; font-size: 14px; overflow-wrap: anywhere; white-space: normal; }
+.tidy-table .tidy-row .tidy-street { grid-area: addr; font-size: calc(14px * var(--ts, 1)); overflow-wrap: anywhere; white-space: normal; }
 .tidy-table .tidy-row .tidy-map { grid-area: map; justify-self: end; }
 .tidy-table .tidy-row .tidy-city { grid-area: box; width: 100%; box-sizing: border-box; margin: 2px 0 0; }
 @media (min-width: 700px) {
@@ -4162,21 +4162,21 @@ body button.primary.danger-item { background: var(--danger); border-color: var(-
 
 /* v2026.12.13-2304: booked times on a customer's calendar */
 .cal-job.cal-booked, .cal-untimed-job.cal-booked { background: color-mix(in srgb, var(--ink-soft) 18%, var(--surface)); color: var(--ink-soft); border-color: var(--line); font-style: italic; }
-.cal-booked-band { position: absolute; left: 52px; right: 2px; z-index: 0; pointer-events: none; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-style: italic;
+.cal-booked-band { position: absolute; left: 52px; right: 2px; z-index: 0; pointer-events: none; border-radius: 6px; padding: 2px 8px; font-size: calc(12px * var(--ts, 1)); font-style: italic;
   color: var(--ink-soft); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ink-soft) 16%, transparent) 0 6px, color-mix(in srgb, var(--ink-soft) 8%, transparent) 6px 12px);
   border: 1px dashed var(--line); box-sizing: border-box; }
 .job-menu-cust { font: inherit; font-weight: 700; text-align: left; }
 
 /* v2026.12.14-1930: boxes that grow to fit their text */
 textarea.inv-grow { resize: none; overflow: hidden; display: block; min-height: 0; line-height: 1.3; }
-textarea.inv-oneline { font-size: 16px; }
+textarea.inv-oneline { font-size: calc(16px * var(--ts, 1)); }
 textarea.inv-group-desc { font-weight: 700; }
 
 /* v2026.12.14-2152: Settings › Startup times */
 .startup-person { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
 .startup-person > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .startup-runs { list-style: none; margin: 6px 0 0; padding: 0; }
-.startup-run { border-top: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
+.startup-run { border-top: 1px solid var(--line); padding: 6px 0; font-size: calc(13px * var(--ts, 1)); }
 .startup-head { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .startup-steps { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; color: var(--ink-soft); }
 .startup-step b { color: var(--ink); font-weight: 600; }
@@ -4206,11 +4206,11 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 /* v2026.12.17-2120: group delete menu, group total at the bottom, bills */
 #inv-del-menu { position: fixed; z-index: 500; left: auto; }
 #inv-del-menu .inv-del-all { color: var(--danger); }
-.inv-group-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 4px 34px 2px 8px; font-weight: 700; font-size: 14px; color: var(--ink-soft); }
+.inv-group-foot { display: flex; justify-content: flex-end; gap: 12px; padding: 4px 34px 2px 8px; font-weight: 700; font-size: calc(14px * var(--ts, 1)); color: var(--ink-soft); }
 .inv-group-foot [data-gfoot] { color: var(--ink); }
 .cal-job.cal-bill { color: #fff; background: #dc2626; border-radius: 4px; padding: 0 4px; border-left-color: #dc2626; font-weight: 600; }
 .cal-job.cal-bill .cal-job-who { color: #fff; }
-.cal-untimed-bill { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin-bottom: 4px; font-size: 14px; font-weight: 600;
+.cal-untimed-bill { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; margin-bottom: 4px; font-size: calc(14px * var(--ts, 1)); font-weight: 600;
   background: #dc2626; color: #fff; border: 1px solid #dc2626; border-radius: var(--radius); cursor: pointer; }
 .cal-bill-note { font-weight: 400; opacity: 0.9; }
 .bill-fields { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
@@ -4234,24 +4234,24 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 .jh-line { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .jh-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .jh-name { font-weight: 700; }
-.jh-chip { font-size: 13px; padding: 3px 9px; }
+.jh-chip { font-size: calc(13px * var(--ts, 1)); padding: 3px 9px; }
 .jh-step { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.jh-stepbtn { width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; }
-.jh-h { width: 64px; text-align: center; font-size: 17px; font-weight: 600; }
-.jh-hist { border: 0; background: none; font-size: 18px; cursor: pointer; padding: 4px; }
-.jh-row2 { font-size: 13px; }
-.jh-confirm { border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 999px; padding: 3px 10px; font-size: 13px; cursor: pointer; }
+.jh-stepbtn { width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: calc(20px * var(--ts, 1)); line-height: 1; cursor: pointer; }
+.jh-h { width: 64px; text-align: center; font-size: calc(17px * var(--ts, 1)); font-weight: 600; }
+.jh-hist { border: 0; background: none; font-size: calc(18px * var(--ts, 1)); cursor: pointer; padding: 4px; }
+.jh-row2 { font-size: calc(13px * var(--ts, 1)); }
+.jh-confirm { border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 999px; padding: 3px 10px; font-size: calc(13px * var(--ts, 1)); cursor: pointer; }
 .jh-confirm.on { background: var(--job-ok); border-color: var(--job-ok); color: #fff; }
-.jh-meta { color: var(--ink-soft); font-size: 12px; margin: 0; }
-.jh-note { font-size: 15px; }
+.jh-meta { color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); margin: 0; }
+.jh-note { font-size: calc(15px * var(--ts, 1)); }
 .jh-btns { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
-.jh-empnote { margin: 2px 0; font-size: 14px; }
+.jh-empnote { margin: 2px 0; font-size: calc(14px * var(--ts, 1)); }
 #price-history-modal { z-index: 110; }
 .hrs-due { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #dc2626; margin-left: 5px; vertical-align: middle; flex: none; }
 
 /* v2026.12.19-1120: suggested hours */
 .jh-h.jh-sugg::placeholder { color: var(--ink-soft); opacity: 0.7; font-style: italic; }
-.jh-accept { border: 1px solid var(--job-ok); color: var(--job-ok); background: none; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.jh-accept { border: 1px solid var(--job-ok); color: var(--job-ok); background: none; border-radius: 999px; padding: 4px 10px; font-size: calc(13px * var(--ts, 1)); font-weight: 600; cursor: pointer; }
 
 /* v2026.12.19-1125: Booking | Hours & notes switch, top of both pages */
 .job-switch { display: flex; border: 1px solid var(--accent); border-radius: 999px; overflow: hidden; margin: 2px 0 10px; }
@@ -4281,7 +4281,24 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
 .compiled-x-layer.cx-paused .compiled-x { visibility: hidden; }
 .compiled-x { position: absolute; right: calc(16px + var(--editor-sb, 10px)); pointer-events: auto; margin-top: -3px;
   width: 30px; height: 26px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
-  color: var(--danger); font-size: 14px; line-height: 1; cursor: pointer; }
+  color: var(--danger); font-size: calc(14px * var(--ts, 1)); line-height: 1; cursor: pointer; }
 .cal-chip.pill-ok { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px #16a34a; }
 .cal-chip.pill-due { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px #dc2626; }
 .cal-job .cal-job-crew, .cal-block-chips, .job-menu-crew { padding: 2px; }
+
+/* v2026.12.23-0958: text size (--ts, set by applyTextSize; every font-size above is calc(Npx * --ts)),
+   the day view's hour column growing with it, estimate cards, the customer's name on a card */
+/* The base size too: text with no size of its own, and rem sizes, follow --ts. */
+html { font-size: calc(16px * var(--ts, 1)); }
+.cal-timeline { --rail: calc(52px * var(--ts, 1)); }
+.cal-hour-label { width: calc(44px * var(--ts, 1)); white-space: nowrap; }
+.cal-booked-band { left: var(--rail, 52px); }
+.inv-card.inv-card-est { background: #fff7e6; border-color: #f2c46d; }
+body.dark-mode .inv-card.inv-card-est { background: #3a2c10; border-color: #8a6420; }
+.inv-card-cust { font-size: calc(16px * var(--ts, 1)); font-weight: 700; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jh-split { align-self: flex-start; font-size: calc(13px * var(--ts, 1)); }
+/* Bigger text on a narrow row: the date drops under a note's title rather than squeezing it,
+   and the day view's name pills keep their full width. */
+.ts-big .note-card .note-head { flex-wrap: wrap; }
+.ts-big .note-card .note-title { min-width: 55%; overflow-wrap: normal; word-break: normal; }
+.cal-day-hours-row .cal-chip { flex: none; max-width: none; }

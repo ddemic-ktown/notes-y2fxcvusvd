@@ -19,6 +19,23 @@ import { LocalFiles } from "./files.js";
 // STARTUP TIMES (v2026.12.14-2152): when each step of opening the app finished, in ms since the page
 // started loading. Kept for the last 20 starts on the device and sent to the company
 // (Settings › Startup times), so a slow start can be traced to its step.
+// TEXT SIZE (v2026.12.23-0958): Settings › Appearance, per device — 100, 125, 150 or 200%; 150 to start on
+// a computer (mouse), 100 on a phone. It scales TEXT only (every font-size is calc(Npx * --ts)):
+// scaling the whole page with CSS zoom made full-height screens 1.5× the window and would have
+// thrown off every drag and pinch, which measure in screen pixels.
+var TEXT_SIZES = [100, 125, 150, 200];
+function textSizePct() {
+  let v = NaN;
+  try { v = parseInt(localStorage.getItem('na-text-size'), 10); } catch (e) {}
+  if (TEXT_SIZES.includes(v)) return v;
+  try { return matchMedia('(hover: hover) and (pointer: fine)').matches ? 150 : 100; } catch (e) { return 100; }
+}
+function applyTextSize() {
+  const pct = textSizePct();
+  document.documentElement.style.setProperty('--ts', String(pct / 100));
+  document.documentElement.classList.toggle('ts-big', pct > 100);   // lets tight rows wrap instead of clip
+}
+applyTextSize();
 var startupMarks = { code: Math.round(performance.now()) };
 var startupDone = false;
 function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) startupMarks[k] = Math.round(performance.now()); }
@@ -28,6 +45,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.23-0958', 'Estimates have amber cards and every card leads with the customer’s name; Hours & notes: + another line for billable and non-billable time; day view hours list everyone, billable and non-billable; Text size setting (150% on computers)'],
   ['v2026.12.22-2250', 'Compiled keyword notes: ✕ removes a paragraph from its note, with undo; hours pills outlined green when confirmed, red when not; a customer’s new name and address in their main note reach their jobs and draft invoices'],
   ['v2026.12.19-1147', 'Hours & notes: nothing moves under your finger — fixed line layout, ✓ on its own line, − and + change the box in place, full screen on phones'],
   ['v2026.12.19-1125', 'Booking and Hours & notes: one switch at the top of both pages, in the same place'],
@@ -127,7 +145,6 @@ const CHANGELOG = [
   ['v2026.11.07-0850', 'Job menu (tap a job in the calendar): added Duplicate to next day and Delete job'],
   ['v2026.11.03-1620', 'Calendar Scroll view: the blue outline stays on this month instead of following the month at the top'],
   ['v2026.10.28-2322', 'Calendar Scroll view: each week row grows to fit its busiest day (all jobs shown), up to about 30% of the screen'],
-  ['v2026.10.28-2315', 'Settings › Members: Shared notes button per employee/customer — lists what is shared with them (notes and price table), open or unshare from there'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2546,9 +2563,8 @@ function renderDayHours(jobs) {
     jobs.filter(j => !j.noWork)
       .sort((a, b) => (minutesFromHHMM(a.start) ?? 1e9) - (minutesFromHHMM(b.start) ?? 1e9))
       .forEach(j => jobCrew(j).forEach(c => {
-        if (!c.hours) return;
-        const t = tot.get(c.name) || { bill: 0, nb: 0 };
-        if (c.billable) t.bill += c.hours; else t.nb += c.hours;
+        const t = tot.get(c.name) || { bill: 0, nb: 0 };   // everyone on the day's jobs, even with none yet (v2026.12.23-0958)
+        if (c.hours) { if (c.billable) t.bill += c.hours; else t.nb += c.hours; }
         tot.set(c.name, t);
       }));
   }
@@ -2556,7 +2572,7 @@ function renderDayHours(jobs) {
   const f = (n) => String(Math.round(n * 100) / 100);
   box.innerHTML = [...tot].map(([name, t]) =>   // no heading (v2026.12.07-0808)
     `<div class="cal-day-hours-row"><span class="cal-chip" style="${chipStyle(name)}">${escapeHtml(name)}</span>`
-    + `<span class="cal-day-hours-num">${f(t.bill + t.nb)} h <span class="cal-day-hours-split">(${f(t.bill)} / ${f(t.nb)})</span></span></div>`
+    + `<span class="cal-day-hours-num">billable ${f(t.bill)} h <span class="cal-day-hours-split">· non-billable ${f(t.nb)} h</span></span></div>`
   ).join('');
   box.hidden = false;
 }
@@ -2854,7 +2870,8 @@ function renderCalendarDay() {
   const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
   const tw = timeline.clientWidth;
-  const maxCols = tw ? Math.max(2, Math.floor((tw - 52) / 110)) : 3;
+  const railPx = 52 * (textSizePct() / 100);   // the hour labels' column grows with the text (v2026.12.23-0958)
+  const maxCols = tw ? Math.max(2, Math.floor((tw - railPx) / 110)) : 3;
   let lanes = layoutLanes(spans, null, maxCols);
   const hours = Array.from({ length: 24 }, (_, h) => `
     <div class="cal-hour" style="top:${h * HOUR_PX}px">
@@ -2869,7 +2886,7 @@ function renderCalendarDay() {
     // the block underneath stays visible along its left flank as well as above.
     const indent = depth * CASCADE_INDENT;
     const width = `calc((100% - 52px) / ${n} * ${span} - 4px - ${indent}px)`;
-    const left = `calc(52px + ((100% - 52px) / ${n}) * ${lane} + 2px + ${indent}px)`;
+    const left = `calc(var(--rail, 52px) + ((100% - var(--rail, 52px)) / ${n}) * ${lane} + 2px + ${indent}px)`;
     // Only the strip above the next block is on screen, so lay the text out for
     // that instead of the block's real height.
     const shown = Math.min(height, visible);
@@ -6132,6 +6149,7 @@ function jhRender() {
         ${ro ? '' : `<button type="button" class="jh-confirm${c ? ' on' : ''}" data-confirm="${i}">${c ? '✓ Confirmed' : 'Confirm'}</button>`}</div>
       <p class="jh-meta" data-meta="${i}">${escapeHtml(jhMetaText(i))}</p>
       <textarea class="inv-input inv-grow jh-note" data-note="${i}" rows="1" placeholder="Note — travel, warranty, shop…" ${ro ? 'disabled' : ''}>${escapeHtml(l.note || '')}</textarea>
+      ${ro ? '' : `<button type="button" class="inv-link jh-split" data-split="${i}">+ another line for ${escapeHtml(l.name)}</button>`}
     </div>`;
   }).join('') : `<p class="muted setting-hint">Nobody on this job yet${st.mode === 'admin' ? ' — add people in Booking.' : '.'}</p>`;
   desc.value = j.description || '';
@@ -6240,6 +6258,18 @@ function openMyHoursHistory(jobId) {
     if (hist) {
       if (hist.dataset.hist === 'me') openMyHoursHistory(st.id);
       else { const l = st.draft[+hist.dataset.hist]; if (l) openHoursHistory(st.id, +hist.dataset.hist, l.name); }
+      return;
+    }
+    // A second line for the same person (v2026.12.23-0958) — not billable to start, for travel or warranty
+    // time. It goes in below; nothing on the tapped line moves.
+    const sp = e.target.closest('[data-split]');
+    if (sp && st.mode === 'admin') {
+      const l = st.draft[+sp.dataset.split];
+      if (!l) return;
+      st.draft.splice(+sp.dataset.split + 1, 0, { name: l.name, hours: null, billable: false, note: '', src: null, uid: l.uid });
+      jhKeepTyping(jhRender);
+      const nb = document.querySelector(`#jh-crew .jh-h[data-h="${+sp.dataset.split + 1}"]`);
+      if (nb) nb.focus();
       return;
     }
     const cf = e.target.closest('[data-confirm]');
@@ -8212,6 +8242,7 @@ function showSettings() {
   renderFeatureToggles();
   applyFeatureVisibility();
   renderDefaultJobLen();
+  renderTextSize();   // v2026.12.23-0958
   renderBusyHideDays();   // v2026.12.16-0304
   renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
@@ -8859,7 +8890,7 @@ function renderInvoicesList() {
   // A customer (v2026.12.07-0450): the copies shared with them; a tap makes the PDF.
   if (isCustomerRole()) {
     const mine = Storage.listCustInvoices().filter(i => !q || [i.number, i.date, i.project].join(' ').toLowerCase().includes(q));
-    box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card" data-cinv="${escapeHtml(i.id)}">
+    box.innerHTML = mine.length ? mine.map(i => `<article class="note-card inv-card${i.kind === 'estimate' ? ' inv-card-est' : ''}" data-cinv="${escapeHtml(i.id)}">
         <div class="inv-card-top"><span>${i.kind === 'estimate' ? 'Estimate' : 'INV'} ${escapeHtml(i.number || '—')}</span><span>${escapeHtml(i.balance ? i.balance + ' due' : (i.total || ''))}</span></div>
         <div class="inv-card-sub">${i.paid ? invStatusTag('paid') + ' ' : ''}${escapeHtml(invDateLabel(i.date))}${i.project ? ' · ' + escapeHtml(i.project) : ''} · tap to see it</div>
       </article>`).join('') : '<p class="empty-state">No invoices yet.</p>';
@@ -8886,9 +8917,10 @@ function renderInvoicesList() {
       : (invCanEdit() ? 'No invoices yet. Tap <strong>+</strong> to make one.' : 'No invoices yet.')}</p>`;
     return;
   }
-  box.innerHTML = list.map(i => `<article class="note-card inv-card${i.status === 'void' ? ' inv-card-void' : ''}" data-inv="${escapeHtml(i.id)}">
-      <div class="inv-card-top"><span>${escapeHtml(invRef(i))}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
-      <div class="inv-card-sub">${i.est ? '<span class="inv-status inv-st-est">Estimate</span> ' : ''}${invStatusTag(invStatus(i), i.est)} ${escapeHtml(i.customerName || 'No customer')}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
+  // v2026.12.23-0958: the customer's name leads (bold, first line); an estimate's card is amber.
+  box.innerHTML = list.map(i => `<article class="note-card inv-card${i.est ? ' inv-card-est' : ''}${i.status === 'void' ? ' inv-card-void' : ''}" data-inv="${escapeHtml(i.id)}">
+      <div class="inv-card-top"><span class="inv-card-cust">${escapeHtml(i.customerName || 'No customer')}</span><span>${escapeHtml(invCardAmount(i))}</span></div>
+      <div class="inv-card-sub">${escapeHtml(invRef(i))} · ${invStatusTag(invStatus(i), i.est)}${i.date ? ' · ' + escapeHtml(invDateLabel(i.date)) : ''}</div>
     </article>`).join('');
   box.querySelectorAll('.inv-card').forEach(c => {
     c.addEventListener('click', () => { if (Date.now() - invHoldAt < 600) return; openInvoice(c.dataset.inv); });
@@ -16033,6 +16065,19 @@ function nextFreeStart(date) {
 { const el = document.getElementById('default-job-start');
   if (el) el.addEventListener('change', () => { if (/^\d\d:\d\d$/.test(el.value)) Storage.setSetting('defaultJobStart', el.value); });
 }
+function renderTextSize() {
+  const sel = document.getElementById('setting-text-size');
+  if (!sel) return;
+  const cur = textSizePct();
+  sel.innerHTML = TEXT_SIZES.map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${v}%</option>`).join('');
+}
+{ const sel = document.getElementById('setting-text-size');
+  if (sel) sel.addEventListener('change', () => {
+    try { localStorage.setItem('na-text-size', sel.value); } catch (e) {}
+    applyTextSize();
+    requestAnimationFrame(() => { try { fitNavLabels(); } catch (e) {} });
+  });
+}
 function renderDefaultJobLen() {
   { const el = document.getElementById('default-job-start'); if (el) el.value = defaultJobStart(); }
   const sel = document.getElementById('default-job-len');
@@ -18743,7 +18788,7 @@ function tutorialSteps(part) {
           return true;
         },
         target: () => document.getElementById('jh-crew'),
-        text: 'Hours & notes: what was worked. On a past job an empty box shows the job’s length greyed out — it doesn’t count until someone taps ✓ (or − / +, which start from it, or types a number); “Use job length for everyone” does them all. Enter jumps to the next person, and closing saves. Untick Billable for time you can’t charge — travel, a warranty callback. 🕘 shows every change: from what, to what, by whom and when. A red dot on a past job means hours are missing or not confirmed.',
+        text: 'Hours & notes: what was worked. “+ another line for …” adds a second line for the same person — not billable, for travel or warranty time. On a past job an empty box shows the job’s length greyed out — it doesn’t count until someone taps ✓ (or − / +, which start from it, or types a number); “Use job length for everyone” does them all. Enter jumps to the next person, and closing saves. Untick Billable for time you can’t charge — travel, a warranty callback. 🕘 shows every change: from what, to what, by whom and when. A red dot on a past job means hours are missing or not confirmed.',
       },
       {
         screen: 'calendar',
