@@ -28,6 +28,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.22-2250', 'Compiled keyword notes: ✕ removes a paragraph from its note, with undo; hours pills outlined green when confirmed, red when not; a customer’s new name and address in their main note reach their jobs and draft invoices'],
   ['v2026.12.19-1147', 'Hours & notes: nothing moves under your finger — fixed line layout, ✓ on its own line, − and + change the box in place, full screen on phones'],
   ['v2026.12.19-1125', 'Booking and Hours & notes: one switch at the top of both pages, in the same place'],
   ['v2026.12.19-1120', 'Hours & notes: the job’s length is a greyed suggestion that counts only once accepted (✓, −/+ or typing); Use job length for everyone'],
@@ -127,7 +128,6 @@ const CHANGELOG = [
   ['v2026.11.03-1620', 'Calendar Scroll view: the blue outline stays on this month instead of following the month at the top'],
   ['v2026.10.28-2322', 'Calendar Scroll view: each week row grows to fit its busiest day (all jobs shown), up to about 30% of the screen'],
   ['v2026.10.28-2315', 'Settings › Members: Shared notes button per employee/customer — lists what is shared with them (notes and price table), open or unshare from there'],
-  ['v2026.10.28-2312', 'Calendar for employees: the address is the heading, the customer name is smaller and grey underneath'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2252,7 +2252,7 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
       const jnames = crewNames(jcrew);
       const chips = jnames.length
         ? jnames.map(n =>
-            `<span class="cal-chip" style="${chipStyle(n)}" title="${escapeHtml(n)}">${escapeHtml(crewChipLabel(jcrew, n, true))}</span>`
+            `<span class="cal-chip${pillCls(j, n)}" style="${chipStyle(n)}" title="${escapeHtml(n)}">${escapeHtml(crewChipLabel(jcrew, n, true))}</span>`
           ).join('')
         : '<span class="cal-chip cal-chip-none">—</span>';
       // The note is the third line. Customers don't get it, same rule as the
@@ -2277,7 +2277,9 @@ function calCellHtml(d, refMonth, shortPills, todayStr, noCap) {
       headDots = dayNames.length
         ? dayNames.map(n => {
             const first = n.split(/[\s(]+/)[0];
-            return `<span class="cal-chip cal-chip-initial" style="${chipStyle(n)}" title="${escapeHtml(n)}">${escapeHtml(first.slice(0, 1).toUpperCase())}</span>`;
+            const st = jobs.filter(x => crewNames(jobCrew(x)).includes(n)).map(x => pillCls(x, n));   // red if any of their jobs that day isn't confirmed
+            const pc = st.includes(' pill-due') ? ' pill-due' : (st.includes(' pill-ok') ? ' pill-ok' : '');
+            return `<span class="cal-chip cal-chip-initial${pc}" style="${chipStyle(n)}" title="${escapeHtml(n)}">${escapeHtml(first.slice(0, 1).toUpperCase())}</span>`;
           }).join('')
         : '<span class="cal-chip cal-chip-none">—</span>';
     }
@@ -2829,7 +2831,7 @@ function renderCalendarDay() {
       const ucust = calAddrFirst(j) && jobTitle(j) ? ` <span class="cal-untimed-cust">${escapeHtml(jobTitle(j))}</span>` : '';
       const ucrew = jobCrew(j);
       const chips = crewNames(ucrew).map(n =>
-        `<span class="cal-chip" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(ucrew, n, false))}</span>`).join('');
+        `<span class="cal-chip${pillCls(j, n)}" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(ucrew, n, false))}</span>`).join('');
       return `<div class="cal-untimed-job${j.noWork ? ' cal-nowork' : ' cal-working'}" data-job="${escapeHtml(j.id)}">${escapeHtml(who)}${jobNeedsHours(j) ? '<span class="hrs-due" title="Hours needed"></span>' : ''}${ucust} ${chips}</div>`;
     }).join('');
   } else {
@@ -2885,7 +2887,7 @@ function renderCalendarDay() {
     // enough to hold a line without slicing it.
     const chips = names.length
       ? names.map(n =>
-          `<span class="cal-chip" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(bcrew, n, true))}</span>`
+          `<span class="cal-chip${pillCls(j, n)}" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(bcrew, n, true))}</span>`
         ).join('')
       : '<span class="cal-chip cal-chip-none">—</span>';
     // The note often carries internal remarks, so customers don't get it.
@@ -4088,7 +4090,7 @@ function openJobMenu(jobId, opts = {}) {
   // Crew as coloured tags and the whole note (v2026.11.09-1723). Customers never
   // see the note — same rule as the day view.
   const crewEl = document.getElementById('job-menu-crew');
-  crewEl.innerHTML = crew.map(n => `<span class="cal-chip" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(jcrew, n, false))}</span>`).join('');
+  crewEl.innerHTML = crew.map(n => `<span class="cal-chip${pillCls(j, n)}" style="${chipStyle(n)}">${escapeHtml(crewChipLabel(jcrew, n, false))}</span>`).join('');
   crewEl.hidden = !crew.length;
   const noteEl = document.getElementById('job-menu-note');
   const note = isCustomerRole() ? '' : (j.description || '').trim();
@@ -5974,6 +5976,13 @@ function jobDayHasCome(j) {
   const now = new Date().getHours() * 60 + new Date().getMinutes();
   return !sp || sp.trueEnd <= now;
 }
+// HOURS PILLS (v2026.12.22-2250): once a job's day has come, each person's pill is ringed green when their
+// hours are confirmed and red when they aren't (entered or not). A ring (box-shadow), so a pill
+// never changes size.
+function pillCls(j, name) {
+  if (!j || j.noWork || isCustomerRole() || !jobDayHasCome(j)) return '';
+  return (j.confirmed || {})[name] ? ' pill-ok' : ' pill-due';
+}
 // Red dot (v2026.12.19-1046): a past job still missing hours, or (for admins) with hours not confirmed.
 function jobNeedsHours(j) {
   if (!j || j.noWork || !jobDayHasCome(j)) return false;
@@ -6029,6 +6038,9 @@ function jhSync(k) {
   }
   const meta = document.querySelector(`#jh-crew [data-meta="${k}"]`);
   if (meta) meta.textContent = jhMetaText(k);
+  const chip = k !== 'me' && document.querySelector(`#jh-crew [data-i="${k}"] .jh-chip`);   // ring follows Confirm (v2026.12.22-2250)
+  const job = chip && Storage.getJob(st.id);
+  if (chip && job && jobDayHasCome(job)) { chip.classList.toggle('pill-ok', !!st.conf[l.name]); chip.classList.toggle('pill-due', !st.conf[l.name]); }
 }
 function jhMetaText(k) {
   const st = jhState;
@@ -6111,7 +6123,7 @@ function jhRender() {
   box.innerHTML = st.draft.length ? st.draft.map((l, i) => {
     const c = st.conf[l.name];
     return `<div class="jh-line" data-i="${i}">
-      <div class="jh-row jh-row1"><span class="cal-chip jh-chip" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
+      <div class="jh-row jh-row1"><span class="cal-chip jh-chip${jobDayHasCome(j) ? (c ? ' pill-ok' : ' pill-due') : ''}" style="${chipStyle(l.name)}">${escapeHtml(l.name)}</span>
         <button type="button" class="jh-hist" data-hist="${i}" title="History" aria-label="History">🕘</button>
         ${jhStepper(l.hours, ro, i, l.sugg)}</div>
       <div class="jh-row jh-row2">
@@ -7603,6 +7615,71 @@ if (compiledWarning) compiledWarning.addEventListener('click', () => openCompile
 if (compiledModalClose) compiledModalClose.addEventListener('click', () => closeCompiledModal());
 
 function compiledHeaderLine(name) { return `━━ ${name} ━━`; }
+// COMPILED KEYWORD NOTES — the code calls them "aggregators" (v2026.12.22-2250 note). ✕ AT EACH PARAGRAPH:
+// a layer over the textarea holding the same text, invisible, with a ✕ at the end of each
+// "━━ Name ━━" line — same font, width and scroll, so each ✕ sits on its line. It removes that
+// paragraph from the note it came from, with the undo bubble. After a removal the ✕s hide for a
+// moment, since the next paragraph's ✕ moves up to where the finger is.
+const compiledXLayer = document.getElementById('compiled-x-layer');
+let compiledXPausedUntil = 0;
+function renderCompiledX() {
+  const L = compiledXLayer;
+  if (!L) return;
+  if (currentType !== 'compiled' || isReadOnlyRole() || !compiledSections || !compiledSections.length) { L.innerHTML = ''; return; }
+  const lines = bodyInput.value.split('\n');
+  const heads = new Set();
+  lines.forEach((ln, n) => { if (/^━━ .* ━━$/.test(ln)) heads.add(n); });
+  if (heads.size !== compiledSections.length) { L.innerHTML = ''; return; }   // markers out of line: nothing to point at
+  let k = 0;
+  L.innerHTML = lines.map((ln, n) => heads.has(n)
+    ? `${escapeHtml(ln)}<button type="button" class="compiled-x" data-sec="${k++}" title="Remove this paragraph from its note" aria-label="Remove this paragraph from its note">✕</button>`
+    : escapeHtml(ln)).join('\n');
+  L.scrollTop = bodyInput.scrollTop;
+}
+function compiledDeleteSection(index) {
+  if (currentType !== 'compiled' || isReadOnlyRole()) return;
+  saveCompiledEdits();   // anything typed first
+  if (compiledIssues.count) return;
+  const sec = compiledSections && compiledSections[index];
+  const note = sec ? Storage.getNote(sec.noteId) : null;
+  if (!note) return;
+  const oldBody = note.body || '';
+  // The right occurrence when a note holds the same paragraph twice: walk its sections in order.
+  let from = 0, at = -1;
+  for (let k = 0; k <= index; k++) {
+    const s = compiledSections[k];
+    if (s.noteId !== sec.noteId) continue;
+    at = oldBody.indexOf(s.originalParagraph, from);
+    if (at === -1) break;
+    if (k < index) from = at + s.originalParagraph.length;
+  }
+  if (at === -1) return;
+  const newBody = (oldBody.substring(0, at) + oldBody.substring(at + sec.originalParagraph.length)).replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+  const kw = compiledKeyword, top = bodyInput.scrollTop;
+  Storage.updateNote(sec.noteId, newBody);
+  const redraw = () => {
+    if (currentType !== 'compiled' || compiledKeyword !== kw) return;
+    bodyInput.value = buildCompiledSections(kw);
+    bodyInput.readOnly = isReadOnlyRole() || compiledSections.length === 0;
+    bodyInput.scrollTop = top;
+    renderCompiledX();
+  };
+  compiledXPausedUntil = Date.now() + 800;
+  if (compiledXLayer) { compiledXLayer.classList.add('cx-paused'); setTimeout(() => compiledXLayer.classList.remove('cx-paused'), 800); }
+  redraw();
+  showActionToast('Paragraph removed — tap to undo', () => { Storage.updateNote(sec.noteId, oldBody); redraw(); });
+}
+if (compiledXLayer) {
+  compiledXLayer.addEventListener('pointerdown', (e) => { if (e.target.closest('.compiled-x')) e.preventDefault(); });   // keep the keyboard as it is
+  compiledXLayer.addEventListener('click', (e) => {
+    const b = e.target.closest('.compiled-x');
+    if (!b || Date.now() < compiledXPausedUntil) return;
+    compiledDeleteSection(+b.dataset.sec);
+  });
+  bodyInput.addEventListener('scroll', () => { compiledXLayer.scrollTop = bodyInput.scrollTop; });
+  let cxRaf = 0;
+  bodyInput.addEventListener('input', () => { if (currentType !== 'compiled') return; cancelAnimationFrame(cxRaf); cxRaf = requestAnimationFrame(renderCompiledX); });
+}
 
 // Label for one aggregator match: the customer's name for customer notes; for
 // general notes the note's own title, plus the owner's name when the note
@@ -7654,6 +7731,7 @@ function showAggregator(keyword) {
   const empty = compiledSections.length === 0;
   bodyInput.readOnly = isReadOnlyRole() || empty;
   bodyInput.placeholder = empty ? `No paragraphs starting with “${keyword}” yet.` : '';
+  requestAnimationFrame(renderCompiledX);   // v2026.12.22-2250
 
   resetNoteSearch();
   const aggSearchWrap = noteSearchInput.closest('.search-wrap');
@@ -7779,6 +7857,7 @@ function renderCompiledWarning() {
 // Rebuild the whole compiled view from the source notes (unsaved edits lost).
 function compiledRebuild() {
   bodyInput.value = buildCompiledSections(compiledKeyword);
+  requestAnimationFrame(renderCompiledX);
   bodyInput.readOnly = isReadOnlyRole() || compiledSections.length === 0;
   compiledIssues = { count: null, names: [], notFound: [] };
   renderCompiledWarning();
@@ -8221,6 +8300,7 @@ function renderEditorCrumbs(type, customerId) {
 }
 
 function showEditor(record, type, cursorHint) {
+  if (compiledXLayer) compiledXLayer.innerHTML = '';   // only a compiled keyword note has ✕s (v2026.12.22-2250)
   clearCompiledState();
   // Any editor open other than the one right after a + button clears Cancel;
   // the creating handler re-sets it immediately afterwards.
@@ -14626,6 +14706,64 @@ Storage.setJobPhonesResolver((customerId) => {
   const def = Storage.getDefaultNoteForCustomer(customerId);
   return extractContacts(def ? def.body : '').phones;
 });
+// CUSTOMER DETAILS FOLLOW THE MAIN NOTE (v2026.12.22-2250). Jobs keep a copy of the customer's name and
+// the address chosen at booking, so renaming a customer (the note's first line) or changing an
+// address left the calendar, Hours chart and job menus showing the old one. When a customer's
+// main note changes (admin's app, 4 s after typing stops), every job of theirs, past and
+// future, takes the new name; a job whose address was one of their old addresses takes the
+// address now in the same place in the note (a second property's address is left alone).
+// saveJob carries it to the customer's safe copy; unsent invoices and estimates take the new
+// name (sent ones are records, so they stay). Phones already follow (resyncJobPhones), and
+// the customer's own notes already take the new name (Storage.updateNote).
+var custBodies = null, custSyncTimer = null;
+const custPending = new Map();   // customerId → their main note before this round of changes
+Storage.onChange(() => {
+  if (Storage.getRole() !== 'admin' || !Storage.isReady() || Storage.isPreviewing()) { custBodies = null; return; }
+  const now = new Map();
+  Storage.liveNotes().forEach(n => { if (n.customerId && n.isDefault) now.set(n.customerId, n.body || ''); });
+  let typed = false;
+  if (custBodies) now.forEach((body, cid) => {
+    const was = custBodies.get(cid);
+    if (was === undefined || was === body) return;
+    typed = true;
+    if (!custPending.has(cid)) custPending.set(cid, was);
+  });
+  custBodies = now;
+  // Restart the wait only when a main note itself changed — other updates (there are many)
+  // mustn't keep putting it off.
+  if (typed) { clearTimeout(custSyncTimer); custSyncTimer = setTimeout(runCustDetailsSync, 4000); }
+});
+async function runCustDetailsSync() {
+  const todo = [...custPending];
+  custPending.clear();
+  for (const [cid, oldBody] of todo) {
+    try { await syncCustomerDetails(cid, oldBody); } catch (err) { console.warn('syncCustomerDetails', err); }
+  }
+}
+async function syncCustomerDetails(cid, oldBody) {
+  const def = Storage.getDefaultNoteForCustomer(cid);
+  if (!def) return;
+  const newBody = def.body || '';
+  const first = (b) => (String(b).split('\n')[0] || '').trim();
+  const newName = first(newBody), oldName = first(oldBody);
+  const norm = (s) => String(s || '').toLowerCase().replace(/[\s,.]+/g, ' ').trim();
+  const oldA = parseContactInfo(oldBody).addresses.map(x => x.full);
+  const newA = parseContactInfo(newBody).addresses.map(x => x.full);
+  const moved = oldA.some((x, k) => newA[k] !== undefined && norm(x) !== norm(newA[k]));
+  if ((!newName || newName === oldName) && !moved) return;
+  await Storage.fetchCustomerJobs(cid);   // every job of theirs, however old
+  Storage.listJobs().filter(j => j.customerId === cid && !j.noWork).forEach(j => {
+    const next = { ...j };
+    let changed = false;
+    if (newName && (j.customerName || '') !== newName) { next.customerName = newName; changed = true; }
+    const k = (j.address || '').trim() ? oldA.findIndex(x => norm(x) === norm(j.address)) : -1;
+    if (k !== -1 && newA[k] !== undefined && norm(newA[k]) !== norm(j.address)) { next.address = newA[k]; changed = true; }
+    if (changed) Storage.saveJob(next);
+  });
+  if (newName) Storage.listInvoices().forEach(inv => {
+    if (inv.customerId === cid && !invLocked(inv) && (inv.customerName || '') !== newName) Storage.saveInvoice({ ...inv, customerName: newName });
+  });
+}
 let jobPhonesSig = null;
 let jobPhonesTimer = null;
 Storage.onChange(() => {

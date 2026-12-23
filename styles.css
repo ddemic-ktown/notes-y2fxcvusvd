@@ -4274,3 +4274,14 @@ body.cust-view #cal-day-timeline .cal-block.cal-block-cut::after { background: v
   #job-hours-modal .job-panel { max-width: none; height: var(--app-vh, 100vh); max-height: none; border-radius: 0;
     padding-top: calc(16px + env(safe-area-inset-top, 0px)); overflow-y: auto; }
 }
+
+/* v2026.12.22-2250: compiled keyword notes' ✕; hours pills ringed by confirmation */
+.compiled-x-layer { background: transparent; z-index: 2; pointer-events: none; }
+.compiled-x-layer:empty { display: none; }
+.compiled-x-layer.cx-paused .compiled-x { visibility: hidden; }
+.compiled-x { position: absolute; right: calc(16px + var(--editor-sb, 10px)); pointer-events: auto; margin-top: -3px;
+  width: 30px; height: 26px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--danger); font-size: 14px; line-height: 1; cursor: pointer; }
+.cal-chip.pill-ok { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px #16a34a; }
+.cal-chip.pill-due { box-shadow: 0 0 0 1.5px var(--surface), 0 0 0 3px #dc2626; }
+.cal-job .cal-job-crew, .cal-block-chips, .job-menu-crew { padding: 2px; }
