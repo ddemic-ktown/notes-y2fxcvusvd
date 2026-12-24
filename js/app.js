@@ -45,6 +45,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.23-2319', 'Invoice customer search shows each customer’s address; bills sit in the day view as 1.5-hour red blocks from midnight, with their note; bills repeat every N weeks or every N months (quarterly = 3)'],
   ['v2026.12.23-0958', 'Estimates have amber cards and every card leads with the customer’s name; Hours & notes: + another line for billable and non-billable time; day view hours list everyone, billable and non-billable; Text size setting (150% on computers)'],
   ['v2026.12.22-2250', 'Compiled keyword notes: ✕ removes a paragraph from its note, with undo; hours pills outlined green when confirmed, red when not; a customer’s new name and address in their main note reach their jobs and draft invoices'],
   ['v2026.12.19-1147', 'Hours & notes: nothing moves under your finger — fixed line layout, ✓ on its own line, − and + change the box in place, full screen on phones'],
@@ -144,7 +145,6 @@ const CHANGELOG = [
   ['v2026.11.09-1718', 'Phone month view: one line per job in time order, crew dots only when the crew changes, up to 8 per day; each week grows to fit its busiest day'],
   ['v2026.11.07-0850', 'Job menu (tap a job in the calendar): added Duplicate to next day and Delete job'],
   ['v2026.11.03-1620', 'Calendar Scroll view: the blue outline stays on this month instead of following the month at the top'],
-  ['v2026.10.28-2322', 'Calendar Scroll view: each week row grows to fit its busiest day (all jobs shown), up to about 30% of the screen'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2066,8 +2066,10 @@ function billOccs(b, from, to) {
   if (!billRepeating(b)) { add('once', b.date); return out; }
   const rp = b.repeat, until = rp.until || '';
   const lo = shiftYmd(from, -45), hi = shiftYmd(to, 45);   // moved ones and business-day shifts
+  // Every N (v2026.12.23-2319): n weeks or n months; the old 'every 2 weeks' is n = 2 weeks.
+  const every = Math.max(1, Math.round(Number(rp.n) || (rp.every === '2week' ? 2 : 1)));
   if (rp.every === 'week' || rp.every === '2week') {
-    const stepDays = rp.every === 'week' ? 7 : 14;
+    const stepDays = 7 * every;
     const gap = Math.round((parseYmd(lo) - parseYmd(b.date)) / 864e5);
     for (let k = Math.max(0, Math.floor(gap / stepDays)); k < 2000; k++) {
       const d = shiftYmd(b.date, k * stepDays);
@@ -2076,8 +2078,10 @@ function billOccs(b, from, to) {
     }
   } else if (rp.every === 'month') {
     const s = parseYmd(b.date), l = parseYmd(lo);
-    let y = Math.max(s.getFullYear() * 12 + s.getMonth(), l.getFullYear() * 12 + l.getMonth());
-    for (let n = 0; n < 24; n++, y++) {
+    const first = s.getFullYear() * 12 + s.getMonth();
+    let y = Math.max(first, l.getFullYear() * 12 + l.getMonth());
+    if ((y - first) % every) y += every - ((y - first) % every);   // only the months on the step
+    for (let n = 0; n < 24; n++, y += every) {
       const yy = Math.floor(y / 12), mm = y % 12;
       const d = billMonthDate(rp, yy, mm);
       if (d > hi || (until && d > until)) break;
@@ -2861,12 +2865,12 @@ function renderCalendarDay() {
     if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
     untimedWrap.insertAdjacentHTML('beforeend', '<div class="cal-untimed-job cal-booked">Booked — all day</div>');
   }
-  // Bills (v2026.12.17-2120): red, under Any time.
+  // Bills (v2026.12.23-2319): 1.5-hour red blocks from midnight, one after another — not in Any time,
+  // which took room from the day. Amount, supplier and the note.
   const dayBills = calBillsFor(calSelectedDate);
-  if (dayBills.length) {
-    if (untimedWrap.hidden) { untimedWrap.hidden = false; untimedWrap.innerHTML = '<p class="cal-untimed-label">Any time</p>'; }
-    untimedWrap.insertAdjacentHTML('beforeend', dayBills.map(b => `<div class="cal-untimed-bill cal-bill${b.paid ? ' cal-bill-paid' : ''}" data-bill="${escapeHtml(b.id)}" data-key="${escapeHtml(b.key)}" data-date="${escapeHtml(b.date)}">${b.paid ? '✓ ' : ''}${escapeHtml(billLabel(b))}${b.note ? ` <span class="cal-bill-note">${escapeHtml(String(b.note).split('\n')[0].slice(0, 80))}</span>` : ''}</div>`).join(''));
-  }
+  const billBlocks = dayBills.map((b, k) => `<div class="cal-bill-block cal-bill${b.paid ? ' cal-bill-paid' : ''}" data-bill="${escapeHtml(b.id)}" data-key="${escapeHtml(b.key)}" data-date="${escapeHtml(b.date)}"
+      style="top:${k * 1.5 * HOUR_PX + 1}px;height:${Math.max(20, 1.5 * HOUR_PX - 3)}px">
+      <div class="cal-bill-head">${b.paid ? '✓ ' : ''}${escapeHtml(billLabel(b))}</div>${b.note ? `<div class="cal-bill-note">${escapeHtml(String(b.note))}</div>` : ''}</div>`).join('');
   const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
   const tw = timeline.clientWidth;
@@ -2956,7 +2960,7 @@ function renderCalendarDay() {
   // of each box are blank (v2026.12.03-2212). A wider box can wrap its text differently, so
   // repeat until the layout stops changing — at most three draws.
   for (let pass = 0; ; pass++) {
-    timeline.innerHTML = hours + bands + buildBlocks() + nowLine;
+    timeline.innerHTML = hours + bands + billBlocks + buildBlocks() + nowLine;
     if (pass === 2 || !timed.length) break;
     const next = layoutLanes(spans, measureDayText(timeline), maxCols);
     if (JSON.stringify(next) === JSON.stringify(lanes)) break;
@@ -2979,7 +2983,7 @@ function renderCalendarDay() {
   // saved until Save, same as +. Taps on a job, or the end of a drag, land on
   // the block and are ignored here.
   if (canEdit) timeline.onclick = (e) => {
-    if (e.target.closest('.cal-block, .cal-now, a, button')) return;
+    if (e.target.closest('.cal-block, .cal-bill-block, .cal-now, a, button')) return;
     const y = e.clientY - timeline.getBoundingClientRect().top;
     const min = Math.max(0, Math.min(24 * 60 - SNAP_MIN, snapMinutes((y / HOUR_PX) * 60)));
     openJobModal(null, calSelectedDate, { start: hhmmFromMinutes(min) });
@@ -3150,8 +3154,8 @@ function wireDayInteractions(canEdit) {
   document.querySelectorAll('#cal-day-untimed .cal-untimed-job:not(.cal-booked)').forEach(el => {
     el.addEventListener('click', () => openJobMenu(el.dataset.job));
   });
-  document.querySelectorAll('#cal-day-untimed [data-bill]').forEach(el => {   // v2026.12.17-2120
-    el.addEventListener('click', () => openBillModal(el.dataset.bill, el.dataset.date, el.dataset.key));
+  document.querySelectorAll('#cal-day-timeline [data-bill]').forEach(el => {   // v2026.12.17-2120; on the timeline v2026.12.23-2319
+    el.addEventListener('click', (e) => { e.stopPropagation(); openBillModal(el.dataset.bill, el.dataset.date, el.dataset.key); });
   });
 
   dayLongPressCancels.clear();
@@ -4903,6 +4907,7 @@ function billRepeatForm() {
   const every = $b('bill-repeat').value;
   if (every === 'none') return { every: 'none' };
   const r = { every, until: $b('bill-until').value || '' };
+  if (every === 'week' || every === 'month') r.n = Math.min(99, Math.max(1, parseInt($b('bill-n').value, 10) || 1));
   if (every === 'month') {
     r.rule = $b('bill-rule').value;
     r.day = Math.min(31, Math.max(1, parseInt($b('bill-day').value, 10) || parseYmd($b('bill-date').value || ymd(new Date())).getDate()));
@@ -4926,6 +4931,9 @@ function billSyncRepeatUI(prefill) {
   const due = parseYmd($b('bill-date').value || ymd(new Date()));
   $b('bill-month-rule').hidden = every !== 'month';
   $b('bill-until-wrap').hidden = every === 'none';
+  $b('bill-n-wrap').hidden = every !== 'week' && every !== 'month';
+  { const n = parseInt($b('bill-n').value, 10) || 1;
+    $b('bill-n-unit').textContent = every === 'week' ? (n === 1 ? 'week' : 'weeks') : (n === 1 ? 'month' : 'months'); }
   if (every === 'month' && prefill) {
     if (!$b('bill-day').value) $b('bill-day').value = due.getDate();
     $b('bill-weekday').value = String(due.getDay());
@@ -4954,7 +4962,9 @@ function openBillModal(id, date, key) {
   $b('bill-amount').value = v && v.amount !== '' && v.amount !== undefined && Number.isFinite(Number(v.amount)) ? String(v.amount) : '';
   $b('bill-date').value = v ? (v.date || '') : (date || ymd(new Date()));
   $b('bill-note').value = v ? (v.note || '') : '';
-  $b('bill-repeat').value = rp.every || 'none';
+  // The old "every 2 weeks" opens as weekly, every 2 (v2026.12.23-2319).
+  $b('bill-repeat').value = rp.every === '2week' ? 'week' : (rp.every || 'none');
+  $b('bill-n').value = String(rp.n || (rp.every === '2week' ? 2 : 1));
   $b('bill-until').value = rp.until || '';
   $b('bill-rule').value = rp.rule || 'day';
   $b('bill-day').value = rp.day ? String(rp.day) : '';
@@ -5042,7 +5052,7 @@ function billCloseSaving(via) {
   m.addEventListener('click', (e) => { if (e.target === m) billCloseSaving('close'); });
   // Back closes the window too (the modal history handling) — keep what was typed then as well.
   new MutationObserver(() => { if (m.hidden && billOpen) billCloseSaving('close'); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
-  ['bill-repeat', 'bill-rule', 'bill-day', 'bill-nth', 'bill-weekday', 'bill-until', 'bill-date'].forEach(id => {
+  ['bill-repeat', 'bill-n', 'bill-rule', 'bill-day', 'bill-nth', 'bill-weekday', 'bill-until', 'bill-date'].forEach(id => {
     const el = $b(id);
     if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => billSyncRepeatUI(id === 'bill-repeat'));
   });
@@ -9501,14 +9511,21 @@ function renderInvoiceEditor() {
 function renderInvCustResults(term) {
   const box = document.getElementById('inv-cust-results');
   if (!box || !invEdit) return;
-  const q = term.trim().toLowerCase();
+  // v2026.12.23-2319: each match shows its address — the same customer at two addresses is two customers —
+  // and typing part of an address finds them too.
+  const words = term.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const look = customerLookup();
   const all = Storage.listCustomers()
-    .map(c => ({ id: c.id, name: customerCrumbLabel(c.id) }))
-    .filter(c => !q || c.name.toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(c => {
+      const d = look.def.get(c.id);
+      const addr = d ? ((parseContactInfo(d.body || '').addresses[0] || {}).full || '') : '';
+      return { id: c.id, name: customerCrumbLabel(c.id), addr: String(addr).replace(/\s*\n\s*/g, ', ') };
+    })
+    .filter(c => !words.length || words.every(w => (c.name + ' ' + c.addr).toLowerCase().includes(w)))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.addr.localeCompare(b.addr))
     .slice(0, 40);
   box.innerHTML = all.length
-    ? all.map(c => `<button type="button" data-cust="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>`).join('')
+    ? all.map(c => `<button type="button" data-cust="${escapeHtml(c.id)}"><span class="inv-cust-name">${escapeHtml(c.name)}</span>${c.addr ? `<span class="inv-cust-addr">${escapeHtml(c.addr)}</span>` : ''}</button>`).join('')
     : '<p class="muted setting-hint" style="padding:8px 12px;margin:0;">No customers match.</p>';
   box.querySelectorAll('[data-cust]').forEach(b => b.addEventListener('click', () => {
     invEdit.data.customerId = b.dataset.cust;
@@ -18709,7 +18726,7 @@ function tutorialSteps(part) {
         setup: () => goMonth(),
         target: () => document.getElementById('cal-fab'),
         text: (isAdminRole() ? 'The + also adds a bill (New bill)' : 'The + adds a bill')
-          + ' — who it’s to, how much and when it’s due, and whether it repeats (weekly, every 2 weeks, monthly — even “the business day before the 20th” — or yearly). Bills show in red under Any time on their day and as a red line in the month; tap one to change it or Mark paid, and a paid one turns grey. ⋯ › Show bills turns them off and on. Only admins and bookkeepers ever see them.',
+          + ' — who it’s to, how much and when it’s due, and whether it repeats: every N weeks, every N months (3 is quarterly, 6 semi-annual — even “the business day before the 20th”), or yearly. In the day view bills are red blocks from midnight, with their note, and a red line in the month; tap one to change it or Mark paid, and a paid one turns grey. ⋯ › Show bills turns them off and on. Only admins and bookkeepers ever see them.',
       },
       {
         // THE STEP THIS TOUR WAS MISSING. The Hours chart is built entirely

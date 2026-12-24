@@ -4302,3 +4302,15 @@ body.dark-mode .inv-card.inv-card-est { background: #3a2c10; border-color: #8a64
 .ts-big .note-card .note-head { flex-wrap: wrap; }
 .ts-big .note-card .note-title { min-width: 55%; overflow-wrap: normal; word-break: normal; }
 .cal-day-hours-row .cal-chip { flex: none; max-width: none; }
+
+/* v2026.12.23-2319: addresses in the invoice customer search; bills as day-view blocks; every N */
+#inv-cust-results [data-cust] { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; }
+.inv-cust-name { font-weight: 600; }
+.inv-cust-addr { font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); }
+.cal-bill-block { position: absolute; left: calc(var(--rail, 52px) + 2px); right: 2px; z-index: 30; box-sizing: border-box; overflow: hidden;
+  background: #dc2626; color: #fff; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.cal-bill-head { font-weight: 700; font-size: calc(13px * var(--ts, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-bill-block .cal-bill-note { font-size: calc(12px * var(--ts, 1)); opacity: 0.95; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cal-bill-block.cal-bill-paid { text-decoration: line-through; }
+.bill-n-line { display: flex; align-items: center; gap: 8px; }
+.bill-n-line input { width: 80px; }
