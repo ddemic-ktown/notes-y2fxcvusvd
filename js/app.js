@@ -45,6 +45,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.24-2025', 'Month view: crew circles no longer cover the date on phones; a long press no longer selects text or brings up search outside text boxes; a day with only a bill opens the day view; bills sit just above 8 am in the day view; the cursor stays in place after ✕ on a compiled keyword note paragraph'],
   ['v2026.12.23-2319', 'Invoice customer search shows each customer’s address; bills sit in the day view as 1.5-hour red blocks from midnight, with their note; bills repeat every N weeks or every N months (quarterly = 3)'],
   ['v2026.12.23-0958', 'Estimates have amber cards and every card leads with the customer’s name; Hours & notes: + another line for billable and non-billable time; day view hours list everyone, billable and non-billable; Text size setting (150% on computers)'],
   ['v2026.12.22-2250', 'Compiled keyword notes: ✕ removes a paragraph from its note, with undo; hours pills outlined green when confirmed, red when not; a customer’s new name and address in their main note reach their jobs and draft invoices'],
@@ -144,7 +145,6 @@ const CHANGELOG = [
   ['v2026.11.09-1723', 'Job menu: bigger text, crew tags and the full note; new Call button (picks a number when the customer has several)'],
   ['v2026.11.09-1718', 'Phone month view: one line per job in time order, crew dots only when the crew changes, up to 8 per day; each week grows to fit its busiest day'],
   ['v2026.11.07-0850', 'Job menu (tap a job in the calendar): added Duplicate to next day and Delete job'],
-  ['v2026.11.03-1620', 'Calendar Scroll view: the blue outline stays on this month instead of following the month at the top'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -2423,8 +2423,9 @@ function wireCalCells(root) {
     cell.addEventListener('click', () => {
       const date = cell.dataset.date;
       const jobs = Storage.listJobsByDate(date);
-      // Spec: tapping an EMPTY day goes straight to the new-job screen
-      if (!jobs.length && isAdminRole()) openJobModal(null, date);
+      // Spec: tapping an EMPTY day goes straight to the new-job screen. A day holding
+      // only a bill isn't empty (v2026.12.24) — it opens the day so the bill can be seen.
+      if (!jobs.length && !calBillsFor(date).length && isAdminRole()) openJobModal(null, date);
       else showCalendarDay(date);
     });
   });
@@ -2868,8 +2869,11 @@ function renderCalendarDay() {
   // Bills (v2026.12.23-2319): 1.5-hour red blocks from midnight, one after another — not in Any time,
   // which took room from the day. Amount, supplier and the note.
   const dayBills = calBillsFor(calSelectedDate);
+  // Bills sit just ABOVE 8 am, 1.5 h each (v2026.12.24 — was from midnight, off screen when the
+  // day opens). Too many to fit before 8 → they start at midnight instead, so none are cut off.
+  const billStartH = Math.max(0, 8 - 1.5 * dayBills.length);
   const billBlocks = dayBills.map((b, k) => `<div class="cal-bill-block cal-bill${b.paid ? ' cal-bill-paid' : ''}" data-bill="${escapeHtml(b.id)}" data-key="${escapeHtml(b.key)}" data-date="${escapeHtml(b.date)}"
-      style="top:${k * 1.5 * HOUR_PX + 1}px;height:${Math.max(20, 1.5 * HOUR_PX - 3)}px">
+      style="top:${(billStartH + k * 1.5) * HOUR_PX + 1}px;height:${Math.max(20, 1.5 * HOUR_PX - 3)}px">
       <div class="cal-bill-head">${b.paid ? '✓ ' : ''}${escapeHtml(billLabel(b))}</div>${b.note ? `<div class="cal-bill-note">${escapeHtml(String(b.note))}</div>` : ''}</div>`).join('');
   const bands = busyDay ? busyDay.ranges.map(([x, y]) => `<div class="cal-booked-band" style="top:${(x / 60) * HOUR_PX}px;height:${Math.max(18, ((y - x) / 60) * HOUR_PX - 2)}px">Booked ${fmtClock(x)}–${fmtClock(y % 1440)}</div>`).join('') : '';
   const spans = timed.map(jobSpan);
@@ -2995,7 +2999,8 @@ function renderCalendarDay() {
   // and jumping back to the first job each time read as a random scroll.
   const scroller = document.getElementById('cal-day-scroll');
   if (scroller && calDayScrolledFor !== calSelectedDate) {
-    const firstStart = spans.length ? Math.min(...spans.map(s => s.start)) : 8 * 60;
+    const starts = spans.map(s => s.start).concat(dayBills.length ? [billStartH * 60] : []);
+    const firstStart = starts.length ? Math.min(...starts) : 8 * 60;
     scroller.scrollTop = Math.max(0, (firstStart / 60) * HOUR_PX - HOUR_PX);
     calDayScrolledFor = calSelectedDate;
   }
@@ -7676,6 +7681,17 @@ function renderCompiledX() {
     : escapeHtml(ln)).join('\n');
   L.scrollTop = bodyInput.scrollTop;
 }
+// Where paragraph i's own text starts in the compiled textarea (just after its header line),
+// matching buildCompiledSections' layout. Past the end → the end of the last paragraph.
+function compiledParaOffset(i) {
+  const secs = compiledSections || [];
+  if (!secs.length) return 0;
+  let pos = 0;
+  const last = Math.min(i, secs.length - 1);
+  for (let k = 0; k < last; k++) pos += compiledHeaderLine(secs[k].expectedName).length + 1 + secs[k].originalParagraph.length + 2;
+  pos += compiledHeaderLine(secs[last].expectedName).length + 1;
+  return i >= secs.length ? pos + secs[last].originalParagraph.length : pos;
+}
 function compiledDeleteSection(index) {
   if (currentType !== 'compiled' || isReadOnlyRole()) return;
   saveCompiledEdits();   // anything typed first
@@ -7697,10 +7713,15 @@ function compiledDeleteSection(index) {
   const newBody = (oldBody.substring(0, at) + oldBody.substring(at + sec.originalParagraph.length)).replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
   const kw = compiledKeyword, top = bodyInput.scrollTop;
   Storage.updateNote(sec.noteId, newBody);
+  // Setting .value drops the cursor at the very END of the text. Put it where the work is
+  // (v2026.12.24): the start of the paragraph now at this place — after a delete the one that
+  // moved up into the gap (or the one before, if the last went), after undo the restored one.
   const redraw = () => {
     if (currentType !== 'compiled' || compiledKeyword !== kw) return;
     bodyInput.value = buildCompiledSections(kw);
     bodyInput.readOnly = isReadOnlyRole() || compiledSections.length === 0;
+    const at = compiledParaOffset(index);
+    try { bodyInput.setSelectionRange(at, at); } catch (_) {}
     bodyInput.scrollTop = top;
     renderCompiledX();
   };

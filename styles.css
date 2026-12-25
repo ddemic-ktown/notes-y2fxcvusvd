@@ -98,6 +98,13 @@ html, body {
   overscroll-behavior-y: contain;
 }
 body { min-height: 100vh; }
+/* No text selection outside text boxes, app-wide (v2026.12.24). A long press on a calendar day,
+   card, button or label used to select its words and bring up Android's "tap to search" / the
+   copy bar, which read as a glitch and got in the way of long-press actions. Text boxes, and
+   the invoice preview (its text is worth copying), keep normal selection. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select, [contenteditable], .inv-preview-pages {
+  -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* SAFETY NET against horizontal overflow. Nothing in the app is meant to be
    wider than the screen — the price table and the hours chart scroll inside
    their own `.price-scroll` containers, not the page. When something DID
@@ -741,6 +748,12 @@ select.iif-date-input { appearance: none; -webkit-appearance: none; padding-righ
   #calendar-view .cal-chip { font-size: calc(5px * var(--ts, 1)); padding: 0 2px; }
   #calendar-view .cal-chip-initial { min-width: 8px; padding: 0; font-size: calc(5px * var(--ts, 1)); }
   #calendar-view .cal-day-dots { gap: 1px; margin-left: 2px; }
+  /* v2026.12.24: the confirmed / hours-due rings (3px) spread over the date and each other.
+     Circles now sit right of the date with room to spare, and the rings are thinner here. */
+  #calendar-view .cal-daynum { display: flex; align-items: center; flex-wrap: wrap; row-gap: 3px; padding: 1px 0; }
+  #calendar-view .cal-day-dots { gap: 5px; margin-left: 5px; }
+  #calendar-view .cal-day-dots .cal-chip.pill-ok { box-shadow: 0 0 0 1px var(--surface), 0 0 0 2px #16a34a; }
+  #calendar-view .cal-day-dots .cal-chip.pill-due { box-shadow: 0 0 0 1px var(--surface), 0 0 0 2px #dc2626; }
 }
 .cal-day-card .cal-day-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .cal-day-card .cal-chip { font-size: calc(11px * var(--ts, 1)); padding: 2px 8px; }
