@@ -1581,6 +1581,13 @@ export const Storage = {
       if (added.length) { _cache.jobs = _cache.jobs.concat(added); emit(); }
     } catch (err) { console.warn('fetchCustomerJobs', err); }
   },
+  // Every job's customer and address, any age, for matching Mac mini folders. One read of all the
+  // jobs, so app.js asks once per session, on a button; nothing goes into the cache.
+  async allJobAddresses() {
+    if (!_orgId || _role !== 'admin') return [];
+    const snap = await getDocs(jobsCol());
+    return snap.docs.map(d => d.data()).filter(j => !j.deletedAt && j.customerId && j.address).map(j => ({ customerId: j.customerId, address: j.address }));
+  },
   listJobs() {
     const live = _cache.jobs.filter(j => !j.deletedAt).map(empMerged);   // employees' hours count (v2026.12.19-1046)
     const v = pv();

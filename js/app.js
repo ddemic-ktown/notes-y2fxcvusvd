@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0305', 'Mac mini files: folders match customers by first name and street too, from their note and their jobs; one bubble undoes a batch; Settings lists the automatic matches to look over'],
   ['v2026.12.27-0257', 'Mac mini files: what you look at is kept on the device and opens without the Mac; Keep this folder on the phone; files over 100 MB ask first on mobile data; limit, kept folders and Clear kept files in Settings'],
   ['v2026.12.27-0212', 'Mac mini files (the founder’s own company only): customers’ folders on the Mac mini show under their Files, new files are saved there at full quality and wait on the phone when it can’t be reached; the Files screen has the round + and a ⋯ menu'],
   ['v2026.12.24-2025', 'Month view: crew circles no longer cover the date on phones; a long press no longer selects text or brings up search outside text boxes; a day with only a bill opens the day view; bills sit just above 8 am in the day view; the cursor stays in place after ✕ on a compiled keyword note paragraph'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.10-2012', 'Security: removing a member also clears any leftover invite for their email'],
   ['v2026.11.10-2008', 'Security: record ids are cleaned before they are written into the page, and the page now has a content security policy'],
   ['v2026.11.09-1731', 'Calendar moves its today circle to the new day after midnight or when the phone wakes, without leaving the screen'],
-  ['v2026.11.09-1723', 'Job menu: bigger text, crew tags and the full note; new Call button (picks a number when the customer has several)'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -16622,16 +16622,48 @@ function macWhy(e) {
   if (!c || c === 'offline') return 'Can’t reach the Mac mini.';
   return 'The Mac mini couldn’t do that.';
 }
-function macCustomer(id) {
+let macJobAddr = null;   // every job's address, read once a session by the Settings button; else what's loaded
+function macJobStreets() {
+  const by = new Map();
+  (macJobAddr || Storage.listJobs()).forEach(j => { if (j.customerId && j.address) { if (!by.has(j.customerId)) by.set(j.customerId, new Set()); by.get(j.customerId).add(String(j.address).replace(/\s*\n\s*/g, ', ')); } });
+  return by;
+}
+// A customer as the folder matching sees them: name, first lines, and the streets in their main
+// note and on their jobs. jobs: from macJobStreets(), to go through everyone without re-reading.
+function macCustomer(id, jobs = macJobStreets()) {
   const def = Storage.getDefaultNoteForCustomer(id);
   const { title, body } = splitTitleAndBody(def ? def.body : '');
-  return { id, name: title.trim(), address: body.split('\n').slice(0, 3).join(' ') };
+  const streets = [], seen = new Set();
+  [...addressCandidates(id), ...(jobs.get(id) || [])].forEach(a => {
+    const st = tidyStreet(stripContactLabel(a));
+    if (!st || seen.has(`${st.number} ${st.name}`.toLowerCase())) return;
+    seen.add(`${st.number} ${st.name}`.toLowerCase());
+    streets.push({ number: st.number, name: st.name });
+  });
+  return { id, name: title.trim(), address: body.split('\n').slice(0, 3).join(' '), streets };
+}
+function macCustomers() {
+  const jobs = macJobStreets();
+  return Storage.listCustomers().map(c => macCustomer(c.id, jobs)).filter(c => c.name);
 }
 async function macLoad() {
   const d = await MacFiles.folders();
-  macInfo = d;
-  const sure = sureMatches(Storage.listCustomers().map(c => macCustomer(c.id)), d.folders, d.matches);
-  if (Object.keys(sure).length) macInfo = { ...d, matches: (await MacFiles.setMatches(sure, true)).matches };
+  const noAuto = new Set(macSetting().noAuto || []);   // matched by itself once, and undone: leave to the person
+  const found = Object.entries(sureMatches(macCustomers(), d.folders, d.matches)).filter(([id]) => !noAuto.has(id));
+  let matches = d.matches;
+  if (found.length) {
+    matches = (await MacFiles.setMatches(Object.fromEntries(found.map(([id, x]) => [id, x.folder])), true)).matches;
+    const ids = found.map(([id]) => id);
+    showActionToast(`${ids.length === 1 ? `${customerCrumbLabel(ids[0])} matched to ${found[0][1].folder}` : `${ids.length} customers matched to their folders`} — tap to undo`, async () => {
+      try { macInfo = { ...macInfo, matches: (await MacFiles.setMatches(Object.fromEntries(ids.map(id => [id, null])))).matches }; } catch (e) { showEditorToast(macWhy(e)); return; }
+      const m = macSetting();
+      Storage.setSetting('macFiles', { ...m, noAuto: [...new Set([...(m.noAuto || []), ...ids])] });
+      await MacKeep.setFolders(macInfo.matches);
+      renderMacUnclear();
+      if (activeCustomerId && ids.includes(activeCustomerId)) { if (galleryView && !galleryView.hidden) renderFileGallery(activeCustomerId); else renderCustomerFiles(activeCustomerId); }
+    }, 10000);
+  }
+  macInfo = { ...d, matches };
   await MacKeep.context(auth.currentUser.uid, d.which);
   await MacKeep.setFolders(macInfo.matches);
   return macInfo;
@@ -16777,15 +16809,22 @@ function renderMacSettings() {
 }
 function renderMacUnclear() {
   if (!macUnclear) return;
-  if (!macInfo || !macOn()) { macUnclear.innerHTML = ''; return; }
-  const custs = Storage.listCustomers().map(c => macCustomer(c.id)).filter(c => c.name);
+  const auto = document.getElementById('mac-auto'), head = document.getElementById('mac-unclear-title');
+  if (!macInfo || !macOn()) { macUnclear.innerHTML = ''; auto.hidden = head.hidden = true; return; }
+  const custs = macCustomers(), jump = (a, b) => a.c.name.localeCompare(b.c.name);
   const open = custs.filter(c => !macInfo.matches[c.id]);
-  const unclear = open.map(c => ({ c, maybe: likelyFolders(c, macInfo.folders, macInfo.matches, 3) })).filter(x => x.maybe.length)
-    .sort((a, b) => a.c.name.localeCompare(b.c.name));
+  const unclear = open.map(c => ({ c, maybe: likelyFolders(c, macInfo.folders, macInfo.matches, 3) })).filter(x => x.maybe.length).sort(jump);
   macStatus.textContent = `Connected${macInfo.which === 'test' ? ' to the test copy' : ''}. ${custs.length - open.length} matched, ${unclear.length} to check`
     + (open.length - unclear.length ? `, ${open.length - unclear.length} with no similar folder (one is made with their first file).` : '.');
-  macUnclear.innerHTML = unclear.map(({ c, maybe }) => `<li class="member-item" role="button" tabindex="0" data-cust="${escapeHtml(c.id)}">
-    <strong>${escapeHtml(c.name)}</strong><small>Maybe: ${escapeHtml(maybe.join(' · '))}</small></li>`).join('');
+  // Worked out again rather than stored: a match the rules would make now. One changed by hand drops out.
+  const sure = sureMatches(custs, macInfo.folders, {});
+  const byItself = custs.filter(c => sure[c.id] && sure[c.id].folder === macInfo.matches[c.id]).map(c => ({ c, x: sure[c.id] })).sort(jump);
+  auto.hidden = !byItself.length;
+  document.getElementById('mac-auto-title').textContent = `Matched by name or street (${byItself.length})`;
+  const row = (c, small) => `<li class="member-item" role="button" tabindex="0" data-cust="${escapeHtml(c.id)}"><strong>${escapeHtml(c.name)}</strong><small>${escapeHtml(small)}</small></li>`;
+  document.getElementById('mac-auto-list').innerHTML = byItself.map(({ c, x }) => row(c, `📁 ${x.folder}${x.why === 'street' ? ` · from ${c.streets.map(s => `${s.number} ${s.name}`).join(', ')}` : ''}`)).join('');
+  head.hidden = !unclear.length;
+  macUnclear.innerHTML = unclear.map(({ c, maybe }) => row(c, `Maybe: ${maybe.join(' · ')}`)).join('');
 }
 async function checkMac() {
   if (!macOn()) {
@@ -16793,7 +16832,10 @@ async function checkMac() {
     return;
   }
   macStatus.textContent = 'Checking…';
-  try { await macLoad(); renderMacUnclear(); sendWaitingFiles(); } catch (e) {
+  try {
+    if (!macJobAddr) macJobAddr = await Storage.allJobAddresses().catch(() => null);   // older jobs too
+    await macLoad(); renderMacUnclear(); sendWaitingFiles();
+  } catch (e) {
     macStatus.textContent = macWhy(e) + (e.code === 'offline' ? ' Check that Tailscale is on, on this device and on the Mac.' : '');
   }
 }
@@ -16801,16 +16843,18 @@ if (macRow) {
   const save = () => {
     const url = macAddressInput.value.trim();
     macInfo = null;
-    macUnclear.innerHTML = '';
-    Storage.setSetting('macFiles', { on: macOnBox.checked, url: macAddress(url) || url });
+    renderMacUnclear();
+    Storage.setSetting('macFiles', { ...macSetting(), on: macOnBox.checked, url: macAddress(url) || url });
     if (macOnBox.checked) checkMac(); else { macStatus.textContent = ''; if (macJob) macJob.stop.abort(); MacKeep.clear().then(renderMacKeep); }
   };
   macOnBox.addEventListener('change', save);
   macAddressInput.addEventListener('change', save);
   document.getElementById('mac-check-btn').addEventListener('click', checkMac);
   const open = (e) => { const li = e.target.closest('[data-cust]'); if (li) openMacFolderPicker(li.dataset.cust); };
-  macUnclear.addEventListener('click', open);
-  macUnclear.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+  [macUnclear, document.getElementById('mac-auto-list')].forEach(ul => {
+    ul.addEventListener('click', open);
+    ul.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+  });
 }
 window.addEventListener('online', () => { sendWaitingFiles(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendWaitingFiles(); });
@@ -19926,7 +19970,7 @@ function tutorialSteps(part) {
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else
-        'Mac mini files: paste the address the Mac’s installer showed and tick the box. Check connection and match folders pairs folders with customers of the same name and lists the ones to check — tap one to choose its folder. Below that: how much this device keeps so files open without the Mac.'),
+        'Mac mini files: paste the address the Mac’s installer showed and tick the box. Check connection and match folders pairs customers with folders that have their name, or their first name and street, and lists those so you can look them over. The ones to check are below — tap one to choose its folder. Below that: how much this device keeps so files open without the Mac.'),
       step(() => document.getElementById('new-org-email'),
         'This is different: it starts someone their OWN company, with their own customers, calendar and hours. Nothing of yours goes with it and you cannot see inside it. The invitation lasts 14 days.'),
       step(() => document.getElementById('changelog-toggle'),

@@ -109,44 +109,120 @@ export const MacFiles = {
 };
 
 // ---------- which folder is whose ----------
+// Folders were named by hand, mostly "first name + street name" ("Tracey Okaview", "Sukh on
+// McKenzie", "Kimberley 1034 Emslie St"). Why these rules: docs/customers.md.
+// customers: [{ id, name, address, streets: [{ number, name }] }] — address is loose text, for
+// suggestions; streets are the clearly read ones, and only those can match by themselves.
 const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/&/g, ' and ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const COMMON = new Set(('the and of in on at a st street rd road ave avenue dr drive cres crescent ct court pl place way lane ln blvd hwy highway '
-  + 'unit suite bc canada kelowna vernon west north south east inc ltd corp company co phone email').split(' '));
-const words = (s) => plain(s).split(' ').filter(Boolean);
-
-// Sure matches only: the same name, or a folder holding the customer's whole name (two words or
-// more), with nobody else and no other folder it could be. customers: [{ id, name, address }].
+const SHORT = { lk: 'lake', mt: 'mount', mtn: 'mountain', ok: 'okanagan', cr: 'cres', crescent: 'cres' };
+const words = (s) => plain(s).split(' ').filter(Boolean).map(w => SHORT[w] || w);
+const LINK = new Set('on at in the of'.split(' '));
+const TYPES = new Set(('st street rd road ave av avenue dr drive way ln lane ct court crt pl place cres blvd boulevard hwy highway tr trl trail '
+  + 'terr terrace close loop mews cir circle pkwy parkway sq square cmn common sideroad gdns').split(' '));
+const COMMON = new Set([...LINK, ...TYPES, ...('and a unit suite bc canada kelowna vernon west north south east inc ltd corp company co phone email mr mrs ms').split(' ')]);
+const tokenCache = new Map();
+function folderWords(f) {
+  let w = tokenCache.get(f);
+  if (!w) { if (tokenCache.size > 5000) tokenCache.clear(); w = words(f); tokenCache.set(f, w); }
+  return w;
+}
+// "Lower Glenrosa Rd N" → ['lower', 'glenrosa']. Null when nothing distinctive is left.
+function streetCore(name) {
+  const w = words(name);
+  while (w.length && /^(n|s|e|w|ne|nw|se|sw|north|south|east|west)$/.test(w[w.length - 1])) w.pop();
+  if (w.length > 1 && TYPES.has(w[w.length - 1])) w.pop();
+  return w.some(x => x.length > 2 && /[a-z]/.test(x) && !TYPES.has(x)) ? w : null;
+}
+// First names: the first word, the one after "and" ("Dan & Rose Smith"), or after a comma ("Smith, Dan").
+function firstNames(name) {
+  const w = words(String(name || '').includes(',') ? String(name).split(',').slice(1).join(' ') || name : name).filter(x => !/^(mr|mrs|ms)$/.test(x));
+  const out = [w[0], ...w.filter((x, i) => i && w[i - 1] === 'and')];
+  return out.filter(x => x && x.length > 1 && /[a-z]/.test(x) && !COMMON.has(x));
+}
+// Does the folder read as this person at this street? The street name must stand on its own there:
+// "Barb Shannon Lake" is not Barb on Lake Ave, nor "Harold Lake Country" Harold on it.
+function atStreet(F, c) {
+  return c.streets.some(s => {
+    for (let i = 1; i + s.core.length <= F.length; i++) {
+      if (!s.core.every((w, k) => F[i + k] === w)) continue;
+      let b = i;
+      const nums = [];
+      while (b > 0 && /^\d+[a-z]?$/.test(F[b - 1])) nums.unshift(F[--b]);
+      const before = F.slice(0, b), prev = before[before.length - 1], next = F[i + s.core.length];
+      if (!before.some(w => c.first.includes(w))) continue;
+      if (!(LINK.has(prev) || c.all.has(prev) || before[before.length - 2] === 'and' || (prev.length === 1 && c.initials.has(prev)))) continue;
+      if (next && !(TYPES.has(next) || LINK.has(next) || c.all.has(next))) continue;
+      if (nums.length) {   // a house number in the folder has to agree: "1034", or "949-951"
+        const n = parseInt(s.number, 10), N = nums.map(x => parseInt(x, 10));
+        if (!(N.includes(n) || (N.length === 2 && N[0] < N[1] && String(N[0]).length === String(N[1]).length && n > N[0] && n < N[1]))) continue;
+      }
+      return true;
+    }
+    return false;
+  });
+}
+// Sure matches only: { customerId: { folder, why: 'name' | 'street' } }. The same name; or a folder
+// holding the whole name (two words or more), or the first name and street. And only when no other
+// folder, and no other customer, could be meant.
 export function sureMatches(customers, folders, matches) {
   const taken = new Set(Object.values(matches));
-  const F = folders.map(f => ({ f, p: plain(f), w: new Set(words(f)) }));
-  const C = customers.map(c => ({ c, p: plain(c.name), w: words(c.name) })).filter(x => x.p);
-  const holds = (f, c) => c.w.length > 1 && c.w.every(w => f.w.has(w));
+  const F = folders.map(f => ({ f, p: plain(f), w: folderWords(f), set: new Set(folderWords(f)) }));
+  const C = customers.map(c => {
+    const w = words(c.name);
+    return { id: c.id, p: plain(c.name), w, all: new Set(w), initials: new Set(w.slice(1).map(x => x[0])), first: firstNames(c.name),
+      streets: (c.streets || []).map(s => ({ number: s.number, core: streetCore(s.name) })).filter(s => s.core) };
+  }).filter(c => c.p);
+  const byName = new Map();
+  F.forEach(f => byName.set(f.p, [...(byName.get(f.p) || []), f]));
+  const fits = new Map(C.map(c => {
+    const same = byName.get(c.p);
+    // "Dave Chase" could also be Dave on Chase, so a folder for this customer's street still counts against it.
+    if (same) return [c, [...same.map(f => ({ f, why: 'name' })), ...F.filter(f => !same.includes(f) && atStreet(f.w, c)).map(f => ({ f, why: 'street' }))]];
+    const full = c.w.length > 1;
+    return [c, F.map(f => ({ f, why: full && c.w.every(w => f.set.has(w)) ? 'name' : atStreet(f.w, c) ? 'street' : '' })).filter(x => x.why)];
+  }));
+  const wanted = new Map();
+  fits.forEach(hits => hits.forEach(x => wanted.set(x.f.f, (wanted.get(x.f.f) || 0) + 1)));
   const out = {};
-  for (const c of C) {
-    if (matches[c.c.id]) continue;
-    const same = F.filter(f => f.p === c.p);
-    const hits = same.length ? same : F.filter(f => holds(f, c));
-    if (hits.length !== 1 || taken.has(hits[0].f)) continue;
-    const others = C.filter(o => o !== c && (o.p === c.p || o.p === hits[0].p || (!same.length && holds(hits[0], o))));
-    if (!others.length) out[c.c.id] = hits[0].f;
-  }
+  fits.forEach((hits, c) => {
+    if (matches[c.id] || hits.length !== 1 || taken.has(hits[0].f.f) || wanted.get(hits[0].f.f) > 1) return;
+    out[c.id] = { folder: hits[0].f.f, why: hits[0].why };
+  });
   return out;
 }
+// One slip of the finger apart: a letter changed, missing, added, or two swapped ("Okaview", "Oakview").
+function slip(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+  let i = 0, x = a.length, y = b.length;
+  while (i < x && i < y && a[i] === b[i]) i++;
+  while (x > i && y > i && a[x - 1] === b[y - 1]) { x--; y--; }
+  return (x - i <= 1 && y - i <= 1) || (x - i === 2 && y - i === 2 && a[i] === b[i + 1] && a[i + 1] === b[i]);
+}
 // Folders that might be this customer's, likeliest first: shared names, then the address.
+let vocab = { folders: null };
+function vocabOf(folders) {   // word → the folders with it; made once per list, as this runs for every customer
+  if (vocab.folders === folders) return vocab;
+  const at = new Map();
+  folders.forEach((f, i) => new Set(folderWords(f)).forEach(w => { if (!at.has(w)) at.set(w, []); at.get(w).push(i); }));
+  return (vocab = { folders, at, list: [...at.keys()] });
+}
 export function likelyFolders(customer, folders, matches, max = 5) {
+  const v = vocabOf(folders);
   const name = new Set(words(customer.name).filter(w => w.length > 1 && !COMMON.has(w)));
-  const addr = new Set(words(customer.address).filter(w => w.length > 2 && !COMMON.has(w) && !name.has(w)));
-  const F = folders.map(f => ({ f, w: new Set(words(f)) }));
-  const seen = {};
-  F.forEach(x => x.w.forEach(w => { seen[w] = (seen[w] || 0) + 1; }));
+  const addr = new Set();
+  (customer.streets || []).forEach(s => { (streetCore(s.name) || []).forEach(w => addr.add(w)); if (s.number) addr.add(plain(s.number)); });
+  const street = new Set(addr);
+  words(customer.address).forEach(w => addr.add(w));
+  addr.forEach(w => { if (w.length < 3 || COMMON.has(w) || name.has(w)) addr.delete(w); });
+  const S = new Map();
+  const count = (w, kind, by) => {
+    const list = v.at.get(w), rare = by / Math.sqrt(list.length);
+    list.forEach(i => { const x = S.get(i) || { n: 0, a: 0, score: 0 }; if (kind === 'n') { x.n++; x.score += 3 * rare; } else { x.a++; x.score += (street.has(kind) ? 2 : 1) * rare; } S.set(i, x); });
+  };
+  name.forEach(w => { if (v.at.has(w)) count(w, 'n', 1); v.list.forEach(x => { if (slip(w, x) && !name.has(x)) count(x, 'n', 0.5); }); });
+  addr.forEach(w => { if (v.at.has(w)) count(w, w, 1); else if (street.has(w)) v.list.forEach(x => { if (slip(w, x) && !name.has(x)) count(x, w, 0.5); }); });
   const taken = new Set(Object.entries(matches).filter(([id]) => id !== customer.id).map(([, f]) => f));
-  return F.map(x => {
-    let score = 0, n = 0, a = 0;
-    x.w.forEach(w => {
-      const rare = 1 / Math.sqrt(seen[w]);
-      if (name.has(w)) { score += 3 * rare; n++; } else if (addr.has(w)) { score += rare; a++; }
-    });
-    return { f: x.f, score: taken.has(x.f) ? score / 2 : score, fits: n > 0 || a > 1 };
-  }).filter(x => x.fits).sort((x, y) => y.score - x.score || x.f.localeCompare(y.f)).slice(0, max).map(x => x.f);
+  return [...S].filter(([, x]) => x.n > 0 || x.a > 1).map(([i, x]) => ({ f: folders[i], score: (taken.has(folders[i]) ? 0.5 : 1) * x.score * (x.n && x.a ? 2 : 1) }))
+    .sort((x, y) => y.score - x.score || x.f.localeCompare(y.f)).slice(0, max).map(x => x.f);
 }
