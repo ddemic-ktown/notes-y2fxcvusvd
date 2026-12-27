@@ -1324,12 +1324,13 @@ export const Storage = {
     const [, keepJobs, keepInvs] = moveLink ? await this._allOf(keepId, snap) : [[], [], []];
     const keep = this.getCustomer(keepId), gone = this.getCustomer(goneId);
     if (!keep || !gone) return { ok: false };
-    // An exact copy's main note adds nothing, so it is binned with its customer instead of moved —
+    const keepName = this.getCustomerNameSnapshot(keepId);
+    // An exact copy's main note, or one with nothing but the same name, adds nothing, so it is binned with its customer instead of moved —
     // unless it is shared with someone the kept one isn't.
     const keepMain = this.getDefaultNoteForCustomer(keepId), shared = new Set((keepMain && keepMain.assignedTo) || []);
-    const binned = sameCopy ? allNotes.find(n => n.isDefault && !n.deletedAt && keepMain && this.copyKey(n.body) === this.copyKey(keepMain.body) && (n.assignedTo || []).every(u => shared.has(u))) : null;
+    const binned = sameCopy ? allNotes.find(n => n.isDefault && !n.deletedAt && keepMain && [keepMain.body, keepName].some(b => this.copyKey(n.body) === this.copyKey(b)) && (n.assignedTo || []).every(u => shared.has(u))) : null;
     const notes = allNotes.filter(n => n !== binned);
-    const now = nowIso(), keepName = this.getCustomerNameSnapshot(keepId), ops = [];
+    const now = nowIso(), ops = [];
     const phones = _jobPhonesFor ? _jobPhonesFor(keepId) : [], gonePhones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
     const hours = { ...(_cache.settings.customerHours || {}) }, h0 = hours[keepId] || null, hg = hours[goneId] || null;
     // The account's own "can see hours" goes with it; the job started is the earlier of the two.
@@ -1765,7 +1766,9 @@ export const Storage = {
   async allJobAddresses() {
     if (!_orgId || _role !== 'admin') return [];
     const snap = await getDocs(jobsCol());
-    return snap.docs.map(d => d.data()).filter(j => !j.deletedAt && j.customerId).map(j => ({ customerId: j.customerId, address: j.address || '' }));
+    const list = snap.docs.map(d => d.data()).filter(j => !j.deletedAt && j.customerId).map(j => ({ customerId: j.customerId, address: j.address || '' }));
+    list.whole = !(snap.metadata && snap.metadata.fromCache);   // false: only the jobs this device happens to hold
+    return list;
   },
   listJobs() {
     const live = _cache.jobs.filter(j => !j.deletedAt).map(empMerged);   // employees' hours count (v2026.12.19-1046)
