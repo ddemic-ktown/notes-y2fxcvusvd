@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0947', 'Merge customers: near copies (the same name and street, where one only has more, such as a postal code) are merged in the batch too, and the kept customer gets the fuller details'],
   ['v2026.12.27-0917', 'Merge customers: empty copies (the same name as another customer and nothing else in them) are merged in the same batch as exact copies'],
   ['v2026.12.27-0452', 'Merge customers: exact copies are listed first and merged all at once, with one undo for the lot; Import customers skips anyone already there word for word'],
   ['v2026.12.27-0346', 'Mac mini files: you always choose the folder for a customer who has none — never made by itself; name a new folder before it is made; No folder in Settings; New folder under Change folder'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.10-2103', 'Fix: the price table was blank after the last update'],
   ['v2026.11.10-2054', 'Tidy-up: consistent wording (vendor, Job note, Turn filter off, How long), day view gets a ⋯ menu, Text button on the job menu, price sort as three choices, A−/A+ zoom, Trash under Backup, one sign-in link button'],
   ['v2026.11.10-2040', 'Tour tidy-up: job menu, + button and files steps brought up to date, repeats removed, Install moved to the last part (Calendar, Jobs, Hours and Running your company each move up one)'],
-  ['v2026.11.10-2025', 'Security: customer files accept only safe types (photos, video, audio, PDF, text, Office); anything else is refused, and only safe types open in a tab'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -14806,20 +14806,22 @@ Storage.setJobPhonesResolver((customerId) => {
 // saveJob carries it to the customer's safe copy; unsent invoices and estimates take the new
 // name (sent ones are records, so they stay). Phones already follow (resyncJobPhones), and
 // the customer's own notes already take the new name (Storage.updateNote).
-var custBodies = null, custSyncTimer = null;
+var custBodies = null, custMarks = null, custSyncTimer = null;
 const custPending = new Map();   // customerId → their main note before this round of changes
 Storage.onChange(() => {
   if (Storage.getRole() !== 'admin' || !Storage.isReady() || Storage.isPreviewing()) { custBodies = null; return; }
   const now = new Map();
-  Storage.liveNotes().forEach(n => { if (n.customerId && n.isDefault) now.set(n.customerId, n.body || ''); });
+  const marks = new Map();   // a merge that filled in a main note (mergeFill) isn't someone changing an address: jobs keep theirs
+  Storage.liveNotes().forEach(n => { if (n.customerId && n.isDefault) { now.set(n.customerId, n.body || ''); marks.set(n.customerId, n.mergeFill || ''); } });
   let typed = false;
   if (custBodies) now.forEach((body, cid) => {
     const was = custBodies.get(cid);
-    if (was === undefined || was === body) return;
+    if (was === undefined || was === body || (custMarks && (custMarks.get(cid) || '') !== marks.get(cid))) return;
     typed = true;
     if (!custPending.has(cid)) custPending.set(cid, was);
   });
   custBodies = now;
+  custMarks = marks;
   // Restart the wait only when a main note itself changed — other updates (there are many)
   // mustn't keep putting it off.
   if (typed) { clearTimeout(custSyncTimer); custSyncTimer = setTimeout(runCustDetailsSync, 4000); }
@@ -16618,6 +16620,61 @@ function mergeAddrKey(full) {
   return { key: `${st.unit}|${st.number}|${name}`, city: normaliseName(tidyCityParts(st.rest).city) };
 }
 const mergeCity = (x, y) => !x || !y || x === y;
+// A main note taken apart, to tell whether one copy has everything another has: addresses by street with
+// city, province and postal code, phones by number, emails, and any other line. Spelling of the street
+// type, capitals, punctuation and line breaks don't count.
+function mergeDetails(body) {
+  const lines = String(body || '').split('\n').slice(1).map(l => l.trim()), out = { addrs: [], phones: new Map(), emails: new Map(), text: new Map() };
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!raw) continue;
+    if (looksLikeAddress(raw)) {
+      let full = stripContactLabel(raw);
+      const next = lines[i + 1] || '', st0 = tidyStreet(full), has = st0 && tidyCityParts(st0.rest);
+      const cityLine = CITY_LINE_RE.test(next) || (/^[A-Za-z][A-Za-z .'’-]{1,40}$/.test(next) && wordCount(next) <= 3 && !STREET_WORD_RE.test(next) && has && !has.city);
+      if (next && cityLine && !(has && has.postal) && !(has && has.prov && !POSTAL_RE.test(next))) { full = `${full.replace(/[,\s]+$/, '')}, ${next.replace(/^[,\s]+/, '')}`; i++; }
+      const own = lines[i + 1] || '';   // a postal code on a line of its own
+      if (own && !POSTAL_RE.test(full) && !own.replace(POSTAL_RE, '').trim()) { full += ` ${own}`; i++; }
+      const st = tidyStreet(full), k = mergeAddrKey(full);
+      if (st && k) {
+        const cp = tidyCityParts(st.rest.replace(/[,\s]*\bCanada\b\.?\s*$/i, ''));
+        out.addrs.push({ key: k.key, street: `${st.number} ${st.name}`, city: cp.city, prov: cp.prov, postal: cp.postal });
+        const label = (raw.match(CONTACT_LABEL_RE) || [''])[0];   // "Work: 5 Larch St" says more than the address alone
+        if (label && !/^addr/i.test(label)) out.text.set(normaliseName(label), label.trim());
+        continue;
+      }
+    }
+    let rest = raw;
+    (raw.match(PHONE_FIND_RE) || []).forEach(p => { let d = p.replace(/(?:x|ext\.?|extension)\s*\d{1,5}\s*$/i, '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); out.phones.set(d, p.trim()); const ext = p.match(/(?:x|ext\.?|extension)\s*(\d{1,5})\s*$/i); if (ext) out.text.set(`ext ${d} ${ext[1]}`, `ext ${ext[1]}`); rest = rest.replace(p, ' '); });
+    (rest.match(EMAIL_FIND_RE) || []).forEach(e => { out.emails.set(e.toLowerCase(), e); rest = rest.replace(e, ' '); });
+    const t = normaliseName(rest);
+    if (t || /[^\s,;:.\/|()-]/.test(rest)) out.text.set(t || rest.trim(), raw);
+  }
+  return out;
+}
+const mergeSameWord = (x, y) => normaliseName(x) === normaliseName(y);
+// Does `full` have everything `part` has, with nothing that disagrees?
+function mergeCovers(full, part) {
+  return part.addrs.every(p => full.addrs.some(f => f.key === p.key && ['city', 'prov', 'postal'].every(k => !p[k] || mergeSameWord(f[k], p[k]))))
+    && ['phones', 'emails', 'text'].every(k => [...part[k].keys()].every(x => full[k].has(x)));
+}
+function mergeExtra(full, part) {   // what `full` has and `part` hasn't, in words
+  const out = [];
+  full.addrs.forEach(f => {
+    const p = part.addrs.find(x => x.key === f.key);
+    if (!p) out.push([f.street, f.city, f.prov, f.postal].filter(Boolean).join(', ')); else ['city', 'prov', 'postal'].forEach(k => { if (f[k] && !p[k]) out.push(f[k]); });
+  });
+  ['phones', 'emails', 'text'].forEach(k => full[k].forEach((v, x) => { if (!part[k].has(x)) out.push(v); }));
+  return out;
+}
+// How merging g into k treats their main notes: { covered } g's adds nothing; { fill } g's is the fuller
+// one, so k takes its details under k's own name. Neither: g's becomes a note of its own.
+function mergeFit(k, g) {
+  if (k.plain !== g.plain) return {};
+  const seen = [k.body, g.body];
+  if (mergeCovers(k.details, g.details)) return { covered: true, seen };
+  return mergeCovers(g.details, k.details) ? { covered: true, seen, fill: `${k.body.split('\n')[0]}\n${g.body.split('\n').slice(1).join('\n')}` } : {};
+}
 function mergeCount(n, one) { return `${n} ${n === 1 ? one : one === 'copy' ? 'copies' : one + 's'}`; }
 // Everything the lists and the side by side say about each customer.
 function mergeCustomers() {
@@ -16631,7 +16688,7 @@ function mergeCustomers() {
     const def = Storage.getDefaultNoteForCustomer(c.id), info = parseContactInfo(def ? def.body : '');
     const name = splitTitleAndBody(def ? def.body : '').title.trim();
     return { id: c.id, name, plain: normaliseName(name), addrs: info.addresses.map(x => x.full), keys: info.addresses.map(x => mergeAddrKey(x.full)).filter(Boolean),
-      copy: Storage.copyKey(def ? def.body : ''), same: Storage.copyKey(name), text: splitTitleAndBody(def ? def.body : '').body.trim(), known: !!(info.addresses.length || info.phones.length || info.emails.length),
+      copy: Storage.copyKey(def ? def.body : ''), same: Storage.copyKey(name), text: splitTitleAndBody(def ? def.body : '').body.trim(), body: (def && def.body) || '', details: mergeDetails(def ? def.body : ''), known: !!(info.addresses.length || info.phones.length || info.emails.length),
       phones: info.phones.map(p => p.display), notes: notes.get(c.id) || 0, jobs: jobs.get(c.id) || 0, invoices: invs.get(c.id) || 0,
       uid: links[c.id] || '', account: links[c.id] ? (members.get(links[c.id]) || 'an account') : '', folder: mac ? macFolderFor(c.id) : '', created: c.created || '' };
   });
@@ -16674,7 +16731,8 @@ function mergeFind(all) {
   return groups;
 }
 // Everything that can be merged many at a time: [{ kind, list, why }], the one to keep first in each list.
-// 'exact': the same main note word for word. 'empty': the same name as another customer and nothing
+// 'exact': the same main note word for word. 'near': the same name and street, where one copy has all the
+// others have and more; full is that one. 'empty': the same name as another customer and nothing
 // else at all. 'text': the same, but with a phone, email or other text, so it starts unticked.
 // why (exact only): 'name' only a name to go by, 'accounts' linked to different app accounts.
 function mergeMany(all, wholeJobs) {
@@ -16688,7 +16746,24 @@ function mergeMany(all, wholeJobs) {
     const kept = list.filter((c, i) => !i || !apart(list[0], c));
     return { kind: 'exact', list: kept, why: new Set(kept.map(c => c.uid).filter(Boolean)).size > 1 ? 'accounts' : kept[0].known ? '' : 'name' };
   }).filter(x => x.list.length > 1);
-  const going = new Set(exact.flatMap(x => x.list.slice(1).map(c => c.id))), empty = [], text = [];
+  const going = new Set(exact.flatMap(x => x.list.slice(1).map(c => c.id))), near = [], empty = [], text = [];
+  group(all.filter(c => !bare.has(c.id) && !going.has(c.id) && c.keys.length), c => c.plain).forEach(l => {
+    const over = (f, p) => f !== p && f.keys.some(x => p.keys.some(y => x.key === y.key)) && mergeCovers(f.details, p.details);
+    // The ones nothing else covers are the fullest; two that match in all but spelling count as one.
+    const tops = l.filter((c, i) => !l.some((o, j) => over(o, c) && (!over(c, o) || j < i)));
+    tops.forEach(full => {
+      const parts = l.filter(p => over(full, p) && tops.filter(t => over(t, p)).length === 1);   // two different fuller ones: left to the person
+      const set = [full, ...parts].sort(mergeFirst), keep = set[0];
+      if (set.length < 2 || (keep !== full && apart(keep, full))) return;
+      if (new Set(set.map(c => c.uid).filter(Boolean)).size > 1) return;
+      const rest = parts.filter(p => p !== keep && !apart(keep, p) && !apart(full, p));
+      const list = [keep, ...(keep === full ? [] : [full]), ...rest];   // the fullest first, so its details are there before the others go
+      if (list.length < 2) return;
+      const adds = [...new Set((keep === full ? rest : [keep]).flatMap(p => mergeExtra(full.details, p.details)))];
+      near.push({ kind: 'near', list, why: '', adds, filled: keep !== full });
+      list.slice(1).forEach(c => going.add(c.id));
+    });
+  });
   byName.forEach(l => {
     const real = l.filter(c => !bare.has(c.id) && !going.has(c.id)), keep = real[0] || l[0];
     const gone = l.filter(c => c !== keep && bare.has(c.id) && !apart(keep, c));
@@ -16696,7 +16771,7 @@ function mergeMany(all, wholeJobs) {
     real.filter(c => c !== keep && nothing(c) && !apart(keep, c)).forEach(c => text.push({ kind: 'text', list: [keep, c], why: 'text' }));
   });
   const az = (a, b) => a.list[0].name.localeCompare(b.list[0].name);
-  return [...exact.sort(az), ...empty.sort(az), ...text.sort(az)];   // in this order: a copy may join one that then goes into another
+  return [...exact.sort(az), ...near.sort(az), ...empty.sort(az), ...text.sort(az)];   // in this order: a copy may join one that then goes into another
 }
 let mergeSets = [];
 function drawMergeTicked() {
@@ -16712,7 +16787,10 @@ function mergeManyHtml() {
   const row = (x, i) => {
     const c = x.list[0], n = x.list.length - 1, place = c.addrs.join(' · ') || c.phones.join(', ') || 'No address';
     const sum = (k) => x.list.reduce((t, y) => t + y[k], 0);
-    const says = x.kind === 'exact' ? [`<strong>${escapeHtml(c.name)}</strong> × ${x.list.length}<small>${escapeHtml(place)}</small>`,
+    const says = x.kind === 'near' ? [`<strong>${escapeHtml(c.name)}</strong> × ${x.list.length}<small>${escapeHtml(place)}</small>`,
+      `<small>${!x.adds.length ? 'Only spelling or layout differs' : `${x.filled ? 'Adds' : 'The kept one already has'}: ${escapeHtml(x.adds.join(', ').slice(0, 120))}`}</small>`,
+      `<small>Together: ${mergeCount(sum('notes'), 'note')} · ${mergeCount(sum('jobs'), 'job')} · ${mergeCount(sum('invoices'), 'invoice')}</small>`]
+      : x.kind === 'exact' ? [`<strong>${escapeHtml(c.name)}</strong> × ${x.list.length}<small>${escapeHtml(place)}</small>`,
       `<small>Together: ${mergeCount(sum('notes'), 'note')} · ${mergeCount(sum('jobs'), 'job')} · ${mergeCount(sum('invoices'), 'invoice')}</small>`,
       x.why ? `<small class="merge-warn">${x.why === 'accounts' ? 'Linked to different app accounts, so these can’t be merged' : 'Only a name to go by: maybe different people'}</small>` : '']
       : [`<strong>${escapeHtml(x.list[1].name)}</strong>${x.kind === 'empty' ? ` × ${n} empty` : ''}`,
@@ -16728,13 +16806,16 @@ function mergeManyHtml() {
     <p id="merge-exact-says" class="muted setting-hint merge-exact-says" role="status">Untick any you want to leave alone.</p>
     <button id="merge-ticked" class="primary setting-wide-btn" type="button">Merge ticked</button>
     <div id="merge-exact-list">${part(['exact'], 'Exact copies', 'The same details word for word. The one with the most in it is kept.')
+    + part(['near'], 'Near copies', 'The same name and street address, where one only has more: a postal code, a city or a phone. The one with the most in it is kept, with the fuller details.')
     + part(['empty', 'text'], 'Empty copies', 'The same name as another customer, with no address, notes, jobs or invoices. Ones with a phone or other text start unticked; if merged, that text is kept as a note.')}</div>`;
 }
 // Many at once: everything is read once, each merge is its own with its own undo record, and the
 // screen is redrawn at the end rather than hundreds of times.
 async function doMergeTicked() {
   if (mergeBusy) return;
-  const jobs = [...mergeGroups.querySelectorAll('[data-set]:checked')].map(x => mergeSets[+x.dataset.set]).flatMap(x => x.list.slice(1).map(g => ({ k: x.list[0], g })));
+  const jobs = [...mergeGroups.querySelectorAll('[data-set]:checked')].map(x => mergeSets[+x.dataset.set]).flatMap(x => x.list.slice(1).map((g, i) => ({ k: x.list[0], g,
+    // Near: the fullest goes first and fills in; after that the kept one covers the rest.
+    fit: x.kind === 'near' ? (i ? { covered: true, seen: [mergeFit(x.list[0], x.list[1]).fill || x.list[0].body, g.body] } : mergeFit(x.list[0], g)) : x.kind === 'text' ? mergeFit(x.list[0], g) : {} })));
   if (!jobs.length) return;
   const says = document.getElementById('merge-exact-says'), btn = document.getElementById('merge-ticked'), list = document.getElementById('merge-exact-list');
   mergeBusy = true;
@@ -16747,11 +16828,11 @@ async function doMergeTicked() {
     const snap = await Storage.mergeSnapshot();
     const byCust = new Map();
     Storage.listInvoices().forEach(i => { if (i.customerId) byCust.set(i.customerId, [...(byCust.get(i.customerId) || []), i]); });
-    for (const { k, g } of jobs) {
+    for (const { k, g, fit } of jobs) {
       if (done.length % 25 === 0) { failed.push(Storage.flushMerges(queue)); says.textContent = `Merging ${done.length + 1} of ${jobs.length}…`; await new Promise(res => setTimeout(res, 0)); }
       const invs = byCust.get(g.id) || [], fixed = {};
       invs.filter(i => invLocked(i)).forEach(i => { fixed[i.id] = invBillTo(i); });
-      const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '', sameCopy: true, snap, quiet: true, queue });
+      const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '', sameCopy: true, ...fit, snap, quiet: true, queue });
       if (r.ok) { done.push(g.id); failed.push(r.failed); }
     }
   } catch (e) { trouble = e; console.warn('merge ticked', e); }
@@ -16861,11 +16942,11 @@ function drawMergePair() {
   document.getElementById('merge-sides').innerHTML = [a, b].map(c => `<button type="button" class="merge-side" data-keep="${escapeHtml(c.id)}" aria-pressed="${c.id === keep}">
       <em>${c.id === keep ? '✓ Keep' : 'Merge into the other'}</em>${mergeSideHtml(c)}
       ${c.account ? `<small>Account: ${escapeHtml(c.account)}</small>` : ''}${c.folder ? `<small>📁 ${escapeHtml(c.folder)}</small>` : ''}</button>`).join('');
-  const blocked = a.uid && b.uid && a.uid !== b.uid;
+  const blocked = a.uid && b.uid && a.uid !== b.uid, fit = mergeFit(k, g);
   const says = [];
   if (blocked) says.push('Both have their own app account, and a customer can only have one. Unlink one first, under Customer accounts in Settings.');
   else {
-    says.push(`${mergeCount(g.notes, 'note')}, ${mergeCount(g.jobs, 'job')} and ${mergeCount(g.invoices, 'invoice')} move to ${k.name || 'the one you keep'}. The other’s details become a note there. Sent and paid invoices keep the name and address on them.`);
+    says.push(`${mergeCount(g.notes, 'note')}, ${mergeCount(g.jobs, 'job')} and ${mergeCount(g.invoices, 'invoice')} move to ${k.name || 'the one you keep'}. ${fit.fill ? `Its fuller details go with it (${mergeExtra(g.details, k.details).join(', ').slice(0, 120)}).` : fit.covered ? 'Its other details are already there.' : 'The other’s details become a note there.'} Sent and paid invoices keep the name and address on them.`);
     if (a.keys.length && b.keys.length && !mergeSameAddr(a, b)) says.push('The addresses are different. Check that this is one customer.');
     if (a.account || b.account) says.push(`${a.account || b.account} will see the jobs of both.`);
     if (a.folder && b.folder && a.folder !== b.folder) says.push(`Two Mac mini folders: files show from 📁 ${k.folder}. 📁 ${g.folder} stays on the Mac as it is.`);
@@ -16900,7 +16981,7 @@ async function doMerge() {
   try {
     const invs = Storage.listInvoices().filter(i => i.customerId === g.id), fixed = {};
     invs.filter(i => invLocked(i)).forEach(i => { fixed[i.id] = invBillTo(i); });
-    const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '' });
+    const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '', ...mergeFit(k, g) });
     if (!r.ok) { showEditorToast(r.code === 'accounts' ? 'Both have their own app account. Unlink one first.' : 'One of them has changed. Close this and look again.'); return; }
     mergeFailed(r.failed, 'the merge');
     mergeModal.hidden = true;
@@ -20433,7 +20514,7 @@ function tutorialSteps(part) {
       step(() => document.getElementById('tidy-addr-row'),   // v2026.12.12-1921
         'Tidy addresses: Tidy complete addresses rewrites every full customer address the same way — the street line, then “City, BC V1Y 2B3” — keeping street types as typed, with one undo for the lot. Find missing info lists the ones missing a city, province or postal code: Map shows the place so you can read the code, and Enter saves each and moves to the next.'),
       step(() => document.getElementById('merge-find'),
-        'Merge customers: Find duplicates lists customers with the same or nearly the same name, and different names at one address. Exact copies, and empty ones with the same name as another customer, can all be merged at once: untick any you want to leave. Tap a pair to see them side by side and choose which to keep; everything moves to that one. Not the same takes a pair off the list. A merge can be undone here for 30 days.'),
+        'Merge customers: Find duplicates lists customers with the same or nearly the same name, and different names at one address. Exact copies, near ones where one only has more details, and empty ones with the same name can all be merged at once: untick any you want to leave. Tap a pair to see them side by side and choose which to keep; everything moves to that one. Not the same takes a pair off the list. A merge can be undone here for 30 days.'),
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else

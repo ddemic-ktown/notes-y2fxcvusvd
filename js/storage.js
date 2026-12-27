@@ -1315,7 +1315,7 @@ export const Storage = {
     jobs.forEach(({ was, now }) => syncCustJob(now.id, now, was));
     invoices.filter(i => i.custCopy).forEach(i => ops.push(tracked(updateDoc(doc(custInvoicesCol(), i.id), { customerUids: this.customerUidsFor(i.customerId) }))));
   },
-  async mergeCustomers(keepId, goneId, { fixed = {}, unsent = [], name = '', address = '', sameCopy = false, snap = null, quiet = false, queue = null } = {}) {
+  async mergeCustomers(keepId, goneId, { fixed = {}, unsent = [], name = '', address = '', sameCopy = false, covered = false, fill = '', seen = null, snap = null, quiet = false, queue = null } = {}) {
     if (_role !== 'admin' || keepId === goneId) return { ok: false };
     const links = { ...(_cache.settings.customerLinks || {}) };
     if (links[keepId] && links[goneId] && links[keepId] !== links[goneId]) return { ok: false, code: 'accounts' };
@@ -1326,11 +1326,17 @@ export const Storage = {
     if (!keep || !gone) return { ok: false };
     const keepName = this.getCustomerNameSnapshot(keepId);
     // An exact copy's main note, or one with nothing but the same name, adds nothing, so it is binned with its customer instead of moved —
-    // unless it is shared with someone the kept one isn't.
+    // unless it is shared with someone the kept one isn't. covered: the app compared them, and the kept
+    // one's main note has all of it — or will, once `fill`, its new text, is written.
     const keepMain = this.getDefaultNoteForCustomer(keepId), shared = new Set((keepMain && keepMain.assignedTo) || []);
-    const binned = sameCopy ? allNotes.find(n => n.isDefault && !n.deletedAt && keepMain && [keepMain.body, keepName].some(b => this.copyKey(n.body) === this.copyKey(b)) && (n.assignedTo || []).every(u => shared.has(u))) : null;
+    // seen: both main notes as they were compared. Either one edited since: compare no further, keep both texts.
+    const goneMain = allNotes.find(n => n.isDefault && !n.deletedAt);
+    if (seen && (((keepMain && keepMain.body) || '') !== seen[0] || ((goneMain && goneMain.body) || '') !== seen[1])) { covered = false; fill = ''; }
+    const binned = sameCopy || covered ? allNotes.find(n => n.isDefault && !n.deletedAt && keepMain && (covered || [keepMain.body, keepName].some(b => this.copyKey(n.body) === this.copyKey(b))) && (n.assignedTo || []).every(u => shared.has(u))) : null;
     const notes = allNotes.filter(n => n !== binned);
     const now = nowIso(), ops = [];
+    const filled = fill && keepMain && fill !== keepMain.body ? { id: keepMain.id, was: keepMain.body || '', now: fill, mark: keepMain.mergeFill || '' } : null;
+    if (filled) _cache.notes = _cache.notes.map(n => (n.id === filled.id ? { ...n, body: fill, mergeFill: now } : n));   // first, so the phones below are the new ones
     const phones = _jobPhonesFor ? _jobPhonesFor(keepId) : [], gonePhones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
     const hours = { ...(_cache.settings.customerHours || {}) }, h0 = hours[keepId] || null, hg = hours[goneId] || null;
     // The account's own "can see hours" goes with it; the job started is the earlier of the two.
@@ -1345,6 +1351,7 @@ export const Storage = {
       jobs: jobs.map(j => ({ id: j.id, ...(j.customerName !== name ? { cn: j.customerName === undefined ? null : j.customerName } : {}), ...(canon(j.customerPhones) !== canon(gonePhones) ? { ph: j.customerPhones === undefined ? null : j.customerPhones } : {}) })),
       invoices: invoices.map(i => ({ id: i.id, cn: i.customerName === undefined ? null : i.customerName })),
       ...(binned ? { binned: binned.id } : {}),
+      ...(filled ? { filled } : {}),
       from, link: moveLink || '', hoursWas: h0, hoursNow: canon(h1) === canon(h0 || {}) ? null : h1,
     };
     const goneNext = { ...gone, deletedAt: now, mergedInto: keepId, merge };
@@ -1354,6 +1361,8 @@ export const Storage = {
     _cache.customers = _cache.customers.map(c => (c.id === goneId ? goneNext : c.id === keepId ? keepNext : c));
     if (b) ops.push(tracked(b.commit()));
     this._patchAll('notes', notesCol(), notes.map(n => ({ id: n.id, patch: { customerId: keepId, customerName: keepName, isDefault: false } })), ops, snap, queue);
+    // mergeFill tells every device this new text came from a merge, not typing (see custBodies in app.js).
+    if (filled) this._patchAll('notes', notesCol(), [{ id: filled.id, patch: { body: fill, mergeFill: now } }], ops, snap, queue);
     if (binned) this._patchAll('notes', notesCol(), [{ id: binned.id, patch: { deletedAt: now, trashedWith: goneId } }], ops, snap, queue);
     if (moveLink) { links[keepId] = links[goneId]; delete links[goneId]; _cache.settings = { ..._cache.settings, customerLinks: links }; }
     if (merge.hoursNow) _cache.settings = { ..._cache.settings, customerHours: { ...hours, [keepId]: h1 } };
@@ -1392,6 +1401,8 @@ export const Storage = {
     if (b) ops.push(tracked(b.commit()));
     this._patchAll('notes', notesCol(), back(notes, m.notes).map(({ r, was }) => ({ id: r.id, patch: {
       customerId: goneId, customerName: orNone(r.cn), isDefault: !!r.main, ...(r.main && was.deletedAt ? { deletedAt: undefined, trashedWith: undefined } : {}) } })), ops, snap, queue);
+    const main = m.filled && _cache.notes.find(n => n.id === m.filled.id);
+    if (main && main.body === m.filled.now) this._patchAll('notes', notesCol(), [{ id: main.id, patch: { body: m.filled.was, mergeFill: m.filled.mark || undefined } }], ops, snap, queue);   // edited since: left as it is
     if (m.binned && _cache.notes.some(n => n.id === m.binned)) this._patchAll('notes', notesCol(), [{ id: m.binned, patch: { deletedAt: undefined, trashedWith: undefined } }], ops, snap, queue);
     const links = { ...(_cache.settings.customerLinks || {}) }, hours = { ...(_cache.settings.customerHours || {}) };
     const moveLink = !!m.link && links[keepId] === m.link;
