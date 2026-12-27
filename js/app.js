@@ -15,7 +15,7 @@ import { generateIIF, fuzzyMatchCustomer,
          DEFAULT_ITEM_APPRENTICE, DEFAULT_ITEM_JOURNEYMAN,
          formatDate as iifFormatDate, formatDuration } from "./iif.js";
 import { LocalFiles } from "./files.js";
-import { MacFiles, MacError, macAddress, sureMatches, likelyFolders } from "./mac-files.js";
+import { MacFiles, MacError, macAddress, sureMatches, likelyFolders, newFolderName } from "./mac-files.js";
 import { MacKeep } from "./mac-keep.js";
 
 // STARTUP TIMES (v2026.12.14-2152): when each step of opening the app finished, in ms since the page
@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0346', 'Mac mini files: you always choose the folder for a customer who has none — never made by itself; name a new folder before it is made; No folder in Settings; New folder under Change folder'],
   ['v2026.12.27-0325', 'Merge customers in Settings: finds customers entered twice (same or similar name, or same address), moves everything to the one you keep, undo for 30 days; Mac mini folder lists label the customer and the folder, with addresses'],
   ['v2026.12.27-0305', 'Mac mini files: folders match customers by first name and street too, from their note and their jobs; one bubble undoes a batch; Settings lists the automatic matches to look over'],
   ['v2026.12.27-0257', 'Mac mini files: what you look at is kept on the device and opens without the Mac; Keep this folder on the phone; files over 100 MB ask first on mobile data; limit, kept folders and Clear kept files in Settings'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.10-2025', 'Security: customer files accept only safe types (photos, video, audio, PDF, text, Office); anything else is refused, and only safe types open in a tab'],
   ['v2026.11.10-2015', 'Security: new passwords need 10 characters, price CSV exports are safe to open in Excel, clearer message when an email is already invited elsewhere'],
   ['v2026.11.10-2012', 'Security: removing a member also clears any leftover invite for their email'],
-  ['v2026.11.10-2008', 'Security: record ids are cleaned before they are written into the page, and the page now has a content security policy'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -16930,7 +16930,7 @@ async function macLoad() {
     d.matches = (await MacFiles.setMatches({ [m.into]: d.matches[m.id] })).matches;
     Storage.noteMergeFolder(m.id);
   }
-  const noAuto = new Set(macSetting().noAuto || []);   // matched by itself once, and undone: leave to the person
+  const noAuto = new Set([...(macSetting().noAuto || []), ...(macSetting().noFolder || [])]);   // matched by itself once, and undone, or marked No folder: leave to the person
   const found = Object.entries(sureMatches(macCustomers(), d.folders, d.matches)).filter(([id]) => !noAuto.has(id));
   let matches = d.matches;
   if (found.length) {
@@ -16964,28 +16964,17 @@ async function macSendOnce() {
   const recs = await LocalFiles.waiting().catch(() => []);
   if (!recs.length) return;
   try { await macLoad(); } catch (e) { return; }
-  const done = [];
+  const done = [], asks = new Set();
   let refused = null;
   for (const r of recs) {
     if (!macOn()) break;
     const rec = await LocalFiles.get(r.id).catch(() => null);   // deleted while waiting?
     if (!rec || !rec.mac) continue;
-    const cust = macCustomer(rec.customerId);
-    if (!macInfo.matches[rec.customerId]) {
-      const maybe = !cust.name || likelyFolders(cust, macInfo.folders, macInfo.matches, 1).length;
-      if (maybe) {   // it could belong in a folder that's already there: ask by bubble, don't guess
-        if (cust.name && !macAsked.has(cust.id)) {
-          macAsked.add(cust.id);
-          if (!(galleryView && !galleryView.hidden && activeCustomerId === cust.id)) {
-            showActionToast(`Files for ${cust.name} are waiting — tap to choose the folder`, () => openMacFolderPicker(cust.id), 8000);
-          }
-        }
-        continue;
-      }
-    }
+    // No folder (or it has gone from the Mac): the file waits here and the person chooses. A folder is
+    // never made by itself (agreed Dec 27 2026).
+    if (!macInfo.folders.includes(macInfo.matches[rec.customerId])) { asks.add(rec.customerId); continue; }
     try {
-      const saved = await MacFiles.send(rec, cust.name, true);
-      macInfo.matches[rec.customerId] = saved.folder;
+      const saved = await MacFiles.send(rec);
       const still = await LocalFiles.get(rec.id).catch(() => null);
       if (still) { await LocalFiles.remove(rec.id); done.push(rec); }
       else await MacFiles.remove(rec.customerId, saved.path).catch(() => {});   // deleted here while it was going
@@ -16999,9 +16988,21 @@ async function macSendOnce() {
       ? `${done[0].name} saved to the Mac mini (${fmtFileSize(done[0].size)})`
       : `${done.length} files saved to the Mac mini`);
   } else if (refused) showEditorToast(`${macWhy(refused)} Files are still on this device.`);
+  askWaitingFolders([...asks]);
   if (done.length && activeCustomerId && done.some(r => r.customerId === activeCustomerId)) {
     if (galleryView && !galleryView.hidden) renderFileGallery(activeCustomerId); else renderCustomerFiles(activeCustomerId);
   }
+}
+// "Tap to choose": once each time JobPilot is opened, and again for the next customer after a choice.
+function askWaitingFolders(ids) {
+  const open = galleryView && !galleryView.hidden ? activeCustomerId : '';   // its Files screen is asking already
+  const todo = ids.filter(id => !macAsked.has(id) && id !== open);
+  if (!todo.length) return;
+  const toast = document.getElementById('action-toast');
+  if (toast && !toast.hidden) { setTimeout(() => askWaitingFolders(ids), 1500); return; }   // let an undo have its time
+  todo.forEach(id => macAsked.add(id));
+  showActionToast(todo.length === 1 ? `Files for ${customerCrumbLabel(todo[0])} are waiting — tap to choose the folder`
+    : `Files for ${todo.length} customers are waiting — tap to choose their folders`, () => openMacFolderPicker(todo[0]), 10000);
 }
 // Every new file comes through here: from the Files screen, a customer's card, and shared in.
 async function addCustomerFile(customerId, file, path = '') {
@@ -17012,10 +17013,12 @@ async function addCustomerFile(customerId, file, path = '') {
 const macFolderModal = document.getElementById('mac-folder-modal');
 const macFolderSearch = document.getElementById('mac-folder-search');
 const macFolderList = document.getElementById('mac-folder-list');
-async function openMacFolderPicker(customerId) {
+let macPickSettings = false;   // opened from Settings, where No folder is a choice too
+async function openMacFolderPicker(customerId, fromSettings = false) {
   if (!macOn()) return;
   if (!macInfo) { try { await macLoad(); } catch (e) { showEditorToast(macWhy(e)); return; } }
   macChooseFor = customerId;
+  macPickSettings = fromSettings;
   document.getElementById('mac-folder-title').textContent = `Folder for ${customerCrumbLabel(customerId)}`;
   document.getElementById('mac-folder-addr').textContent = addressCandidates(customerId).join(' · ');
   macFolderSearch.value = '';
@@ -17029,13 +17032,34 @@ function renderMacFolderList() {
   const rest = macInfo.folders.filter(f => !likely.includes(f) && q.every(w => f.toLowerCase().includes(w)));
   const row = (f) => `<li class="member-item" role="button" tabindex="0" data-folder="${escapeHtml(f)}"><span class="member-email">📁 ${escapeHtml(f)}${f === now ? ' ✓' : ''}</span></li>`;
   macFolderList.innerHTML = likely.map(row).join('')
-    + (now ? '' : `<li class="member-item" role="button" tabindex="0" data-new="1"><span class="member-email">＋ New folder “${escapeHtml(cust.name || 'Customer')}”</span></li>`)
+    + '<li class="member-item" role="button" tabindex="0" data-new="1"><span class="member-email">＋ New folder…</span></li>'
+    + (macPickSettings && !now ? '<li class="member-item" role="button" tabindex="0" data-none="1"><span class="member-email">No folder for this customer</span></li>' : '')
     + rest.map(row).join('');
 }
-async function chooseMacFolder(customerId, folder) {   // folder null = make a new one
-  const before = macInfo && macInfo.matches[customerId];
+// Name it first, starting with "first name + street". A name that's taken is pointed out, and gets a number if kept.
+async function newMacFolder(customerId) {
+  const name = await askForName({ title: 'New folder on the Mac mini', hint: `For ${customerCrumbLabel(customerId)}`, value: newFolderName(macCustomer(customerId)),
+    saveLabel: 'Create folder', similar: macInfo.folders });
+  if (name) await chooseMacFolder(customerId, null, name);
+}
+function setNoFolder(customerId, on) {
+  const m = macSetting(), list = (m.noFolder || []).filter(id => id !== customerId);
+  if (on || list.length !== (m.noFolder || []).length) Storage.setSetting('macFiles', { ...m, noFolder: on ? [...list, customerId] : list });
+}
+async function chooseMacFolder(customerId, folder, newName = '') {   // folder null = make newName
+  const before = macInfo && macInfo.matches[customerId], none = (macSetting().noFolder || []).includes(customerId);
   try {
-    const r = folder === null ? await MacFiles.makeFolder(customerId, macCustomer(customerId).name) : await MacFiles.setMatches({ [customerId]: folder });
+    let r;
+    if (folder !== null) r = await MacFiles.setMatches({ [customerId]: folder });
+    else {
+      if (before) await MacFiles.setMatches({ [customerId]: null });   // the Mac gives a customer who has a folder that one back
+      try { r = await MacFiles.makeFolder(customerId, newName); } catch (e) {
+        if (before) await MacFiles.setMatches({ [customerId]: before }).catch(() => {});
+        throw e;
+      }
+    }
+    setNoFolder(customerId, false);
+    macAsked.clear();   // so the next one waiting is asked about
     macInfo = { ...macInfo, matches: r.matches };
     if (!macInfo.folders.includes(r.matches[customerId])) macInfo.folders = [...macInfo.folders, r.matches[customerId]];
     await MacKeep.setFolders(r.matches);
@@ -17054,17 +17078,23 @@ async function chooseMacFolder(customerId, folder) {   // folder null = make a n
   redraw();
   sendWaitingFiles();
   showActionToast(`Folder set to ${macInfo.matches[customerId]} — tap to undo`, async () => {
-    try { macInfo = { ...macInfo, matches: (await MacFiles.setMatches({ [customerId]: before || null })).matches }; await MacKeep.setFolders(macInfo.matches); } catch (e) { showEditorToast(macWhy(e)); }
+    try { macInfo = { ...macInfo, matches: (await MacFiles.setMatches({ [customerId]: before || null })).matches }; await MacKeep.setFolders(macInfo.matches); if (none) setNoFolder(customerId, true); } catch (e) { showEditorToast(macWhy(e)); }
     redraw();
   });
 }
 if (macFolderModal) {
   const close = () => { macFolderModal.hidden = true; };
   const pick = (e) => {
-    const li = e.target.closest('[data-folder], [data-new]');
+    const li = e.target.closest('[data-folder], [data-new], [data-none]');
     if (!li) return;
     close();
-    chooseMacFolder(macChooseFor, li.dataset.new ? null : li.dataset.folder);
+    const id = macChooseFor;
+    if (li.dataset.new) newMacFolder(id);
+    else if (li.dataset.none) {
+      setNoFolder(id, true);
+      renderMacUnclear();
+      showActionToast(`${customerCrumbLabel(id)} marked as having no folder — tap to undo`, () => { setNoFolder(id, false); renderMacUnclear(); });
+    } else chooseMacFolder(id, li.dataset.folder);
   };
   document.getElementById('mac-folder-close').addEventListener('click', close);
   macFolderModal.addEventListener('click', (e) => { if (e.target === macFolderModal) close(); });
@@ -17095,10 +17125,12 @@ function renderMacUnclear() {
   const auto = document.getElementById('mac-auto'), head = document.getElementById('mac-unclear-title');
   if (!macInfo || !macOn()) { macUnclear.innerHTML = ''; auto.hidden = head.hidden = true; return; }
   const custs = macCustomers(), jump = (a, b) => a.c.name.localeCompare(b.c.name);
-  const open = custs.filter(c => !macInfo.matches[c.id]);
+  const none = new Set(macSetting().noFolder || []);
+  const without = custs.filter(c => !macInfo.matches[c.id]), open = without.filter(c => !none.has(c.id));
   const unclear = open.map(c => ({ c, maybe: likelyFolders(c, macInfo.folders, macInfo.matches, 3) })).filter(x => x.maybe.length).sort(jump);
-  macStatus.textContent = `Connected${macInfo.which === 'test' ? ' to the test copy' : ''}. ${custs.length - open.length} matched, ${unclear.length} to check`
-    + (open.length - unclear.length ? `, ${open.length - unclear.length} with no similar folder (one is made with their first file).` : '.');
+  macStatus.textContent = `Connected${macInfo.which === 'test' ? ' to the test copy' : ''}. ${custs.length - without.length} matched, ${unclear.length} to check`
+    + (open.length - unclear.length ? `, ${open.length - unclear.length} with nothing similar (you choose when you add their first file)` : '')
+    + (without.length - open.length ? `, ${without.length - open.length} marked No folder (open their Files to choose one)` : '') + '.';
   // Worked out again rather than stored: a match the rules would make now. One changed by hand drops out.
   const sure = sureMatches(custs, macInfo.folders, {});
   const byItself = custs.filter(c => sure[c.id] && sure[c.id].folder === macInfo.matches[c.id]).map(c => ({ c, x: sure[c.id] })).sort(jump);
@@ -17136,7 +17168,7 @@ if (macRow) {
   macOnBox.addEventListener('change', save);
   macAddressInput.addEventListener('change', save);
   document.getElementById('mac-check-btn').addEventListener('click', checkMac);
-  const open = (e) => { const li = e.target.closest('[data-cust]'); if (li) openMacFolderPicker(li.dataset.cust); };
+  const open = (e) => { const li = e.target.closest('[data-cust]'); if (li) openMacFolderPicker(li.dataset.cust, true); };
   [macUnclear, document.getElementById('mac-auto-list')].forEach(ul => {
     ul.addEventListener('click', open);
     ul.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
@@ -17634,12 +17666,13 @@ function showMacChoose(customerId) {
   macChoose.innerHTML = `<p>Which folder is ${escapeHtml(cust.name || 'this customer')}’s?</p>${cust.full ? `<span class="mac-addr">${escapeHtml(cust.full)}</span>` : ''}`
     + likely.map(f => `<button type="button" class="secondary" data-folder="${escapeHtml(f)}">📁 ${escapeHtml(f)}</button>`).join('')
     + '<button type="button" class="secondary" data-other="1">Another folder…</button>'
-    + `<button type="button" class="secondary" data-new="1">＋ New folder “${escapeHtml(cust.name || 'Customer')}”</button>`;
+    + '<button type="button" class="secondary" data-new="1">＋ New folder…</button>';
   macChoose.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.other) openMacFolderPicker(customerId);
-    else chooseMacFolder(customerId, b.dataset.new ? null : b.dataset.folder);
+    else if (b.dataset.new) newMacFolder(customerId);
+    else chooseMacFolder(customerId, b.dataset.folder);
   };
   macChoose.style.minHeight = '';
   delete macChoose.dataset.chosen;
@@ -19529,7 +19562,7 @@ function tutorialSteps(part) {
       },
       target: () => document.getElementById('gallery-fab'),
       text: macOn()
-        ? 'The Files screen. Tap + to add photos or documents to the folder you have open. If the Mac mini can’t be reached they are marked Waiting, stay on this device, and go when JobPilot is next open and connected.'
+        ? 'The Files screen. Tap + to add photos or documents to the folder you have open. For a customer with no folder yet, you choose one or make a new one here first. If the Mac mini can’t be reached they are marked Waiting, stay on this device, and go when JobPilot is next open and connected.'
         : 'The Files screen. Tap + to add photos or documents. Tap a photo to see it full size; the small buttons on it share or delete it.',
     },
     {
@@ -20258,7 +20291,7 @@ function tutorialSteps(part) {
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else
-        'Mac mini files: paste the address the Mac’s installer showed and tick the box. Check connection and match folders pairs customers with folders that have their name, or their first name and street, and lists those so you can look them over. The ones to check are below — tap one to choose its folder. Below that: how much this device keeps so files open without the Mac.'),
+        'Mac mini files: paste the address the Mac’s installer showed and tick the box. Check connection and match folders pairs customers with folders that have their name, or their first name and street, and lists those so you can look them over. The ones to check are below — tap one to choose its folder, make a new one, or say it has no folder. Below that: how much this device keeps so files open without the Mac.'),
       step(() => document.getElementById('new-org-email'),
         'This is different: it starts someone their OWN company, with their own customers, calendar and hours. Nothing of yours goes with it and you cannot see inside it. The invitation lasts 14 days.'),
       step(() => document.getElementById('changelog-toggle'),

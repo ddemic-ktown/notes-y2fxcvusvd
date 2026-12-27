@@ -4412,3 +4412,4 @@ body.dark-mode .merge-pair-foot em { color: #fbbf24; }
 .merge-says p { margin: 10px 0 0; font-size: calc(14px * var(--ts, 1)); }
 /* Fills the screen on phones: the words under Merge change with the choice, and nothing above may move. */
 @media (max-width: 600px) { .merge-panel { height: calc(var(--app-vh, 100dvh) - 24px); } }
+#name-modal { z-index: 1160; }   /* above the Files screen: naming a new Mac mini folder */

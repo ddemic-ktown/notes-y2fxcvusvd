@@ -93,7 +93,7 @@ export const MacFiles = {
   restore(trashId) { return json('/restore', { body: { trashId } }); },
   // Sends one waiting file. Resolves only when the Mac has reported the same size and, up to
   // 200 MB, the same fingerprint. Sending the same record again never makes a second copy.
-  async send(rec, customerName, create) {
+  async send(rec) {
     let sha256 = '';
     if (rec.blob.size <= 200 * 1024 * 1024 && globalThis.crypto && crypto.subtle) {
       const d = await crypto.subtle.digest('SHA-256', await rec.blob.arrayBuffer());
@@ -101,7 +101,7 @@ export const MacFiles = {
     }
     const r = await json('/upload', { wait: 0, body: rec.blob.type ? rec.blob : new Blob([rec.blob], { type: 'application/octet-stream' }), q: {
       customer: rec.customerId, id: 'jp-' + rec.id, name: rec.name, path: rec.mac.path || '', sha256,
-      mtime: rec.mac.mtime || 0, customerName, create: create ? 1 : 0,
+      mtime: rec.mac.mtime || 0,
     } });
     if (r.size !== rec.blob.size || (sha256 && r.sha256 !== sha256)) throw new MacError('damaged');
     return r;
@@ -190,6 +190,20 @@ export function sureMatches(customers, folders, matches) {
     out[c.id] = { folder: hits[0].f.f, why: hits[0].why };
   });
   return out;
+}
+// What a new folder is called to begin with, in the way the others are named: "Tracey Okaview" for
+// Tracey Pugliese at 1450 Okaview Rd. A longer or business name is kept whole. No street: the name.
+export function newFolderName(customer) {
+  const name = String(customer.name || '').trim() || 'Customer', street = (customer.streets || [])[0];
+  if (!street || !streetCore(street.name)) return name;
+  const s = String(street.name).trim().split(/\s+/), low = (x) => x.toLowerCase().replace(/\./g, '');
+  while (s.length > 1 && /^(n|s|e|w|ne|nw|se|sw|north|south|east|west)$/.test(low(s[s.length - 1]))) s.pop();
+  if (s.length > 1 && (TYPES.has(low(s[s.length - 1])) || low(s[s.length - 1]) === 'cr' || low(s[s.length - 1]) === 'crescent')) s.pop();
+  const given = name.includes(',') ? name.split(',').slice(1).join(' ').trim() || name : name;
+  const couple = given.split(/\s+(?:and|&)\s+/i);
+  const first = couple.length === 2 ? `${couple[0].split(/\s+/)[0]} and ${couple[1].split(/\s+/)[0]}`
+    : given.split(/\s+/).length <= 2 && !/['’]s\b/i.test(given.split(/\s+/)[0]) ? given.split(/\s+/)[0] : given;
+  return `${first} ${s.join(' ')}`;
 }
 // One slip of the finger apart: a letter changed, missing, added, or two swapped ("Okaview", "Oakview").
 function slip(a, b) {
