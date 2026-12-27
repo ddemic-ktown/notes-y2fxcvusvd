@@ -252,6 +252,7 @@
             <button id="gallery-cols-2" class="editor-more-item" type="button">2 across</button>
             <button id="gallery-cols-3" class="editor-more-item" type="button">3 across</button>
             <button id="gallery-folder-btn" class="editor-more-item" type="button" hidden>Change folder…</button>
+            <button id="gallery-keep-btn" class="editor-more-item" type="button" hidden>Keep this folder on the phone</button>
             <button class="editor-more-item" type="button" data-tutorial-part="1" data-tutorial-screen="file-gallery" data-tutorial-solo>How files work</button>
           </div>
         </div>
@@ -263,6 +264,12 @@
       <ul id="file-gallery-grid" class="file-gallery-grid cols-3"></ul>
     </main>
     <input id="gallery-file-input" type="file" accept="image/*,video/*,audio/*,application/pdf,text/plain,text/csv,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx" multiple hidden />
+    <!-- A big file or a whole folder on its way to this device -->
+    <div id="mac-job" class="mac-job" role="status" hidden>
+      <div class="mac-job-text"><strong id="mac-job-name"></strong><span id="mac-job-count"></span></div>
+      <button id="mac-job-cancel" type="button">Cancel</button>
+      <div class="mac-job-bar"><i id="mac-job-fill"></i></div>
+    </div>
     <button id="gallery-fab" class="fab" type="button" aria-label="Add files">+</button>
   </section>
 
@@ -1280,6 +1287,16 @@
         <button id="mac-check-btn" class="secondary setting-wide-btn" type="button">Check connection and match folders</button>
         <p id="mac-status" class="muted setting-hint" role="status" style="margin-top:8px;"></p>
         <ul id="mac-unclear" class="members-list"></ul>
+        <div id="mac-keep">
+          <h4 class="mac-keep-title">Kept on this device</h4>
+          <p class="muted setting-hint">Files you open are kept so you can see them without the Mac mini. Past the limit, the ones you haven’t opened for longest go first. Kept folders and files over 100 MB stay until you remove them.</p>
+          <p id="mac-keep-used" class="setting-hint"></p>
+          <label class="mac-keep-limit">Limit for other files
+            <select id="mac-keep-limit" class="inv-input"><option value="250">250 MB</option><option value="500">500 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option><option value="5120">5 GB</option></select>
+          </label>
+          <button id="mac-keep-clear" class="secondary setting-wide-btn" type="button">Clear kept files</button>
+          <ul id="mac-keep-list" class="members-list"></ul>
+        </div>
       </div>
 
       <!-- INVITE A NEW COMPANY — deliberately its OWN section, not a fifth

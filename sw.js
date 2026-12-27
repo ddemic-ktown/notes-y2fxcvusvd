@@ -1,6 +1,6 @@
 // Service worker — offline cache for JobPilot
 // Version format: na-YYYY.MM.DD-HHMM (Pacific time) — must match APP_VERSION in app.js.
-const VERSION = 'na-2026.12.27-0212';
+const VERSION = 'na-2026.12.27-0257';
 // SHELL is what the app cannot run without; EXTRAS are nice to have offline.
 // They are cached separately because `cache.addAll()` is ALL-OR-NOTHING: one
 // failed request out of fifteen rejects the whole promise, `install` fails, and
@@ -18,6 +18,7 @@ const SHELL = [
   './js/iif.js',
   './js/files.js',
   './js/mac-files.js',
+  './js/mac-keep.js',
   './js/pdf.js',
 ];
 const EXTRAS = [

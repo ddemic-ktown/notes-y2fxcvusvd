@@ -16,10 +16,11 @@ export function macAddress(text) {
   return u.protocol === 'https:' && !u.username && /^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/i.test(u.hostname) ? u.origin : '';
 }
 
-async function call(route, { q, body, wait = 12000, retry = true } = {}) {
+async function call(route, { q, body, wait = 12000, retry = true, signal } = {}) {
   if (!_base) throw new MacError('off');
   if (!auth.currentUser) throw new MacError('sign-in');
   const stop = new AbortController();
+  if (signal) { if (signal.aborted) throw new MacError('cancelled'); signal.addEventListener('abort', () => stop.abort(), { once: true }); }
   const timer = wait ? setTimeout(() => stop.abort(), wait) : 0;
   try {
     let resp;
@@ -32,8 +33,8 @@ async function call(route, { q, body, wait = 12000, retry = true } = {}) {
         body: json ? JSON.stringify(body) : body,
         signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
       });
-    } catch (e) { throw new MacError('offline'); }
-    if (resp.status === 401 && retry) return await call(route, { q, body, wait, retry: false });
+    } catch (e) { throw new MacError(signal && signal.aborted ? 'cancelled' : 'offline'); }
+    if (resp.status === 401 && retry) return await call(route, { q, body, wait, retry: false, signal });
     if (!resp.ok) {
       const d = await resp.json().catch(() => ({}));
       // An answer that isn't from our program (Tailscale's own 502 while the Mac restarts).
@@ -59,11 +60,34 @@ export const MacFiles = {
   makeFolder(customer, customerName) { return json('/match', { body: { set: {}, create: { customer, customerName } } }); },
   list(customer, path = '') { return json('/list', { q: { customer, path } }); },
   preview(customer, f) { return blob('/preview', { q: { customer, path: f.path, v: f.mtime }, wait: 60000 }); },
-  // No time limit on the two that move whole files; a dropped connection still ends them.
-  async file(customer, f) {
-    const b = await blob('/file', { q: { customer, path: f.path }, wait: 0 });
-    if (b.size !== f.size) throw new MacError('offline');
-    return new Blob([b], { type: f.type });
+  // Whole files have no time limit, but one that stops arriving for a minute is given up.
+  // Hands over the original in parts of about 8 MB; resolves once every byte has come.
+  async download(customer, f, { signal, onPart, onBytes }) {
+    const stop = new AbortController();
+    if (signal) { if (signal.aborted) stop.abort(); else signal.addEventListener('abort', () => stop.abort(), { once: true }); }
+    let idle = 0, got = 0, held = [], size = 0;
+    const alive = () => { clearTimeout(idle); idle = setTimeout(() => stop.abort(), 60000); };
+    const failed = () => new MacError(signal && signal.aborted ? 'cancelled' : 'offline');
+    alive();
+    try {
+      const resp = await call('/file', { q: { customer, path: f.path }, wait: 0, signal: stop.signal });
+      const reader = resp.body.getReader();
+      for (;;) {
+        let r;
+        try { r = await reader.read(); } catch (e) { throw failed(); }
+        if (r.done) break;
+        alive();
+        held.push(r.value); size += r.value.length; got += r.value.length;
+        if (onBytes) onBytes(r.value.length);
+        if (size >= 8 * 1024 * 1024) { const b = new Blob(held); held = []; size = 0; await onPart(b); }
+      }
+      if (got !== f.size) throw failed();
+      if (size || !got) await onPart(new Blob(held));
+    } catch (e) {
+      stop.abort();
+      if (e instanceof MacError && e.code === 'cancelled') throw failed();
+      throw e;
+    } finally { clearTimeout(idle); }
   },
   remove(customer, path) { return json('/delete', { body: { customer, path } }); },
   restore(trashId) { return json('/restore', { body: { trashId } }); },

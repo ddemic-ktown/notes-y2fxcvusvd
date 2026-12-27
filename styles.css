@@ -4351,3 +4351,30 @@ body.dark-mode .inv-card.inv-card-est { background: #3a2c10; border-color: #8a64
 .mac-choose { box-sizing: border-box; }
 /* The tour has a stop on the Files screen (z 1100). */
 .tutorial-overlay, .tutorial-resume { z-index: 1160; }
+
+/* Mac mini files kept on the device */
+.mac-job { position: absolute; left: 12px; right: 92px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 21; box-sizing: border-box; min-height: 60px;
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 12px 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+.mac-job[hidden] { display: none; }
+.mac-job-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(13px * var(--ts, 1)); }
+.mac-job-text strong, .mac-job-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.mac-job-text span { color: var(--ink-soft); font-size: calc(12px * var(--ts, 1)); }
+.mac-job button { min-height: 40px; padding: 4px 10px; border: 0; background: none; color: var(--accent); font: inherit; font-size: calc(14px * var(--ts, 1)); font-weight: 600; cursor: pointer; }
+.mac-job-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line); }
+.mac-job-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+/* While it shows, bubbles sit above it. */
+body.mac-job-on .action-toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+.gallery-tile.tile-away img, .gallery-tile.tile-away .gallery-tile-doc { opacity: 0.55; }
+#mac-ask { position: fixed; z-index: 3000; right: auto; max-width: min(320px, calc(100vw - 16px)); }
+#mac-ask p { margin: 0; padding: 12px 14px; font-size: calc(14px * var(--ts, 1)); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#mac-keep { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.mac-keep-title { margin: 0 0 4px; font-size: calc(15px * var(--ts, 1)); }
+.mac-keep-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: calc(14px * var(--ts, 1)); margin: 8px 0; }
+.mac-keep-limit select { width: auto; }
+#mac-keep-list { margin-top: 8px; }
+#mac-keep-list .member-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#mac-keep-list button { flex-shrink: 0; min-height: 40px; }
+/* Room for the badge under a document's name. */
+.gallery-tile:has(.tile-badge) .gallery-tile-doc { padding-bottom: calc(22px * var(--ts, 1)); gap: 0; }
+.gallery-tile:has(.tile-badge) .gallery-tile-doc .file-icon { font-size: calc(24px * var(--ts, 1)); }
