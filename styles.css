@@ -4327,3 +4327,27 @@ body.dark-mode .inv-card.inv-card-est { background: #3a2c10; border-color: #8a64
 .cal-bill-block.cal-bill-paid { text-decoration: line-through; }
 .bill-n-line { display: flex; align-items: center; gap: 8px; }
 .bill-n-line input { width: 80px; }
+
+/* Mac mini files: folder tiles, badges, choosing a folder */
+.file-gallery-main { padding-bottom: 50vh; }
+.gallery-tile .tile-badge { position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - 8px); box-sizing: border-box; padding: 2px 7px; border-radius: 999px;
+  background: rgba(0,0,0,0.68); color: #fff; font-size: calc(10px * var(--ts, 1)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery-tile .tile-badge.tile-waiting { background: #b45309; }
+.gallery-tile-doc { height: 100%; box-sizing: border-box; }
+.gallery-folder .file-count { font-size: calc(11px * var(--ts, 1)); color: var(--ink-soft); }
+.mac-choose { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px; margin-bottom: 12px; }
+.mac-choose p { margin: 0 0 8px; font-weight: 600; }
+.mac-choose button { display: block; width: 100%; text-align: left; margin-top: 6px; overflow-wrap: anywhere; }
+#mac-folder-modal { z-index: 1150; }
+#mac-address { width: 100%; box-sizing: border-box; margin: 8px 0 0; }
+#mac-folder-list .member-item, #mac-unclear .member-item { cursor: pointer; }
+#mac-unclear .member-item { flex-direction: column; align-items: flex-start; gap: 2px; }
+#mac-unclear small { color: var(--ink-soft); overflow-wrap: anywhere; }
+.mac-folder-panel { height: calc(var(--app-vh, 100dvh) - 24px); overflow-y: auto; }
+.file-lightbox img.lb-small { width: 100%; height: 100%; object-fit: contain; }
+.file-lightbox img:not([src]) { visibility: hidden; }
+.gallery-tile-doc .file-name { flex-shrink: 0; }
+.gallery-folder .gallery-tile-doc { gap: 2px; padding: 4px 8px; }
+.mac-choose { box-sizing: border-box; }
+/* The tour has a stop on the Files screen (z 1100). */
+.tutorial-overlay, .tutorial-resume { z-index: 1160; }

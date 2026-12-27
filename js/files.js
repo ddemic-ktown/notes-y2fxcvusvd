@@ -1,5 +1,6 @@
 // files.js — per-customer files stored LOCALLY on this device (IndexedDB).
 // Files never sync to the cloud: they exist only on the device that added them.
+// With Mac mini files on (mac-files.js), a new file waits here, marked `mac`, until the Mac has it.
 // Sharing uses the phone's native share sheet (Web Share API).
 
 const DB_NAME = 'jobpilot-files';
@@ -45,7 +46,7 @@ export const LocalFiles = {
     return false;
   },
 
-  async add(customerId, file) {
+  async add(customerId, file, extra) {
     const db = await openDB();
     const rec = {
       id: uid(),
@@ -55,6 +56,7 @@ export const LocalFiles = {
       size: file.size || 0,
       blob: file,
       addedAt: new Date().toISOString(),
+      ...(extra || {}),
     };
     await new Promise((resolve, reject) => {
       const req = txStore(db, 'readwrite').put(rec);
@@ -72,6 +74,22 @@ export const LocalFiles = {
         const recs = req.result || [];
         recs.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
         resolve(recs);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  // Files still to be sent to the Mac mini, oldest first.
+  async waiting() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const req = txStore(db, 'readonly').openCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) { resolve(out.sort((a, b) => (a.addedAt || '').localeCompare(b.addedAt || ''))); return; }
+        if (c.value.mac) out.push(c.value);
+        c.continue();
       };
       req.onerror = () => reject(req.error);
     });

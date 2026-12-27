@@ -15,6 +15,7 @@ import { generateIIF, fuzzyMatchCustomer,
          DEFAULT_ITEM_APPRENTICE, DEFAULT_ITEM_JOURNEYMAN,
          formatDate as iifFormatDate, formatDuration } from "./iif.js";
 import { LocalFiles } from "./files.js";
+import { MacFiles, macAddress, sureMatches, likelyFolders } from "./mac-files.js";
 
 // STARTUP TIMES (v2026.12.14-2152): when each step of opening the app finished, in ms since the page
 // started loading. Kept for the last 20 starts on the device and sent to the company
@@ -45,6 +46,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0212', 'Mac mini files (the founder’s own company only): customers’ folders on the Mac mini show under their Files, new files are saved there at full quality and wait on the phone when it can’t be reached; the Files screen has the round + and a ⋯ menu'],
   ['v2026.12.24-2025', 'Month view: crew circles no longer cover the date on phones; a long press no longer selects text or brings up search outside text boxes; a day with only a bill opens the day view; bills sit just above 8 am in the day view; the cursor stays in place after ✕ on a compiled keyword note paragraph'],
   ['v2026.12.23-2319', 'Invoice customer search shows each customer’s address; bills sit in the day view as 1.5-hour red blocks from midnight, with their note; bills repeat every N weeks or every N months (quarterly = 3)'],
   ['v2026.12.23-0958', 'Estimates have amber cards and every card leads with the customer’s name; Hours & notes: + another line for billable and non-billable time; day view hours list everyone, billable and non-billable; Text size setting (150% on computers)'],
@@ -144,7 +146,6 @@ const CHANGELOG = [
   ['v2026.11.09-1731', 'Calendar moves its today circle to the new day after midnight or when the phone wakes, without leaving the screen'],
   ['v2026.11.09-1723', 'Job menu: bigger text, crew tags and the full note; new Call button (picks a number when the customer has several)'],
   ['v2026.11.09-1718', 'Phone month view: one line per job in time order, crew dots only when the crew changes, up to 8 per day; each week grows to fit its busiest day'],
-  ['v2026.11.07-0850', 'Job menu (tap a job in the calendar): added Duplicate to next day and Delete job'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -6855,6 +6856,7 @@ const moreMenus = [
   ['customer-more-btn', 'customer-more-dropdown'],
   ['invoice-more-btn', 'invoice-more-dropdown'],   // v2026.12.07-0415
   ['invoices-more-btn', 'invoices-more-dropdown'],   // the list's ⋯ (tour entry)
+  ['gallery-more-btn', 'gallery-more-dropdown'],   // the Files screen
   ['orphan-more-btn', 'orphan-more-dropdown'],   // v2026.09.21-2331 (sort)
 ].map(([btnId, dropId]) => ({
   btn: document.getElementById(btnId),
@@ -8278,6 +8280,7 @@ function showSettings() {
   renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
   { const r = document.getElementById('tidy-addr-row'); if (r) r.hidden = !isAdminRole(); }   // v2026.12.12-1921
+  renderMacSettings();
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
   applyTheme();
@@ -13591,6 +13594,10 @@ function discardEmptyCustomer(customerId) {
       showEditorToast('Kept — this customer has files on this device.');
       return;
     }
+    if (macOn() && macInfo && macInfo.matches[customerId]) {
+      showEditorToast('Kept — this customer has a folder on the Mac mini.');
+      return;
+    }
     finish();
   }).catch(finish);
 }
@@ -13709,7 +13716,11 @@ window.addEventListener('popstate', (e) => {
     handlingPopstate = false; return;
   }
   if (galleryView && !galleryView.hidden) {
-    closeFileGallery();
+    if (macPath) {   // out of a subfolder, one level at a time
+      macPath = macPath.split('/').slice(0, -1).join('/');
+      galleryGrid.innerHTML = '';
+      renderFileGallery(activeCustomerId);
+    } else closeFileGallery();
     handlingPopstate = false; return;
   }
 
@@ -14073,13 +14084,14 @@ async function acceptShare(customerId) {
   if (shareModal) shareModal.hidden = true;
   await clearSharePayload();
   if (!p || !customerId) return;
-  // Files are LOCAL to this device by design (see files.js) — they don't sync.
+  // Kept on this device (files.js), or on their way to the Mac mini when that is on.
   const refusedShare = [];
   for (const f of p.files) {
     if (!isSafeFileType(f.type, f.name)) { refusedShare.push(f.name || 'file'); continue; }
-    try { await LocalFiles.add(customerId, f); } catch (e) { console.warn('share file', e); }
+    try { await addCustomerFile(customerId, f); } catch (e) { console.warn('share file', e); }
   }
   tellRefusedFiles(refusedShare);
+  sendWaitingFiles();
   // Text and links go into the customer's default note, which DOES sync.
   const txt = [p.title, p.text, p.url].filter(Boolean).join('\n').trim();
   if (txt) {
@@ -16353,6 +16365,7 @@ onAuthStateChanged(auth, async (user) => {
   // Only after sign-in and the first snapshot: the picker needs the customer
   // list, and an unauthenticated user has nowhere to put a shared file.
   handleIncomingShare();
+  Storage.whenPrivateLoaded().then(() => sendWaitingFiles());   // files kept back while the Mac mini was out of reach
   // One-time catch-up: stamp customer names onto already-shared notes
   Storage.backfillAssignedCustomerNames();
   // Bin anything that has sat in Trash longer than 30 days
@@ -16566,41 +16579,379 @@ function fmtFileSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Updates the "Files (n)" count on the customer card.
-async function renderCustomerFiles(customerId) {
+// ---------- Mac mini files ----------
+// Settings › Mac mini files (founder account only, settings/private). While it is on, a
+// customer's Files screen shows their folder on the Mac, and new files go there: each is kept
+// on this device first, marked `mac`, and removed only once the Mac has confirmed all of it.
+// The matching of customers to folders lives on the Mac. Why: docs/customers.md.
+let macInfo = null;        // { which, folders, matches } as last read from the Mac
+let macPath = '';          // subfolder open in the Files screen
+let macChooseFor = null;   // customer the folder picker is open for
+let macSending = null;     // the send in progress, so there is only ever one
+let macSendAgain = false;
+const macAsked = new Set();   // customers whose "choose a folder" bubble was already shown
+function macSetting() { const m = Storage.getSettings().macFiles; return m && typeof m === 'object' ? m : { on: false, url: '' }; }
+function macOn() {
+  if (!Storage.isReady() || !Storage.canUseMacFiles()) return false;
+  const m = macSetting();
+  if (!m.on || !macAddress(m.url)) return false;
+  MacFiles.setAddress(m.url);
+  return true;
+}
+function macWhy(e) {
+  const c = e && e.code;
+  if (c === 'sign-in' || c === 'not-allowed' || c === 'origin') return 'The Mac mini didn’t accept this sign-in.';
+  if (c === 'folder-missing') return 'The Mac mini can’t find the customer files folder.';
+  if (c === 'keys-unavailable') return 'The Mac mini has no internet, so it can’t check your sign-in.';
+  if (c === 'disk-full') return 'The Mac mini’s disk is full.';
+  if (c === 'gone') return 'That’s no longer on the Mac mini.';
+  if (!c || c === 'offline') return 'Can’t reach the Mac mini.';
+  return 'The Mac mini couldn’t do that.';
+}
+function macCustomer(id) {
+  const def = Storage.getDefaultNoteForCustomer(id);
+  const { title, body } = splitTitleAndBody(def ? def.body : '');
+  return { id, name: title.trim(), address: body.split('\n').slice(0, 3).join(' ') };
+}
+async function macLoad() {
+  const d = await MacFiles.folders();
+  macInfo = d;
+  const sure = sureMatches(Storage.listCustomers().map(c => macCustomer(c.id)), d.folders, d.matches);
+  if (Object.keys(sure).length) macInfo = { ...d, matches: (await MacFiles.setMatches(sure, true)).matches };
+  return macInfo;
+}
+// Send what is waiting. Runs at start, when the app comes back, when the connection returns,
+// and after adding. Whatever can't go stays on the device for next time.
+function sendWaitingFiles() {
+  if (macSending) { macSendAgain = true; return macSending; }
+  macSending = (async () => {
+    do { macSendAgain = false; await macSendOnce(); } while (macSendAgain);
+  })().catch(e => console.warn('mac send', e)).finally(() => { macSending = null; });
+  return macSending;
+}
+async function macSendOnce() {
+  if (!macOn()) return;
+  const recs = await LocalFiles.waiting().catch(() => []);
+  if (!recs.length) return;
+  try { await macLoad(); } catch (e) { return; }
+  const done = [];
+  let refused = null;
+  for (const r of recs) {
+    if (!macOn()) break;
+    const rec = await LocalFiles.get(r.id).catch(() => null);   // deleted while waiting?
+    if (!rec || !rec.mac) continue;
+    const cust = macCustomer(rec.customerId);
+    if (!macInfo.matches[rec.customerId]) {
+      const maybe = !cust.name || likelyFolders(cust, macInfo.folders, macInfo.matches, 1).length;
+      if (maybe) {   // it could belong in a folder that's already there: ask by bubble, don't guess
+        if (cust.name && !macAsked.has(cust.id)) {
+          macAsked.add(cust.id);
+          if (!(galleryView && !galleryView.hidden && activeCustomerId === cust.id)) {
+            showActionToast(`Files for ${cust.name} are waiting — tap to choose the folder`, () => openMacFolderPicker(cust.id), 8000);
+          }
+        }
+        continue;
+      }
+    }
+    try {
+      const saved = await MacFiles.send(rec, cust.name, true);
+      macInfo.matches[rec.customerId] = saved.folder;
+      const still = await LocalFiles.get(rec.id).catch(() => null);
+      if (still) { await LocalFiles.remove(rec.id); done.push(rec); }
+      else await MacFiles.remove(rec.customerId, saved.path).catch(() => {});   // deleted here while it was going
+    } catch (e) {
+      if (!e || e.code === 'offline' || e.code === 'sign-in' || e.code === 'not-allowed' || e.code === 'keys-unavailable') break;
+      refused = e;
+    }
+  }
+  if (done.length) {
+    showEditorToast(done.length === 1
+      ? `${done[0].name} saved to the Mac mini (${fmtFileSize(done[0].size)})`
+      : `${done.length} files saved to the Mac mini`);
+  } else if (refused) showEditorToast(`${macWhy(refused)} Files are still on this device.`);
+  if (done.length && activeCustomerId && done.some(r => r.customerId === activeCustomerId)) {
+    if (galleryView && !galleryView.hidden) renderFileGallery(activeCustomerId); else renderCustomerFiles(activeCustomerId);
+  }
+}
+// Every new file comes through here: from the Files screen, a customer's card, and shared in.
+async function addCustomerFile(customerId, file, path = '') {
+  await LocalFiles.add(customerId, file, macOn() ? { mac: { path, mtime: file.lastModified || 0 } } : null);
+}
+
+// The folder picker (a customer with no folder yet, or Change folder…).
+const macFolderModal = document.getElementById('mac-folder-modal');
+const macFolderSearch = document.getElementById('mac-folder-search');
+const macFolderList = document.getElementById('mac-folder-list');
+async function openMacFolderPicker(customerId) {
+  if (!macOn()) return;
+  if (!macInfo) { try { await macLoad(); } catch (e) { showEditorToast(macWhy(e)); return; } }
+  macChooseFor = customerId;
+  document.getElementById('mac-folder-title').textContent = `Folder for ${customerCrumbLabel(customerId)}`;
+  macFolderSearch.value = '';
+  renderMacFolderList();
+  macFolderModal.hidden = false;
+}
+function renderMacFolderList() {
+  const cust = macCustomer(macChooseFor), now = macInfo.matches[macChooseFor];
+  const q = macFolderSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const likely = q.length ? [] : likelyFolders(cust, macInfo.folders, macInfo.matches);
+  const rest = macInfo.folders.filter(f => !likely.includes(f) && q.every(w => f.toLowerCase().includes(w)));
+  const row = (f) => `<li class="member-item" role="button" tabindex="0" data-folder="${escapeHtml(f)}"><span class="member-email">📁 ${escapeHtml(f)}${f === now ? ' ✓' : ''}</span></li>`;
+  macFolderList.innerHTML = likely.map(row).join('')
+    + (now ? '' : `<li class="member-item" role="button" tabindex="0" data-new="1"><span class="member-email">＋ New folder “${escapeHtml(cust.name || 'Customer')}”</span></li>`)
+    + rest.map(row).join('');
+}
+async function chooseMacFolder(customerId, folder) {   // folder null = make a new one
+  const before = macInfo && macInfo.matches[customerId];
+  try {
+    const r = folder === null ? await MacFiles.makeFolder(customerId, macCustomer(customerId).name) : await MacFiles.setMatches({ [customerId]: folder });
+    macInfo = { ...macInfo, matches: r.matches };
+    if (!macInfo.folders.includes(r.matches[customerId])) macInfo.folders = [...macInfo.folders, r.matches[customerId]];
+  } catch (e) { showEditorToast(macWhy(e)); return; }
+  macPath = '';
+  // The box stays its size, now saying what was chosen, so no file slides under the finger.
+  if (macChoose && !macChoose.hidden && activeCustomerId === customerId) {
+    macChoose.style.minHeight = macChoose.offsetHeight + 'px';
+    macChoose.innerHTML = `<p>📁 ${escapeHtml(macInfo.matches[customerId])}</p><span class="muted">This is ${escapeHtml(customerCrumbLabel(customerId))}’s folder from now on. Change it in ⋯.</span>`;
+    macChoose.dataset.chosen = '1';
+  }
+  const redraw = () => {
+    renderMacUnclear();
+    if (activeCustomerId === customerId) { if (galleryView && !galleryView.hidden) renderFileGallery(customerId); else renderCustomerFiles(customerId); }
+  };
+  redraw();
+  sendWaitingFiles();
+  showActionToast(`Folder set to ${macInfo.matches[customerId]} — tap to undo`, async () => {
+    try { macInfo = { ...macInfo, matches: (await MacFiles.setMatches({ [customerId]: before || null })).matches }; } catch (e) { showEditorToast(macWhy(e)); }
+    redraw();
+  });
+}
+if (macFolderModal) {
+  const close = () => { macFolderModal.hidden = true; };
+  const pick = (e) => {
+    const li = e.target.closest('[data-folder], [data-new]');
+    if (!li) return;
+    close();
+    chooseMacFolder(macChooseFor, li.dataset.new ? null : li.dataset.folder);
+  };
+  document.getElementById('mac-folder-close').addEventListener('click', close);
+  macFolderModal.addEventListener('click', (e) => { if (e.target === macFolderModal) close(); });
+  macFolderSearch.addEventListener('input', renderMacFolderList);
+  macFolderList.addEventListener('click', pick);
+  macFolderList.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(e); });
+}
+
+// Settings › Mac mini files
+const macRow = document.getElementById('mac-files-row');
+const macOnBox = document.getElementById('mac-on');
+const macAddressInput = document.getElementById('mac-address');
+const macStatus = document.getElementById('mac-status');
+const macUnclear = document.getElementById('mac-unclear');
+function renderMacSettings() {
+  if (!macRow) return;
+  macRow.hidden = !Storage.canUseMacFiles();
+  if (macRow.hidden) return;
+  const m = macSetting();
+  macOnBox.checked = !!m.on;
+  macAddressInput.value = m.url || '';
+  macStatus.textContent = '';
+  renderMacUnclear();
+}
+function renderMacUnclear() {
+  if (!macUnclear) return;
+  if (!macInfo || !macOn()) { macUnclear.innerHTML = ''; return; }
+  const custs = Storage.listCustomers().map(c => macCustomer(c.id)).filter(c => c.name);
+  const open = custs.filter(c => !macInfo.matches[c.id]);
+  const unclear = open.map(c => ({ c, maybe: likelyFolders(c, macInfo.folders, macInfo.matches, 3) })).filter(x => x.maybe.length)
+    .sort((a, b) => a.c.name.localeCompare(b.c.name));
+  macStatus.textContent = `Connected${macInfo.which === 'test' ? ' to the test copy' : ''}. ${custs.length - open.length} matched, ${unclear.length} to check`
+    + (open.length - unclear.length ? `, ${open.length - unclear.length} with no similar folder (one is made with their first file).` : '.');
+  macUnclear.innerHTML = unclear.map(({ c, maybe }) => `<li class="member-item" role="button" tabindex="0" data-cust="${escapeHtml(c.id)}">
+    <strong>${escapeHtml(c.name)}</strong><small>Maybe: ${escapeHtml(maybe.join(' · '))}</small></li>`).join('');
+}
+async function checkMac() {
+  if (!macOn()) {
+    macStatus.textContent = !macAddress(macAddressInput.value) ? 'Paste the address the installer showed. It starts with https:// and has .ts.net in it.' : 'Tick the box above first.';
+    return;
+  }
+  macStatus.textContent = 'Checking…';
+  try { await macLoad(); renderMacUnclear(); sendWaitingFiles(); } catch (e) {
+    macStatus.textContent = macWhy(e) + (e.code === 'offline' ? ' Check that Tailscale is on, on this device and on the Mac.' : '');
+  }
+}
+if (macRow) {
+  const save = () => {
+    const url = macAddressInput.value.trim();
+    macInfo = null;
+    macUnclear.innerHTML = '';
+    Storage.setSetting('macFiles', { on: macOnBox.checked, url: macAddress(url) || url });
+    if (macOnBox.checked) checkMac(); else macStatus.textContent = '';
+  };
+  macOnBox.addEventListener('change', save);
+  macAddressInput.addEventListener('change', save);
+  document.getElementById('mac-check-btn').addEventListener('click', checkMac);
+  const open = (e) => { const li = e.target.closest('[data-cust]'); if (li) openMacFolderPicker(li.dataset.cust); };
+  macUnclear.addEventListener('click', open);
+  macUnclear.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(e); });
+}
+window.addEventListener('online', () => { sendWaitingFiles(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendWaitingFiles(); });
+
+// Updates the "Files (n)" count on the customer card. With the Mac on, the count arrives when it answers.
+async function renderCustomerFiles(customerId, macCount) {
   if (!filesToggle) return;
   let recs = [];
   try { recs = await LocalFiles.list(customerId); } catch (e) { console.warn('files list', e); }
-  filesToggle.textContent = `Files (${recs.length}) ▸`;
+  if (activeCustomerId !== customerId) return;
+  if (!macOn()) { filesToggle.textContent = `Files (${recs.length}) ▸`; return; }
+  if (macCount === undefined) {
+    filesToggle.textContent = 'Files ▸';
+    try { const d = await MacFiles.list(customerId); macCount = d.files.length + d.dirs.length; } catch (e) { macCount = null; }
+    if (activeCustomerId !== customerId) return;
+  }
+  filesToggle.textContent = macCount === null && !recs.length ? 'Files ▸' : `Files (${(macCount || 0) + recs.length}) ▸`;
 }
 
 function applyGalleryCols() {
   if (!galleryGrid) return;
   galleryGrid.classList.toggle('cols-2', galleryCols === 2);
   galleryGrid.classList.toggle('cols-3', galleryCols === 3);
-  if (galleryCols2Btn) galleryCols2Btn.classList.toggle('active', galleryCols === 2);
-  if (galleryCols3Btn) galleryCols3Btn.classList.toggle('active', galleryCols === 3);
+  if (galleryCols2Btn) galleryCols2Btn.setAttribute('aria-pressed', String(galleryCols === 2));
+  if (galleryCols3Btn) galleryCols3Btn.setAttribute('aria-pressed', String(galleryCols === 3));
 }
 
 function closeFileGallery() {
   if (galleryView) galleryView.hidden = true;
+  macPath = '';
+  gallerySeq++;          // anything still loading for it is dropped
+  if (galleryObserver) galleryObserver.disconnect();
 }
 
 async function openFileGallery(customerId) {
   if (!galleryView) return;
   if (!handlingPopstate) history.pushState({ screen: 'file-gallery', customerId }, '');
   galleryView.hidden = false;
+  macPath = '';
   applyGalleryCols();
+  galleryGrid.innerHTML = '';
+  if (macChoose) { macChoose.hidden = true; delete macChoose.dataset.chosen; }
   await renderFileGallery(customerId);
 }
+function openMacSubfolder(path) {
+  history.pushState({ screen: 'file-gallery', customerId: activeCustomerId, path }, '');
+  macPath = path;
+  galleryGrid.innerHTML = '';
+  galleryView.querySelector('.file-gallery-main').scrollTop = 0;
+  renderFileGallery(activeCustomerId);
+}
 
-function openFileLightbox(url, recId) {
-  history.pushState({ screen: 'file-lightbox' }, '');
-  lightboxIndex = galleryImageIds.indexOf(recId);
-  lightboxRecId = recId;
+// One file on the Files screen: on this device, or on the Mac (id 'mac:<path>'). galleryItems
+// holds what the grid shows; a Mac file is fetched, whole and untouched, when it is needed.
+let galleryItems = new Map();
+let gallerySeq = 0;
+let galleryObserver = null;
+let macHeld = null;        // the last Mac original fetched: { id, rec }
+const macPreviews = new Map();   // path + time → blob, so redrawing doesn't load them again
+const macChoose = document.getElementById('mac-choose');
+const filesNote = document.getElementById('files-note');
+async function getGalleryFile(id) {
+  if (!String(id).startsWith('mac:')) return LocalFiles.get(id);
+  const it = galleryItems.get(id);
+  if (!it) return null;
+  if (macHeld && macHeld.id === id && macHeld.rec.mtime === it.mtime) return macHeld.rec;
+  const customerId = it.customerId;
+  const blob = await MacFiles.file(customerId, it);
+  const rec = { id, customerId, name: it.name, type: it.type, size: it.size, mtime: it.mtime, blob };
+  macHeld = { id, rec };
+  return rec;
+}
+// A big file can take longer than a browser lets a tap open a window or the share sheet.
+// Then a bubble says it's ready, and that tap does it.
+function whenTapStillCounts(name, verb, fn) {
+  const ua = navigator.userActivation;
+  if (!ua || ua.isActive) fn(); else showActionToast(`${name} is ready — tap to ${verb}`, fn, 15000);
+}
+async function fetchForUse(id) {
+  const it = galleryItems.get(id);
+  if (it && it.where === 'mac' && !(macHeld && macHeld.id === id) && it.size > 1500000) showEditorToast(`Getting ${it.name} (${fmtFileSize(it.size)})…`);
+  try { return await getGalleryFile(id); } catch (e) { showEditorToast(macWhy(e)); return null; }
+}
+function downloadRec(rec) {
+  const url = URL.createObjectURL(rec.blob);
+  fileObjectUrls.push(url);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = rec.name;
+  a.click();
+}
+async function shareGalleryFile(id) {
+  const rec = await fetchForUse(id);
+  if (!rec) return;
+  whenTapStillCounts(rec.name, 'share', async () => {
+    const result = await LocalFiles.share(rec);
+    if (result === 'unsupported') downloadRec(rec);   // Desktop fallback: download instead
+  });
+}
+// No question (v2026.10.03-1909): the bubble puts it straight back. On the Mac a deleted file
+// goes to a trash folder there; on this device the record, blob included, is held for the undo.
+async function deleteGalleryFile(id, customerId) {
+  const redraw = () => { if (activeCustomerId === customerId) renderFileGallery(customerId); };
+  // The tile's place stays empty until the screen is next drawn. Closing the gap would slide the
+  // NEXT file's delete button under the finger.
+  const blank = () => {
+    const tile = [...galleryGrid.querySelectorAll('[data-open]')].find(el => el.dataset.open === id);
+    if (!tile || activeCustomerId !== customerId) return;
+    tile.style.visibility = 'hidden';
+    galleryItems.delete(id);
+    galleryImageIds = galleryImageIds.filter(x => x !== id);
+    if (!macPath) galleryTitle.textContent = `Files (${galleryItems.size + galleryGrid.querySelectorAll('[data-dir]').length})`;
+    renderCustomerFiles(customerId, macOn() ? [...galleryItems.values()].filter(x => x.where === 'mac').length + galleryGrid.querySelectorAll('[data-dir]').length : undefined);
+  };
+  if (String(id).startsWith('mac:')) {
+    const it = galleryItems.get(id);
+    if (!it) return;
+    let trashId;
+    try { trashId = (await MacFiles.remove(customerId, it.path)).trashId; } catch (e) { showEditorToast(macWhy(e)); return; }
+    blank();
+    showActionToast('File moved to the Mac mini’s trash — tap to undo', async () => {
+      try { await MacFiles.restore(trashId); } catch (e) { showEditorToast(`${macWhy(e)} The file is still in its trash.`); }
+      redraw();
+    }, 8000);
+    return;
+  }
+  const rec = await LocalFiles.get(id).catch(() => null);
+  await LocalFiles.remove(id);
+  blank();
+  if (rec) showActionToast('File deleted — tap to undo', async () => {
+    await LocalFiles.restore(rec);
+    redraw();
+    if (rec.mac) sendWaitingFiles();
+  });
+}
+
+// Show a photo: its small preview at once if there is one, then the original.
+async function showInLightbox(id) {
+  lightboxIndex = galleryImageIds.indexOf(id);
+  lightboxRecId = id;
   resetLightboxZoom();
-  fileLightboxImg.src = url;
+  const it = galleryItems.get(id);
+  const small = it && it.where === 'mac' ? macPreviews.get(it.path + '|' + it.mtime) : null;
+  const put = (blob) => { const url = URL.createObjectURL(blob); fileObjectUrls.push(url); return url; };
+  fileLightboxImg.classList.toggle('lb-small', !!small);
+  if (small) fileLightboxImg.src = put(small); else fileLightboxImg.removeAttribute('src');
+  let rec = null;
+  try { rec = await getGalleryFile(id); } catch (e) { if (lightboxRecId === id) showEditorToast(macWhy(e)); }
+  if (!rec || lightboxRecId !== id || fileLightbox.hidden) return;
+  const url = put(rec.blob);
+  const probe = new Image();
+  probe.onload = () => { if (lightboxRecId === id) { fileLightboxImg.classList.remove('lb-small'); fileLightboxImg.src = url; } };
+  probe.onerror = () => { if (lightboxRecId === id) showEditorToast('This browser can’t show this kind of photo full size. Share saves the original.'); };
+  probe.src = url;
+}
+function openFileLightbox(recId) {
+  history.pushState({ screen: 'file-lightbox' }, '');
   fileLightbox.hidden = false;
+  showInLightbox(recId);
 }
 
 // Swipe left/right in the lightbox steps through the grid's images (no wrap).
@@ -16608,111 +16959,175 @@ async function lightboxStep(dir) {
   if (lightboxIndex < 0) return;
   const nextIndex = lightboxIndex + dir;
   if (nextIndex < 0 || nextIndex >= galleryImageIds.length) return;
-  const rec = await LocalFiles.get(galleryImageIds[nextIndex]);
-  if (!rec) return;
-  const url = URL.createObjectURL(rec.blob);
-  fileObjectUrls.push(url);
-  lightboxIndex = nextIndex;
-  lightboxRecId = rec.id;
-  resetLightboxZoom();
-  fileLightboxImg.src = url;
+  showInLightbox(galleryImageIds[nextIndex]);
+}
+
+function showMacChoose(customerId) {
+  const cust = macCustomer(customerId);
+  const likely = likelyFolders(cust, macInfo.folders, macInfo.matches, 4);
+  macChoose.innerHTML = `<p>Which folder is ${escapeHtml(cust.name || 'this customer')}’s?</p>`
+    + likely.map(f => `<button type="button" class="secondary" data-folder="${escapeHtml(f)}">📁 ${escapeHtml(f)}</button>`).join('')
+    + '<button type="button" class="secondary" data-other="1">Another folder…</button>'
+    + `<button type="button" class="secondary" data-new="1">＋ New folder “${escapeHtml(cust.name || 'Customer')}”</button>`;
+  macChoose.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.other) openMacFolderPicker(customerId);
+    else chooseMacFolder(customerId, b.dataset.new ? null : b.dataset.folder);
+  };
+  macChoose.style.minHeight = '';
+  delete macChoose.dataset.chosen;
+  macChoose.hidden = false;
 }
 
 async function renderFileGallery(customerId) {
   if (!galleryGrid) return;
-  fileObjectUrls.forEach(u => URL.revokeObjectURL(u));
-  fileObjectUrls = [];
+  const seq = ++gallerySeq, path = macPath, mac = macOn();
   let recs = [];
   try { recs = await LocalFiles.list(customerId); } catch (e) { console.warn('files list', e); }
-  if (galleryTitle) galleryTitle.textContent = `Files (${recs.length})`;
-  renderCustomerFiles(customerId);
-  galleryImageIds = recs.filter(r => (r.type || '').startsWith('image/')).map(r => r.id);
-  if (recs.length === 0) {
-    galleryGrid.innerHTML = '<li class="gallery-tile gallery-tile-empty">No files yet. Use + Add to attach photos or documents.</li>';
+  if (seq !== gallerySeq) return;
+  const folderBtn = document.getElementById('gallery-folder-btn');
+  if (folderBtn) folderBtn.hidden = !mac;
+  const local = recs.filter(r => !mac || (r.mac ? (r.mac.path || '') === path : !path));
+  if (!mac) {
+    if (filesNote) filesNote.textContent = 'Stored only on this device — not backed up, not visible to others.';
+    if (macChoose) macChoose.hidden = true;
+    drawGallery(customerId, [], [], local);
+    renderCustomerFiles(customerId);
     return;
   }
-  galleryGrid.innerHTML = recs.map(r => {
-    const isImage = (r.type || '').startsWith('image/');
-    let preview;
-    if (isImage) {
-      const url = URL.createObjectURL(r.blob);
-      fileObjectUrls.push(url);
-      preview = `<img src="${url}" alt="${escapeHtml(r.name)}" />`;
-    } else {
-      preview = `
-        <div class="gallery-tile-doc">
-          <span class="file-icon">📄</span>
-          <span class="file-name">${escapeHtml(r.name)}</span>
-        </div>`;
-    }
-    return `
-      <li class="gallery-tile" data-open="${escapeHtml(r.id)}" title="${escapeHtml(r.name)} · ${fmtFileSize(r.size)} · ${formatDateTime(r.addedAt)}">
-        ${preview}
-        <button class="gallery-tile-btn gallery-share-btn" data-share="${escapeHtml(r.id)}" aria-label="Share file">${ICON_SHARE}</button>
-        <button class="gallery-tile-btn gallery-delete-btn" data-del="${escapeHtml(r.id)}" aria-label="Delete file">${ICON_TRASH}</button>
-      </li>
-    `;
-  }).join('');
+  if (!galleryGrid.childElementCount) {
+    drawGallery(customerId, [], [], local, 'Getting the files from the Mac mini…');
+    filesNote.textContent = 'On the Mac mini';
+  }
+  let d = null, err = null;
+  try { d = await MacFiles.list(customerId, path); } catch (e) { err = e; }
+  if (err && err.code === 'no-match') {   // maybe only not looked at yet
+    try { if ((await macLoad()).matches[customerId]) { err = null; d = await MacFiles.list(customerId, path); } } catch (e) { err = e; }
+  }
+  if (seq !== gallerySeq) return;
+  const unmatched = err && err.code === 'no-match';
+  if (unmatched) showMacChoose(customerId); else if (!macChoose.dataset.chosen || path) macChoose.hidden = true;
+  if (d) {
+    filesNote.textContent = `On the Mac mini${d.which === 'test' ? ' (test copy)' : ''}: ${d.folder}${path ? ' / ' + path.split('/').join(' / ') : ''}`;
+  } else {
+    filesNote.textContent = unmatched ? 'Files you add now wait on this device until a folder is chosen.'
+      : `${macWhy(err)} Files you add wait on this device and are sent when it’s back.`;
+  }
+  const files = d ? d.files.map(f => ({ ...f, path: (path ? path + '/' : '') + f.name })) : [];
+  drawGallery(customerId, d ? d.dirs : [], files, local, d || unmatched ? '' : 'The Mac mini’s files show here when it can be reached.');
+  if (!path) renderCustomerFiles(customerId, d ? files.length + d.dirs.length : null);
+  if (d) sendWaitingFiles();
+}
 
-  galleryGrid.querySelectorAll('[data-open]').forEach(el => {
-    el.addEventListener('click', async () => {
-      const rec = await LocalFiles.get(el.dataset.open);
-      if (!rec) return;
-      const url = URL.createObjectURL(rec.blob);
+function drawGallery(customerId, dirs, macFiles, local, emptyText) {
+  fileObjectUrls.forEach(u => URL.revokeObjectURL(u));
+  fileObjectUrls = [];
+  if (galleryObserver) galleryObserver.disconnect();
+  const mac = macOn();
+  const isImage = (type) => (type || '').startsWith('image/');
+  const items = [
+    ...local.map(r => ({ id: r.id, where: 'here', customerId, name: r.name, type: r.type, size: r.size, at: r.addedAt, blob: r.blob, waiting: !!r.mac })),
+    ...macFiles.map(f => ({ ...f, id: 'mac:' + f.path, where: 'mac', customerId, at: new Date(f.mtime).toISOString() })),
+  ];
+  galleryItems = new Map(items.map(it => [it.id, it]));
+  if (galleryTitle) galleryTitle.textContent = macPath ? macPath.split('/').pop() : `Files (${dirs.length + items.length})`;
+  galleryImageIds = items.filter(it => isImage(it.type)).map(it => it.id);
+  if (!items.length && !dirs.length) {
+    galleryGrid.innerHTML = `<li class="gallery-tile gallery-tile-empty">${escapeHtml(emptyText || 'No files yet. Tap + to add photos or documents.')}</li>`;
+    return;
+  }
+  const doc = (it) => `<div class="gallery-tile-doc"><span class="file-icon">📄</span><span class="file-name">${escapeHtml(it.name)}</span></div>`;
+  galleryGrid.innerHTML = dirs.map(f => `
+      <li class="gallery-tile gallery-folder" role="button" tabindex="0" data-dir="${escapeHtml(f.name)}">
+        <div class="gallery-tile-doc"><span class="file-icon">📁</span><span class="file-name">${escapeHtml(f.name)}</span><span class="file-count">${f.count}</span></div>
+      </li>`).join('') + items.map(it => {
+    let preview = doc(it);
+    if (it.where === 'here' && isImage(it.type)) {
+      const url = URL.createObjectURL(it.blob);
       fileObjectUrls.push(url);
-      if ((rec.type || '').startsWith('image/')) {
-        openFileLightbox(url, rec.id);
-      } else if (!opensInTab(rec.type) || !isSafeFileType(rec.type, rec.name)) {
-        // Never open anything else in a tab — it would run in the app's origin.
-        // Covers files stored before the type check existed. (v2026.11.10-2025)
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = rec.name;
-        a.click();
-      } else {
-        // View in a new tab (phone's built-in viewer); no copy saved to Downloads.
-        const win = window.open(url, '_blank');
-        if (!win) {
-          // Popup blocked — fall back to downloading.
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = rec.name;
-          a.click();
-        }
-      }
+      preview = `<img src="${url}" alt="${escapeHtml(it.name)}" />`;
+    }
+    const badge = !mac || it.where === 'mac' ? '' : it.waiting ? '<span class="tile-badge tile-waiting">Waiting</span>' : '<span class="tile-badge">This device only</span>';
+    return `
+      <li class="gallery-tile" data-open="${escapeHtml(it.id)}"${it.where === 'mac' && it.preview ? ' data-preview="1"' : ''} title="${escapeHtml(it.name)} · ${fmtFileSize(it.size)} · ${formatDateTime(it.at)}">
+        ${preview}${badge}
+        <button class="gallery-tile-btn gallery-share-btn" data-share="${escapeHtml(it.id)}" aria-label="Share file">${ICON_SHARE}</button>
+        <button class="gallery-tile-btn gallery-delete-btn" data-del="${escapeHtml(it.id)}" aria-label="Delete file">${ICON_TRASH}</button>
+      </li>`;
+  }).join('');
+  watchPreviews(customerId);
+}
+// Previews load as their tiles come near the screen, a few at a time, and the 300 latest are kept.
+function watchPreviews(customerId) {
+  const seq = gallerySeq, queue = [];
+  let running = 0;
+  const put = (tile, it, blob) => {
+    const url = URL.createObjectURL(blob);
+    fileObjectUrls.push(url);
+    const img = document.createElement('img');
+    img.alt = it.name;
+    img.src = url;
+    const d = tile.querySelector('.gallery-tile-doc');
+    if (!d) return;
+    if ((it.type || '').startsWith('image/')) { d.replaceWith(img); return; }
+    d.replaceWith(img);   // a PDF or video keeps its name on the tile
+    tile.insertAdjacentHTML('beforeend', `<span class="tile-badge">${escapeHtml(it.name)}</span>`);
+  };
+  const next = () => {
+    while (running < 4 && queue.length) {
+      const [tile, it] = queue.shift();
+      running++;
+      MacFiles.preview(customerId, it).then(blob => {
+        macPreviews.set(it.path + '|' + it.mtime, blob);
+        if (macPreviews.size > 300) macPreviews.delete(macPreviews.keys().next().value);
+        if (seq === gallerySeq && tile.isConnected) put(tile, it, blob);
+      }).catch(() => {}).finally(() => { running--; if (seq === gallerySeq) next(); });
+    }
+  };
+  galleryObserver = new IntersectionObserver((entries) => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      galleryObserver.unobserve(en.target);
+      const it = galleryItems.get(en.target.dataset.open);
+      if (it) queue.push([en.target, it]);
     });
+    next();
+  }, { root: galleryView.querySelector('.file-gallery-main'), rootMargin: '300px' });
+  galleryGrid.querySelectorAll('[data-preview]').forEach(tile => {
+    const it = galleryItems.get(tile.dataset.open);
+    const had = it && macPreviews.get(it.path + '|' + it.mtime);
+    if (had) put(tile, it, had); else galleryObserver.observe(tile);
   });
-  galleryGrid.querySelectorAll('[data-share]').forEach(btn => {
-    btn.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      const rec = await LocalFiles.get(btn.dataset.share);
-      if (!rec) return;
-      const result = await LocalFiles.share(rec);
-      if (result === 'unsupported') {
-        // Desktop fallback: download instead
-        const url = URL.createObjectURL(rec.blob);
-        fileObjectUrls.push(url);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = rec.name;
-        a.click();
-      }
-    });
+}
+async function openGalleryItem(id) {
+  const it = galleryItems.get(id);
+  if (!it) return;
+  if ((it.type || '').startsWith('image/')) { openFileLightbox(id); return; }
+  const rec = await fetchForUse(id);
+  if (!rec) return;
+  // Never open anything else in a tab — it would run in the app's origin.
+  // Covers files stored before the type check existed. (v2026.11.10-2025)
+  if (!opensInTab(rec.type) || !isSafeFileType(rec.type, rec.name)) { downloadRec(rec); return; }
+  whenTapStillCounts(rec.name, 'open', () => {
+    // View in a new tab (phone's built-in viewer); no copy saved to Downloads.
+    const url = URL.createObjectURL(rec.blob);
+    fileObjectUrls.push(url);
+    if (!window.open(url, '_blank')) downloadRec(rec);   // Popup blocked — fall back to downloading.
   });
-  galleryGrid.querySelectorAll('[data-del]').forEach(btn => {
-    btn.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      // No question (v2026.10.03-1909): the record — blob included — is held for the
-      // bubble, and undo writes it straight back.
-      const rec = await LocalFiles.get(btn.dataset.del).catch(() => null);
-      await LocalFiles.remove(btn.dataset.del);
-      renderFileGallery(customerId);
-      if (rec) showActionToast('File deleted — tap to undo', async () => {
-        await LocalFiles.restore(rec);
-        renderFileGallery(customerId);
-      });
-    });
-  });
+}
+if (galleryGrid) {
+  const tap = (e) => {
+    const share = e.target.closest('[data-share]'), del = e.target.closest('[data-del]');
+    if (share) { shareGalleryFile(share.dataset.share); return; }
+    if (del) { deleteGalleryFile(del.dataset.del, activeCustomerId); return; }
+    const dir = e.target.closest('[data-dir]');
+    if (dir) { openMacSubfolder((macPath ? macPath + '/' : '') + dir.dataset.dir); return; }
+    const tile = e.target.closest('[data-open]');
+    if (tile) openGalleryItem(tile.dataset.open);
+  };
+  galleryGrid.addEventListener('click', tap);
+  galleryGrid.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('[data-dir]')) tap(e); });
 }
 
 function setGalleryCols(n) {
@@ -16723,6 +17138,8 @@ function setGalleryCols(n) {
 if (galleryCols2Btn) galleryCols2Btn.addEventListener('click', () => setGalleryCols(2));
 if (galleryCols3Btn) galleryCols3Btn.addEventListener('click', () => setGalleryCols(3));
 if (galleryBackBtn) galleryBackBtn.addEventListener('click', () => history.back());
+{ const b = document.getElementById('gallery-folder-btn'); if (b) b.addEventListener('click', () => openMacFolderPicker(activeCustomerId)); }
+{ const b = document.getElementById('gallery-fab'); if (b) b.addEventListener('click', () => galleryFileInput.click()); }
 
 if (filesToggle) filesToggle.addEventListener('click', () => {
   if (activeCustomerId) openFileGallery(activeCustomerId);
@@ -16762,15 +17179,17 @@ function tellRefusedFiles(names) {
 
 async function addFilesFromInput(input) {
   if (!activeCustomerId || !input.files || input.files.length === 0) return;
+  const customerId = activeCustomerId, path = galleryView && !galleryView.hidden ? macPath : '';
   const refused = [];
   for (const f of input.files) {
     if (!isSafeFileType(f.type, f.name)) { refused.push(f.name || 'file'); continue; }
-    try { await LocalFiles.add(activeCustomerId, f); } catch (e) { console.warn('file add', e); }
+    try { await addCustomerFile(customerId, f, path); } catch (e) { console.warn('file add', e); }
   }
   tellRefusedFiles(refused);
   input.value = '';
-  renderCustomerFiles(activeCustomerId);
-  if (galleryView && !galleryView.hidden) renderFileGallery(activeCustomerId);
+  sendWaitingFiles();
+  if (activeCustomerId !== customerId) return;
+  if (galleryView && !galleryView.hidden) renderFileGallery(customerId); else renderCustomerFiles(customerId);
 }
 if (fileInput) fileInput.addEventListener('change', () => addFilesFromInput(fileInput));
 if (galleryFileInput) galleryFileInput.addEventListener('change', () => addFilesFromInput(galleryFileInput));
@@ -16893,16 +17312,10 @@ if (fileLightboxDelete) {
   fileLightboxDelete.addEventListener('click', async (ev) => {
     ev.stopPropagation();
     if (!lightboxRecId) return;
-    const customerId = activeCustomerId;
-    const rec = await LocalFiles.get(lightboxRecId).catch(() => null);
-    await LocalFiles.remove(lightboxRecId);
+    const id = lightboxRecId;
     lightboxRecId = null;
     history.back();                       // closes the viewer via the popstate handler
-    if (customerId) renderFileGallery(customerId);
-    if (rec) showActionToast('File deleted — tap to undo', async () => {
-      await LocalFiles.restore(rec);
-      if (customerId) renderFileGallery(customerId);
-    });
+    deleteGalleryFile(id, activeCustomerId);
   });
 }
 
@@ -16912,17 +17325,7 @@ if (fileLightboxShare) {
   fileLightboxShare.addEventListener('click', async (ev) => {
     ev.stopPropagation();
     if (!lightboxRecId) return;
-    const rec = await LocalFiles.get(lightboxRecId);
-    if (!rec) return;
-    const result = await LocalFiles.share(rec);
-    if (result === 'unsupported') {
-      const url = URL.createObjectURL(rec.blob);
-      fileObjectUrls.push(url);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = rec.name;
-      a.click();
-    }
+    shareGalleryFile(lightboxRecId);
   });
 }
 
@@ -18385,7 +18788,34 @@ function tutorialSteps(part) {
         return true;
       },
       target: () => document.getElementById('customer-files-section'),
-      text: 'Photos and documents for this customer — photos, videos, PDFs, text and Office files; other file types are refused. They stay on this device only — not synced or backed up.',
+      text: macOn()
+        ? 'Photos and documents for this customer, from their folder on the Mac mini. + Add saves new ones there, at full quality.'
+        : 'Photos and documents for this customer — photos, videos, PDFs, text and Office files; other file types are refused. They stay on this device only — not synced or backed up.',
+    },
+    {
+      screen: 'file-gallery',
+      group: 'customer',
+      requires: () => Storage.listCustomers().length > 0,
+      setup: () => {
+        if (!galleryView.hidden) return true;
+        if (!customerNotesView.classList.contains('active')) showCustomerNotes(Storage.listCustomers()[0].id);
+        openFileGallery(activeCustomerId);
+        return true;
+      },
+      target: () => document.getElementById('gallery-fab'),
+      text: macOn()
+        ? 'The Files screen. Tap + to add photos or documents to the folder you have open. If the Mac mini can’t be reached they are marked Waiting, stay on this device, and go when JobPilot is next open and connected.'
+        : 'The Files screen. Tap + to add photos or documents. Tap a photo to see it full size; the small buttons on it share or delete it.',
+    },
+    {
+      screen: 'file-gallery',
+      group: 'customer',
+      requires: () => Storage.listCustomers().length > 0,
+      setup: () => !galleryView.hidden,
+      target: () => document.getElementById('gallery-more-btn'),
+      text: macOn()
+        ? 'The ⋯ menu shows the files two or three across, and Change folder… picks a different Mac mini folder for this customer. Tap a folder to open it, a preview to see the original. Deleted files go to a trash folder on the Mac.'
+        : 'The ⋯ menu shows the files two or three across.',
     },
   ];
 
@@ -19100,6 +19530,8 @@ function tutorialSteps(part) {
         'Tidy addresses: Tidy complete addresses rewrites every full customer address the same way — the street line, then “City, BC V1Y 2B3” — keeping street types as typed, with one undo for the lot. Find missing info lists the ones missing a city, province or postal code: Map shows the place so you can read the code, and Enter saves each and moves to the next.'),
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
+      step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else
+        'Mac mini files: paste the address the Mac’s installer showed and tick the box. Check connection and match folders pairs folders with customers of the same name and lists the ones to check — tap one to choose its folder.'),
       step(() => document.getElementById('new-org-email'),
         'This is different: it starts someone their OWN company, with their own customers, calendar and hours. Nothing of yours goes with it and you cannot see inside it. The invitation lasts 14 days.'),
       step(() => document.getElementById('changelog-toggle'),
@@ -19327,6 +19759,8 @@ async function runTutorialStep(index) {
   if (index >= steps.length) { endTutorial(); return; }
   tutorialStepIndex = index;
   const step = steps[index];
+  // The Files screen lies over the others, so a step about another one puts it away first.
+  if (step.screen !== 'file-gallery' && galleryView && !galleryView.hidden) closeFileGallery();
 
   // A filtered list shows search results instead of the usual cards, which
   // would make step targets disappear — start every step from a clean slate.
@@ -19542,6 +19976,9 @@ function startTutorial(part, opts = {}) {
     const firstOnScreen = steps.findIndex(s => s.screen !== 'home');
     if (firstOnScreen > 0) tutorialStepIndex = firstOnScreen;
   }
+  if (opts.screen) {   // launched from a screen with steps of its own inside a part (Files)
+    tutorialStepIndex = Math.max(0, tutorialSteps(tutorialPart).findIndex(s => s.screen === opts.screen));
+  }
   tutorialFloorIndex = tutorialStepIndex;
   clearAllSearches();
   runTutorialStep(tutorialStepIndex);
@@ -19600,6 +20037,7 @@ document.querySelectorAll('[data-tutorial-part]').forEach(btn => {
     startTutorial(parseInt(btn.dataset.tutorialPart, 10) || 1, {
       solo: btn.hasAttribute('data-tutorial-solo'),
       skipHome: btn.hasAttribute('data-tutorial-skip-home'),
+      screen: btn.dataset.tutorialScreen,
     });
   });
 });

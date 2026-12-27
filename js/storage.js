@@ -115,10 +115,11 @@ function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
 function billsCol()      { return collection(db, `orgs/${_orgId}/bills`); }   // v2026.12.17-2120
 function busySlotsCol()  { return collection(db, `orgs/${_orgId}/busySlots`); }   // v2026.12.13-2304
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
-const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt'];
+const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt', 'macFiles'];
 let _custBackfill = false;
 let _jobPhonesFor = null;   // customerId -> phones, set by app.js
 let _privLoaded = false;
+const _privWaiters = [];
 // First run on this company: build the customer-safe copies and access docs
 // once, after the private doc has loaded and any migration has finished.
 function maybeBackfillCustJobs() {
@@ -443,6 +444,7 @@ function attachListeners() {
     _unsubs.push(liveSnapshot('privateSettings', privateSettingsDoc(), (snap) => {
       _privSettings = snap.exists() ? snap.data() : {};
       _privLoaded = true;
+      _privWaiters.splice(0).forEach(f => f());
       recomputeSettings();
       emit();
       maybeBackfillCustJobs();
@@ -868,6 +870,8 @@ export const Storage = {
   },
 
   // Resolves once the member list has arrived (see _membersLoaded).
+  // Never resolves for roles that can't read settings/private.
+  whenPrivateLoaded() { return _privLoaded ? Promise.resolve() : new Promise(r => _privWaiters.push(r)); },
   whenMembersLoaded() { return _membersLoaded ? Promise.resolve() : new Promise(r => _membersWaiters.push(r)); },
   getRole() { return pvRole(); },
   getRealRole() { return _role; },
@@ -955,6 +959,9 @@ export const Storage = {
   // Whether the signed-in account may hand someone a whole new company. The
   // rules enforce this independently — this only decides whether to show the UI.
   canInviteNewOrg() { return emailIsFounder(_userEmail); },
+  // Mac mini files: the founder account, as admin of the company, not while viewing as someone.
+  // The Mac checks the sign-in itself; this only decides whether the app offers it.
+  canUseMacFiles() { return emailIsFounder(_userEmail) && _role === 'admin' && !this.isPreviewing(); },
 
   // ---------- per-user preferences ----------
   // Stored at users/{uid}/prefs/app, NOT under orgs/ — these belong to the
