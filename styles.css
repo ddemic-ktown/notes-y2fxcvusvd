@@ -4413,3 +4413,11 @@ body.dark-mode .merge-pair-foot em { color: #fbbf24; }
 /* Fills the screen on phones: the words under Merge change with the choice, and nothing above may move. */
 @media (max-width: 600px) { .merge-panel { height: calc(var(--app-vh, 100dvh) - 24px); } }
 #name-modal { z-index: 1160; }   /* above the Files screen: naming a new Mac mini folder */
+/* Merge customers: exact copies */
+.merge-exact { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); padding: 10px; cursor: pointer; font-size: calc(15px * var(--ts, 1)); }
+.merge-exact input { margin-top: 3px; flex-shrink: 0; width: 20px; height: 20px; }
+.merge-exact span { min-width: 0; overflow-wrap: anywhere; }
+.merge-exact small { display: block; color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); margin-top: 2px; }
+.merge-exact small.merge-warn { color: #b45309; }
+body.dark-mode .merge-exact small.merge-warn { color: #fbbf24; }
+.merge-exact-says { min-height: 2.8em; }   /* the button under it stays put while this counts */

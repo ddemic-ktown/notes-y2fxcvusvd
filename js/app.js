@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0452', 'Merge customers: exact copies are listed first and merged all at once, with one undo for the lot; Import customers skips anyone already there word for word'],
   ['v2026.12.27-0346', 'Mac mini files: you always choose the folder for a customer who has none — never made by itself; name a new folder before it is made; No folder in Settings; New folder under Change folder'],
   ['v2026.12.27-0325', 'Merge customers in Settings: finds customers entered twice (same or similar name, or same address), moves everything to the one you keep, undo for 30 days; Mac mini folder lists label the customer and the folder, with addresses'],
   ['v2026.12.27-0305', 'Mac mini files: folders match customers by first name and street too, from their note and their jobs; one bubble undoes a batch; Settings lists the automatic matches to look over'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.10-2040', 'Tour tidy-up: job menu, + button and files steps brought up to date, repeats removed, Install moved to the last part (Calendar, Jobs, Hours and Running your company each move up one)'],
   ['v2026.11.10-2025', 'Security: customer files accept only safe types (photos, video, audio, PDF, text, Office); anything else is refused, and only safe types open in a tab'],
   ['v2026.11.10-2015', 'Security: new passwords need 10 characters, price CSV exports are safe to open in Excel, clearer message when an email is already invited elsewhere'],
-  ['v2026.11.10-2012', 'Security: removing a member also clears any leftover invite for their email'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -12673,8 +12673,8 @@ importCsvBtn.addEventListener('click', async () => {
   importStatus.textContent = `Importing ${customerRows.length}…`;
   importCsvBtn.disabled = true;
   try {
-    const n = await Storage.importCustomers(customerRows);
-    importStatus.textContent = `Imported ${n} customer${n === 1 ? '' : 's'}.`;
+    const { created: n, skipped } = await Storage.importCustomers(customerRows);
+    importStatus.textContent = `Imported ${n} customer${n === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} already here with the same details.` : ''}`;
     importCsvInput.value = '';
   } catch (e) {
     importStatus.textContent = 'Import failed: ' + (e && e.message ? e.message : 'unknown');
@@ -16618,7 +16618,7 @@ function mergeAddrKey(full) {
   return { key: `${st.unit}|${st.number}|${name}`, city: normaliseName(tidyCityParts(st.rest).city) };
 }
 const mergeCity = (x, y) => !x || !y || x === y;
-function mergeCount(n, one) { return `${n} ${one}${n === 1 ? '' : 's'}`; }
+function mergeCount(n, one) { return `${n} ${n === 1 ? one : one === 'copy' ? 'copies' : one + 's'}`; }
 // Everything the lists and the side by side say about each customer.
 function mergeCustomers() {
   const notes = new Map(), invs = new Map(), jobs = new Map(), add = (m, k) => m.set(k, (m.get(k) || 0) + 1);
@@ -16631,6 +16631,7 @@ function mergeCustomers() {
     const def = Storage.getDefaultNoteForCustomer(c.id), info = parseContactInfo(def ? def.body : '');
     const name = splitTitleAndBody(def ? def.body : '').title.trim();
     return { id: c.id, name, plain: normaliseName(name), addrs: info.addresses.map(x => x.full), keys: info.addresses.map(x => mergeAddrKey(x.full)).filter(Boolean),
+      copy: Storage.copyKey(def ? def.body : ''), known: !!(info.addresses.length || info.phones.length || info.emails.length),
       phones: info.phones.map(p => p.display), notes: notes.get(c.id) || 0, jobs: jobs.get(c.id) || 0, invoices: invs.get(c.id) || 0,
       uid: links[c.id] || '', account: links[c.id] ? (members.get(links[c.id]) || 'an account') : '', folder: mac ? macFolderFor(c.id) : '', created: c.created || '' };
   });
@@ -16672,6 +16673,103 @@ function mergeFind(all) {
   Object.values(groups).forEach(g => g.sort((p, q) => p[0].name.localeCompare(q[0].name)));
   return groups;
 }
+// Exact copies: [{ list, why }], the fullest first in each list. why: '' ready to merge, 'name' only a
+// name to go by, 'accounts' linked to different app accounts.
+function mergeExact(all) {
+  const skip = new Set(Storage.getSettings().mergeSkip || []), m = new Map();
+  all.forEach(c => { if (c.name && c.copy) m.set(c.copy, [...(m.get(c.copy) || []), c]); });
+  return [...m.values()].map(list => {
+    list.sort(mergeFirst);
+    const kept = list.filter((c, i) => !i || !skip.has(mergeSkipKey(list[0].id, c.id)));
+    return { list: kept, why: new Set(kept.map(c => c.uid).filter(Boolean)).size > 1 ? 'accounts' : kept[0].known ? '' : 'name' };
+  }).filter(x => x.list.length > 1).sort((a, b) => a.list[0].name.localeCompare(b.list[0].name));
+}
+let mergeSets = [];
+function drawMergeTicked() {
+  const b = document.getElementById('merge-ticked');
+  if (!b) return;
+  const n = [...mergeGroups.querySelectorAll('[data-set]:checked')].reduce((t, x) => t + mergeSets[+x.dataset.set].list.length - 1, 0);
+  b.textContent = n ? `Merge ticked (${mergeCount(n, 'copy')})` : 'Merge ticked';
+  b.disabled = !n || mergeBusy;
+}
+function mergeExactHtml() {
+  if (!mergeSets.length) return '';
+  return `<h4 class="mac-keep-title">Exact copies (${mergeSets.length})</h4>
+    <p id="merge-exact-says" class="muted setting-hint merge-exact-says" role="status">The same details word for word. The one with the most in it is kept.</p>
+    <button id="merge-ticked" class="primary setting-wide-btn" type="button">Merge ticked</button>
+    <ul id="merge-exact-list" class="merge-list">${mergeSets.map((x, i) => {
+    const c = x.list[0], sum = (k) => x.list.reduce((t, y) => t + y[k], 0);
+    return `<li><label class="merge-exact"><input type="checkbox" data-set="${i}"${x.why ? '' : ' checked'}${x.why === 'accounts' ? ' disabled' : ''} />
+      <span><strong>${escapeHtml(c.name)}</strong> × ${x.list.length}<small>${escapeHtml(c.addrs.join(' · ') || c.phones.join(', ') || 'No address')}</small>
+      <small>Together: ${mergeCount(sum('notes'), 'note')} · ${mergeCount(sum('jobs'), 'job')} · ${mergeCount(sum('invoices'), 'invoice')}</small>
+      ${x.why ? `<small class="merge-warn">${x.why === 'accounts' ? 'Linked to different app accounts, so these can’t be merged' : 'Only a name to go by: maybe different people'}</small>` : ''}</span></label></li>`;
+  }).join('')}</ul>`;
+}
+// Many at once: everything is read once, each merge is its own with its own undo record, and the
+// screen is redrawn at the end rather than hundreds of times.
+async function doMergeTicked() {
+  if (mergeBusy) return;
+  const jobs = [...mergeGroups.querySelectorAll('[data-set]:checked')].map(x => mergeSets[+x.dataset.set]).flatMap(x => x.list.slice(1).map(g => ({ k: x.list[0], g })));
+  if (!jobs.length) return;
+  const says = document.getElementById('merge-exact-says'), btn = document.getElementById('merge-ticked'), list = document.getElementById('merge-exact-list');
+  mergeBusy = true;
+  btn.disabled = true;
+  list.querySelectorAll('input').forEach(x => { x.disabled = true; });
+  const done = [], failed = [], queue = [];
+  let trouble = null;
+  try {
+    says.textContent = 'Reading everything first…';
+    const snap = await Storage.mergeSnapshot();
+    const byCust = new Map();
+    Storage.listInvoices().forEach(i => { if (i.customerId) byCust.set(i.customerId, [...(byCust.get(i.customerId) || []), i]); });
+    for (const { k, g } of jobs) {
+      if (done.length % 25 === 0) { failed.push(Storage.flushMerges(queue)); says.textContent = `Merging ${done.length + 1} of ${jobs.length}…`; await new Promise(res => setTimeout(res, 0)); }
+      const invs = byCust.get(g.id) || [], fixed = {};
+      invs.filter(i => invLocked(i)).forEach(i => { fixed[i.id] = invBillTo(i); });
+      const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '', sameCopy: true, snap, quiet: true, queue });
+      if (r.ok) { done.push(g.id); failed.push(r.failed); }
+    }
+  } catch (e) { trouble = e; console.warn('merge ticked', e); }
+  if (queue.length) failed.push(Storage.flushMerges(queue));
+  mergeBusy = false;
+  if (!done.length) {
+    says.textContent = trouble && (trouble.code === 'app/offline' || trouble.code === 'unavailable') ? mergeOffline : 'That didn’t work. Nothing was changed.';
+    list.querySelectorAll('input').forEach((x, i) => { x.disabled = mergeSets[i].why === 'accounts'; });
+    drawMergeTicked();
+    return;
+  }
+  Storage.mergeRedraw();
+  mergeFailed(Promise.all(failed).then(a => a.reduce((t, n) => t + n, 0)), 'the merge');
+  const left = jobs.length - done.length;
+  says.textContent = `${mergeCount(done.length, 'copy')} merged.${left ? ` ${left} left: tap Find duplicates to see them.` : ''}`;
+  btn.style.visibility = 'hidden';   // its place stays, so nothing else is under the finger
+  list.innerHTML = '';
+  renderMergeRecent();
+  showActionToast(`${mergeCount(done.length, 'copy')} merged — tap to undo all`, () => undoMergeAll(done), 20000);
+  if (macOn()) macLoad().then(() => { renderMacUnclear(); renderMergeRecent(); }).catch(() => {});
+}
+async function undoMergeAll(ids) {
+  if (mergeBusy) return;
+  mergeBusy = true;
+  const says = document.getElementById('merge-exact-says'), back = [], failed = [], lent = [], queue = [];
+  try {
+    const snap = await Storage.mergeSnapshot();
+    for (const id of [...ids].reverse()) {   // last one first
+      if (back.length % 25 === 0) { failed.push(Storage.flushMerges(queue)); if (says) says.textContent = `Undoing ${back.length + 1} of ${ids.length}…`; await new Promise(res => setTimeout(res, 0)); }
+      const r = await Storage.unmergeCustomer(id, { snap, quiet: true, queue });
+      if (r.ok) { back.push(id); failed.push(r.failed); if (r.folderGiven) lent.push([id, r.into]); }
+    }
+  } catch (e) { console.warn('undo all', e); }
+  if (queue.length) failed.push(Storage.flushMerges(queue));
+  mergeBusy = false;
+  Storage.mergeRedraw();
+  mergeFailed(Promise.all(failed).then(a => a.reduce((t, n) => t + n, 0)), 'the undo');
+  takeBackFolders(lent);
+  const msg = back.length === ids.length ? 'All put back as they were.' : back.length ? `${back.length} of ${ids.length} put back. The rest are under Recent merges.`
+    : 'Undoing needs an internet connection. Nothing was changed.';
+  if (says && says.isConnected) says.textContent = msg; else showEditorToast(msg);
+  renderMergeRecent();
+}
 function mergeSideHtml(c) {
   return `<strong>${escapeHtml(c.name || 'Unnamed customer')}</strong>
     <small>${escapeHtml(c.addrs.join(' · ') || 'No address')}</small>
@@ -16679,21 +16777,27 @@ function mergeSideHtml(c) {
     <small>${mergeCount(c.notes, 'note')} · ${mergeCount(c.jobs, 'job')} · ${mergeCount(c.invoices, 'invoice')}</small>`;
 }
 function renderMergeGroups() {
-  const groups = mergeFind(mergeCustomers());
+  const all = mergeCustomers();
+  mergeSets = mergeExact(all);
+  const copies = new Set(mergeSets.flatMap(x => x.list.slice(1).map(c => c.id)));   // each set shows once, above
+  const groups = mergeFind(all.filter(c => !copies.has(c.id)));
   const n = groups.same.length + groups.close.length + groups.address.length;
-  mergeStatus.textContent = n ? `${mergeCount(n, 'pair')} to look at.` : 'No likely duplicates.';
+  mergeStatus.textContent = [mergeSets.length ? `${mergeCount(mergeSets.length, 'customer')} with exact copies` : '', n ? `${mergeCount(n, 'pair')} to look at` : ''].filter(Boolean).join(', ') || 'No likely duplicates';
+  mergeStatus.textContent += '.';
   const pairHtml = (g) => ([a, b]) => `<li class="merge-pair" data-a="${escapeHtml(a.id)}" data-b="${escapeHtml(b.id)}">
       <button type="button" class="merge-open"><span>${mergeSideHtml(a)}</span><span>${mergeSideHtml(b)}</span></button>
       <div class="merge-pair-foot"><em>${g !== 'address' && a.keys.length && b.keys.length && !mergeSameAddr(a, b) ? 'Different addresses: maybe two customers' : ''}</em>
       <button type="button" class="secondary merge-skip">Not the same</button></div></li>`;
   const part = (g, title, hint) => (groups[g].length ? `<h4 class="mac-keep-title">${title} (${groups[g].length})</h4>${hint ? `<p class="muted setting-hint">${hint}</p>` : ''}<ul class="merge-list">${groups[g].map(pairHtml(g)).join('')}</ul>` : '');
-  mergeGroups.innerHTML = part('same', 'Same name', '') + part('close', 'Very similar names', '')
+  mergeGroups.innerHTML = mergeExactHtml() + part('same', 'Same name', '') + part('close', 'Very similar names', '')
     + part('address', 'Same address, different names', 'Could be one customer entered twice, but also a couple, a new owner or a tenant.');
+  drawMergeTicked();
 }
 function renderMergeRecent() {
   const list = Storage.listMerges();
   const byId = new Map(list.map(m => [m.id, m]));
-  mergeRecent.innerHTML = list.length ? `<h4 class="mac-keep-title">Recent merges</h4><ul class="members-list">${list.map(m => {
+  const wasOpen = !!mergeRecent.querySelector('details[open]'), many = list.length > 10;
+  mergeRecent.innerHTML = list.length ? `${many ? `<details class="mac-auto"${wasOpen ? ' open' : ''}><summary>Recent merges (${list.length})</summary>` : '<h4 class="mac-keep-title">Recent merges</h4>'}<ul class="members-list">${list.map(m => {
     const left = Math.max(0, Storage.TRASH_DAYS - Math.floor((Date.now() - new Date(m.at).getTime()) / 86400000));
     const into = m.intoLive ? customerCrumbLabel(m.into) : (byId.get(m.into) || {}).name || 'a deleted customer';
     const mine = macOn() ? macFolderFor(m.id) : '', theirs = mine ? macFolderFor(m.into) : '';
@@ -16701,7 +16805,7 @@ function renderMergeRecent() {
       <br><small>Merged into ${escapeHtml(into)} · ${mergeCount(left, 'day')} left to undo</small>${mine && mine !== theirs ? `<br><small>Its Mac mini folder: 📁 ${escapeHtml(mine)}</small>` : ''}
       ${m.intoLive ? '' : `<br><small>${byId.has(m.into) ? `Undo the merge of ${escapeHtml(into)} first.` : `Bring ${escapeHtml(into)} back from Trash first.`}</small>`}</span>
       <button type="button" class="secondary" data-undo="${escapeHtml(m.id)}"${m.intoLive ? '' : ' disabled'}>Undo merge</button></li>`;
-  }).join('')}</ul>` : '';
+  }).join('')}</ul>${many ? '</details>' : ''}` : '';
 }
 function renderMergeSettings() {
   if (!mergeRow) return;
@@ -16786,6 +16890,17 @@ async function doMerge() {
     document.getElementById('merge-go').textContent = 'Merge';
   }
 }
+// A Mac mini folder a merge lent to the kept customer goes back with the undo. pairs: [[gone, kept]].
+async function takeBackFolders(pairs) {
+  if (!pairs.length || !macOn()) return;
+  try {
+    const d = await MacFiles.folders(), set = {};
+    pairs.forEach(([gone, kept]) => { if (d.matches[kept] && d.matches[kept] === d.matches[gone]) set[kept] = null; });
+    if (Object.keys(set).length) await MacFiles.setMatches(set);
+    await macLoad();
+    renderMacUnclear();
+  } catch (e) { console.warn('folders after undo', e); }
+}
 async function undoMerge(goneId) {
   if (mergeBusy) return;
   mergeBusy = true;
@@ -16793,12 +16908,7 @@ async function undoMerge(goneId) {
     const r = await Storage.unmergeCustomer(goneId);
     if (!r.ok) { showEditorToast(r.code === 'chain' ? 'The customer it went into is gone too. Bring that one back first.' : 'This merge can’t be undone any more.'); return; }
     mergeFailed(r.failed, 'the undo');
-    if (r.folderGiven && macOn()) (async () => {   // the folder it lent goes back too
-      const d = await MacFiles.folders();
-      if (d.matches[r.into] && d.matches[r.into] === d.matches[goneId]) await MacFiles.setMatches({ [r.into]: null });
-      await macLoad();
-      renderMacUnclear();
-    })().catch(() => {});
+    if (r.folderGiven) takeBackFolders([[goneId, r.into]]);
     showEditorToast(`${customerCrumbLabel(goneId)} is separate again`);
     mergeRecent.querySelectorAll('li').forEach(li => { if (li.querySelector(`[data-undo="${goneId}"]`)) li.style.visibility = 'hidden'; });
     if (mergeGroups.innerHTML) [...mergeGroups.querySelectorAll('.merge-pair')].filter(x => x.dataset.a === goneId || x.dataset.b === goneId).forEach(x => { x.style.visibility = ''; });
@@ -16809,12 +16919,15 @@ async function undoMerge(goneId) {
 }
 if (mergeRow) {
   document.getElementById('merge-find').addEventListener('click', async () => {
+    if (mergeBusy) return;
     mergeStatus.textContent = 'Looking…';
     await loadAllJobsLite();
     renderMergeGroups();
     renderMergeRecent();
   });
+  mergeGroups.addEventListener('change', (e) => { if (e.target.dataset.set) drawMergeTicked(); });
   mergeGroups.addEventListener('click', (e) => {
+    if (e.target.closest('#merge-ticked')) { doMergeTicked(); return; }
     const li = e.target.closest('.merge-pair');
     if (!li) return;
     if (e.target.closest('.merge-open')) { openMergePair(li.dataset.a, li.dataset.b); return; }
@@ -16925,10 +17038,15 @@ function macCustomers() {
 async function macLoad() {
   const d = await MacFiles.folders();
   // A kept customer with no folder of its own takes the one of a customer merged into it.
+  const lend = {}, lent = [];
   for (const m of Storage.listMerges()) {
-    if (!m.intoLive || !d.matches[m.id] || d.matches[m.into]) continue;
-    d.matches = (await MacFiles.setMatches({ [m.into]: d.matches[m.id] })).matches;
-    Storage.noteMergeFolder(m.id);
+    if (!m.intoLive || !d.matches[m.id] || d.matches[m.into] || lend[m.into]) continue;
+    lend[m.into] = d.matches[m.id];
+    lent.push(m.id);
+  }
+  if (lent.length) {
+    d.matches = (await MacFiles.setMatches(lend)).matches;
+    lent.forEach(id => Storage.noteMergeFolder(id));
   }
   const noAuto = new Set([...(macSetting().noAuto || []), ...(macSetting().noFolder || [])]);   // matched by itself once, and undone, or marked No folder: leave to the person
   const found = Object.entries(sureMatches(macCustomers(), d.folders, d.matches)).filter(([id]) => !noAuto.has(id));
@@ -20287,7 +20405,7 @@ function tutorialSteps(part) {
       step(() => document.getElementById('tidy-addr-row'),   // v2026.12.12-1921
         'Tidy addresses: Tidy complete addresses rewrites every full customer address the same way — the street line, then “City, BC V1Y 2B3” — keeping street types as typed, with one undo for the lot. Find missing info lists the ones missing a city, province or postal code: Map shows the place so you can read the code, and Enter saves each and moves to the next.'),
       step(() => document.getElementById('merge-find'),
-        'Merge customers: Find duplicates lists customers with the same or nearly the same name, and different names at one address. Tap a pair to see them side by side and choose which to keep; everything moves to that one. Not the same takes a pair off the list. A merge can be undone here for 30 days.'),
+        'Merge customers: Find duplicates lists customers with the same or nearly the same name, and different names at one address. Exact copies can all be merged at once: untick any you want to leave. Tap a pair to see them side by side and choose which to keep; everything moves to that one. Not the same takes a pair off the list. A merge can be undone here for 30 days.'),
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else

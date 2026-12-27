@@ -1263,13 +1263,34 @@ export const Storage = {
       .map(c => ({ id: c.id, into: c.mergedInto, at: c.deletedAt, name: c.merge.name, address: c.merge.address, intoLive: !!this.getCustomer(c.mergedInto) }))
       .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   },
-  async _allOf(customerId) {
+  // snap: from mergeSnapshot(), for doing many in one go; kept current as they move.
+  async _allOf(customerId, snap) {
+    if (snap) return snap.map(list => list.filter(x => x.customerId === customerId));
     const got = await Promise.all([notesCol(), jobsCol(), invoicesCol()].map(c => getDocs(query(c, where('customerId', '==', customerId)))));
+    return this._fromServer(got);
+  },
+  _fromServer(got) {
     if (got.some(s => s.metadata && s.metadata.fromCache)) { const e = new Error('offline'); e.code = 'app/offline'; throw e; }
     return got.map(s => s.docs.map(d => ({ ...d.data(), id: d.id })));
   },
+  async mergeSnapshot() { return this._fromServer(await Promise.all([notesCol(), jobsCol(), invoicesCol()].map(c => getDocs(c)))); },
+  mergeRedraw() { emit(); },   // after many done with quiet
+  // Many merges at once put their writes in a queue ([ref, data, whole]), sent in batches: every write
+  // on its own would make each open list redraw, thousands of times. Send before letting anything else
+  // run, or a listener could put back what isn't sent yet. Returns how many didn't save.
+  async flushMerges(queue) {
+    const all = queue.splice(0), ops = [];
+    for (let i = 0; i < all.length; i += 400) {
+      const b = writeBatch(db), part = all.slice(i, i + 400);
+      part.forEach(([ref, data, whole]) => (whole ? b.set(ref, data) : b.update(ref, data)));
+      ops.push(tracked(b.commit()).then(() => 0, (e) => { console.warn('merge batch', e); return part.length; }));
+    }
+    return (await Promise.all(ops)).reduce((t, n) => t + n, 0);
+  },
+  // Two main notes are the same copy when they match word for word, capitals and spacing aside.
+  copyKey(body) { return String(body || '').toLowerCase().replace(/\s+/g, ' ').trim(); },
   // [{ id, patch }] for one collection; patch values of undefined are removed.
-  _patchAll(key, col, list, ops) {
+  _patchAll(key, col, list, ops, snap, queue) {
     const at = new Map(_cache[key].map((x, i) => [x.id, i]));
     list.forEach(({ id, patch }) => {
       const i = at.get(id), send = {};
@@ -1279,8 +1300,12 @@ export const Storage = {
         Object.keys(patch).forEach(k => { if (patch[k] === undefined) delete next[k]; });
         _cache[key][i] = next;
       }
-      ops.push(tracked(updateDoc(doc(col, id), send)));
+      if (queue) queue.push([doc(col, id), send, false]); else ops.push(tracked(updateDoc(doc(col, id), send)));
     });
+    if (snap) {
+      const to = new Map(list.map(x => [x.id, x.patch])), k = ['notes', 'jobs', 'invoices'].indexOf(key);
+      snap[k] = snap[k].map(x => (to.has(x.id) ? { ...x, ...to.get(x.id) } : x));
+    }
   },
   // persistSettings merges maps, which can add or change an entry but never remove one.
   // This writes one entry whole; no value removes it.
@@ -1290,15 +1315,20 @@ export const Storage = {
     jobs.forEach(({ was, now }) => syncCustJob(now.id, now, was));
     invoices.filter(i => i.custCopy).forEach(i => ops.push(tracked(updateDoc(doc(custInvoicesCol(), i.id), { customerUids: this.customerUidsFor(i.customerId) }))));
   },
-  async mergeCustomers(keepId, goneId, { fixed = {}, unsent = [], name = '', address = '' } = {}) {
+  async mergeCustomers(keepId, goneId, { fixed = {}, unsent = [], name = '', address = '', sameCopy = false, snap = null, quiet = false, queue = null } = {}) {
     if (_role !== 'admin' || keepId === goneId) return { ok: false };
     const links = { ...(_cache.settings.customerLinks || {}) };
     if (links[keepId] && links[goneId] && links[keepId] !== links[goneId]) return { ok: false, code: 'accounts' };
     const moveLink = !links[keepId] && links[goneId];
-    const [notes, jobs, invoices] = await this._allOf(goneId);
-    const [, keepJobs, keepInvs] = moveLink ? await this._allOf(keepId) : [[], [], []];
+    const [allNotes, jobs, invoices] = await this._allOf(goneId, snap);
+    const [, keepJobs, keepInvs] = moveLink ? await this._allOf(keepId, snap) : [[], [], []];
     const keep = this.getCustomer(keepId), gone = this.getCustomer(goneId);
     if (!keep || !gone) return { ok: false };
+    // An exact copy's main note adds nothing, so it is binned with its customer instead of moved —
+    // unless it is shared with someone the kept one isn't.
+    const keepMain = this.getDefaultNoteForCustomer(keepId), shared = new Set((keepMain && keepMain.assignedTo) || []);
+    const binned = sameCopy ? allNotes.find(n => n.isDefault && !n.deletedAt && keepMain && this.copyKey(n.body) === this.copyKey(keepMain.body) && (n.assignedTo || []).every(u => shared.has(u))) : null;
+    const notes = allNotes.filter(n => n !== binned);
     const now = nowIso(), keepName = this.getCustomerNameSnapshot(keepId), ops = [];
     const phones = _jobPhonesFor ? _jobPhonesFor(keepId) : [], gonePhones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
     const hours = { ...(_cache.settings.customerHours || {}) }, h0 = hours[keepId] || null, hg = hours[goneId] || null;
@@ -1313,54 +1343,55 @@ export const Storage = {
       notes: notes.map(n => ({ id: n.id, cn: n.customerName === undefined ? null : n.customerName, ...(n.isDefault ? { main: true } : {}) })),
       jobs: jobs.map(j => ({ id: j.id, ...(j.customerName !== name ? { cn: j.customerName === undefined ? null : j.customerName } : {}), ...(canon(j.customerPhones) !== canon(gonePhones) ? { ph: j.customerPhones === undefined ? null : j.customerPhones } : {}) })),
       invoices: invoices.map(i => ({ id: i.id, cn: i.customerName === undefined ? null : i.customerName })),
+      ...(binned ? { binned: binned.id } : {}),
       from, link: moveLink || '', hoursWas: h0, hoursNow: canon(h1) === canon(h0 || {}) ? null : h1,
     };
     const goneNext = { ...gone, deletedAt: now, mergedInto: keepId, merge };
     const keepNext = { ...keep, mergedFrom: [...new Set([...(keep.mergedFrom || []), goneId, ...from])] };
-    const b = writeBatch(db);
-    b.set(doc(customersCol(), goneId), stripId(goneNext));
-    b.set(doc(customersCol(), keepId), stripId(keepNext));
+    const b = queue ? null : writeBatch(db);
+    [[goneId, goneNext], [keepId, keepNext]].forEach(([id, c]) => { if (queue) queue.push([doc(customersCol(), id), stripId(c), true]); else b.set(doc(customersCol(), id), stripId(c)); });
     _cache.customers = _cache.customers.map(c => (c.id === goneId ? goneNext : c.id === keepId ? keepNext : c));
-    ops.push(tracked(b.commit()));
-    this._patchAll('notes', notesCol(), notes.map(n => ({ id: n.id, patch: { customerId: keepId, customerName: keepName, isDefault: false } })), ops);
+    if (b) ops.push(tracked(b.commit()));
+    this._patchAll('notes', notesCol(), notes.map(n => ({ id: n.id, patch: { customerId: keepId, customerName: keepName, isDefault: false } })), ops, snap, queue);
+    if (binned) this._patchAll('notes', notesCol(), [{ id: binned.id, patch: { deletedAt: now, trashedWith: goneId } }], ops, snap, queue);
     if (moveLink) { links[keepId] = links[goneId]; delete links[goneId]; _cache.settings = { ..._cache.settings, customerLinks: links }; }
     if (merge.hoursNow) _cache.settings = { ..._cache.settings, customerHours: { ...hours, [keepId]: h1 } };
     if (moveLink || merge.hoursNow) persistSettings('mergeCustomers');
     if (moveLink) this._setSettingKey('customerLinks', goneId, ops);
     const uids = this.customerUidsFor(keepId);
     const jobPatch = { customerId: keepId, customerName: keepName, customerPhones: phones, customerUids: uids };
-    this._patchAll('jobs', jobsCol(), jobs.map(j => ({ id: j.id, patch: jobPatch })), ops);
-    if (moveLink) this._patchAll('jobs', jobsCol(), keepJobs.map(j => ({ id: j.id, patch: { customerUids: uids } })), ops);
+    this._patchAll('jobs', jobsCol(), jobs.map(j => ({ id: j.id, patch: jobPatch })), ops, snap, queue);
+    if (moveLink) this._patchAll('jobs', jobsCol(), keepJobs.map(j => ({ id: j.id, patch: { customerUids: uids } })), ops, snap, queue);
     const editable = new Set(unsent);
     const invPatch = (i) => ({ customerId: keepId, ...(editable.has(i.id) ? { customerName: keepName } : {}), ...(fixed[i.id] ? { billToFixed: fixed[i.id] } : {}) });
-    this._patchAll('invoices', invoicesCol(), invoices.map(i => ({ id: i.id, patch: invPatch(i) })), ops);
+    this._patchAll('invoices', invoicesCol(), invoices.map(i => ({ id: i.id, patch: invPatch(i) })), ops, snap, queue);
     this._restampCustomer([...jobs.map(j => ({ was: j, now: { ...j, ...jobPatch } })), ...keepJobs.map(j => ({ was: j, now: { ...j, customerUids: uids } }))],
       [...invoices.map(i => ({ ...i, customerId: keepId })), ...keepInvs], ops);
     if (moveLink) this.syncCustAccess({}, keepId);
-    emit();
+    if (!quiet) emit();
     return { ok: true, notes: notes.length, jobs: jobs.length, invoices: invoices.length, failed: Promise.allSettled(ops).then(r => r.filter(x => x.status === 'rejected').length) };
   },
   // Puts back exactly what the merge moved, unless it has been filed elsewhere or deleted since.
   // Anything added after the merge stays with the customer that was kept.
-  async unmergeCustomer(goneId) {
+  async unmergeCustomer(goneId, { snap = null, quiet = false, queue = null } = {}) {
     const gone = _cache.customers.find(c => c.id === goneId);
     if (_role !== 'admin' || !gone || !gone.merge) return { ok: false };
     const keepId = gone.mergedInto, m = gone.merge, keep = this.getCustomer(keepId);
     if (!keep) return { ok: false, code: 'chain' };
-    const [notes, jobs, invoices] = await this._allOf(keepId);
+    const [notes, jobs, invoices] = await this._allOf(keepId, snap);
     const orNone = (v) => (v === null ? undefined : v);
     const ops = [], back = (list, recs) => { const have = new Map(list.map(x => [x.id, x])); return recs.filter(r => have.has(r.id)).map(r => ({ r, was: have.get(r.id) })); };
     const { deletedAt: _d, mergedInto: _i, merge: _m, ...goneNext } = gone;
     const drop = new Set([goneId, ...(m.from || [])]);
     const keepNext = { ...keep, mergedFrom: (keep.mergedFrom || []).filter(x => !drop.has(x)) };
     if (!keepNext.mergedFrom.length) delete keepNext.mergedFrom;
-    const b = writeBatch(db);
-    b.set(doc(customersCol(), goneId), stripId(goneNext));
-    b.set(doc(customersCol(), keepId), stripId(keepNext));
+    const b = queue ? null : writeBatch(db);
+    [[goneId, goneNext], [keepId, keepNext]].forEach(([id, c]) => { if (queue) queue.push([doc(customersCol(), id), stripId(c), true]); else b.set(doc(customersCol(), id), stripId(c)); });
     _cache.customers = _cache.customers.map(c => (c.id === goneId ? goneNext : c.id === keepId ? keepNext : c));
-    ops.push(tracked(b.commit()));
+    if (b) ops.push(tracked(b.commit()));
     this._patchAll('notes', notesCol(), back(notes, m.notes).map(({ r, was }) => ({ id: r.id, patch: {
-      customerId: goneId, customerName: orNone(r.cn), isDefault: !!r.main, ...(r.main && was.deletedAt ? { deletedAt: undefined, trashedWith: undefined } : {}) } })), ops);
+      customerId: goneId, customerName: orNone(r.cn), isDefault: !!r.main, ...(r.main && was.deletedAt ? { deletedAt: undefined, trashedWith: undefined } : {}) } })), ops, snap, queue);
+    if (m.binned && _cache.notes.some(n => n.id === m.binned)) this._patchAll('notes', notesCol(), [{ id: m.binned, patch: { deletedAt: undefined, trashedWith: undefined } }], ops, snap, queue);
     const links = { ...(_cache.settings.customerLinks || {}) }, hours = { ...(_cache.settings.customerHours || {}) };
     const moveLink = !!m.link && links[keepId] === m.link;
     if (moveLink) { delete links[keepId]; links[goneId] = m.link; _cache.settings = { ..._cache.settings, customerLinks: links }; }
@@ -1372,16 +1403,16 @@ export const Storage = {
     const uids = this.customerUidsFor(goneId), keepUids = this.customerUidsFor(keepId);
     const phones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
     const jb = back(jobs, m.jobs).map(({ r, was }) => ({ was, patch: { customerId: goneId, customerName: r.cn !== undefined ? orNone(r.cn) : m.name, customerPhones: r.ph !== undefined ? orNone(r.ph) : phones, customerUids: uids } }));
-    this._patchAll('jobs', jobsCol(), jb.map(x => ({ id: x.was.id, patch: x.patch })), ops);
+    this._patchAll('jobs', jobsCol(), jb.map(x => ({ id: x.was.id, patch: x.patch })), ops, snap, queue);
     const moved = new Set(jb.map(x => x.was.id)), rest = moveLink ? jobs.filter(j => !moved.has(j.id)) : [];
-    this._patchAll('jobs', jobsCol(), rest.map(j => ({ id: j.id, patch: { customerUids: keepUids } })), ops);
+    this._patchAll('jobs', jobsCol(), rest.map(j => ({ id: j.id, patch: { customerUids: keepUids } })), ops, snap, queue);
     const ib = back(invoices, m.invoices);
-    this._patchAll('invoices', invoicesCol(), ib.map(({ r, was }) => ({ id: r.id, patch: { customerId: goneId, customerName: orNone(r.cn), ...(was.billToFixed ? { billToFixed: undefined } : {}) } })), ops);
+    this._patchAll('invoices', invoicesCol(), ib.map(({ r, was }) => ({ id: r.id, patch: { customerId: goneId, customerName: orNone(r.cn), ...(was.billToFixed ? { billToFixed: undefined } : {}) } })), ops, snap, queue);
     const ids = new Set(ib.map(x => x.r.id));
     this._restampCustomer([...jb.map(x => ({ was: x.was, now: { ...x.was, ...x.patch } })), ...rest.map(j => ({ was: j, now: { ...j, customerUids: keepUids } }))],
       invoices.map(i => (ids.has(i.id) ? { ...i, customerId: goneId } : i)), ops);
     if (moveLink) this.syncCustAccess({}, goneId);
-    emit();
+    if (!quiet) emit();
     return { ok: true, into: keepId, folderGiven: !!m.folderGiven, failed: Promise.allSettled(ops).then(r => r.filter(x => x.status === 'rejected').length) };
   },
   // The kept customer had no Mac mini folder and took this one's, so an undo takes it away again.
@@ -3116,13 +3147,18 @@ export const Storage = {
 
   // ---------- Bulk import ----------
   async importCustomers(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return 0;
+    if (!Array.isArray(rows) || rows.length === 0) return { created: 0, skipped: 0 };
     const batch = writeBatch(db);
     const now = nowIso();
-    let created = 0;
+    let created = 0, skipped = 0;
+    // Anyone already here word for word is left out, and so is a line repeated in the list.
+    const have = new Set(this.liveNotes().filter(n => n.isDefault && n.customerId).map(n => this.copyKey(n.body)));
     for (const row of rows) {
       const body = (row && typeof row.body === "string") ? row.body : "";
       if (!body.trim()) continue;
+      const key = this.copyKey(body);
+      if (have.has(key)) { skipped++; continue; }
+      have.add(key);
       const cid = uid();
       const nid = uid();
       const customer = { created: now, updated: now };
@@ -3133,9 +3169,10 @@ export const Storage = {
       _cache.notes.push({ id: nid, ...note });
       created++;
     }
+    if (!created) return { created, skipped };
     emit();
     try { await batch.commit(); } catch (e) { console.warn("importCustomers batch", e); }
-    return created;
+    return { created, skipped };
   },
 
   // ---------- Migration from old users/{uid}/ path ----------
