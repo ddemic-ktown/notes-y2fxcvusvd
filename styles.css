@@ -4414,6 +4414,8 @@ body.dark-mode .merge-pair-foot em { color: #fbbf24; }
 @media (max-width: 600px) { .merge-panel { height: calc(var(--app-vh, 100dvh) - 24px); } }
 #name-modal { z-index: 1160; }   /* above the Files screen: naming a new Mac mini folder */
 /* Merge customers: exact copies */
+.merge-tickall { display: flex; gap: 8px; margin: 8px 0; }
+.merge-tickall button { flex: 1; min-height: 44px; }
 .merge-exact { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); padding: 10px; cursor: pointer; font-size: calc(15px * var(--ts, 1)); }
 .merge-exact input { margin-top: 3px; flex-shrink: 0; width: 20px; height: 20px; }
 .merge-exact span { min-width: 0; overflow-wrap: anywhere; }
