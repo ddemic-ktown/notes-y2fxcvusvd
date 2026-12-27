@@ -4341,8 +4341,6 @@ body.dark-mode .inv-card.inv-card-est { background: #3a2c10; border-color: #8a64
 #mac-folder-modal { z-index: 1150; }
 #mac-address { width: 100%; box-sizing: border-box; margin: 8px 0 0; }
 #mac-folder-list .member-item, #mac-unclear .member-item, #mac-auto-list .member-item { cursor: pointer; }
-#mac-unclear .member-item, #mac-auto-list .member-item { flex-direction: column; align-items: flex-start; gap: 2px; }
-#mac-unclear small, #mac-auto-list small { color: var(--ink-soft); overflow-wrap: anywhere; }
 .mac-folder-panel { height: calc(var(--app-vh, 100dvh) - 24px); overflow-y: auto; }
 .file-lightbox img.lb-small { width: 100%; height: 100%; object-fit: contain; }
 .file-lightbox img:not([src]) { visibility: hidden; }
@@ -4380,3 +4378,37 @@ body.mac-job-on .action-toast { bottom: calc(96px + env(safe-area-inset-bottom, 
 .gallery-tile:has(.tile-badge) .gallery-tile-doc .file-icon { font-size: calc(24px * var(--ts, 1)); }
 .mac-auto { margin: 8px 0 12px; }
 .mac-auto summary { cursor: pointer; padding: 10px 0; min-height: 24px; font-weight: 600; font-size: calc(15px * var(--ts, 1)); }
+.mac-match { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: baseline; }
+.mac-match em { font-style: normal; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); }
+.mac-match > span { min-width: 0; overflow-wrap: anywhere; }
+.mac-match small, .mac-match-folder { display: block; }
+.mac-match small, .mac-addr { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); }
+p.mac-addr { margin: -4px 0 10px; }
+p.mac-addr:empty { display: none; }
+span.mac-addr { display: block; margin-bottom: 8px; }
+
+/* Merge customers */
+#merge-groups .mac-keep-title, #merge-recent .mac-keep-title { margin-top: 16px; }
+.merge-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.merge-pair { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); padding: 10px; }
+.merge-open { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.merge-open > span { min-width: 0; }
+.merge-open > span + span { border-left: 1px solid var(--line); padding-left: 12px; }
+.merge-open strong, .merge-open small, .merge-side strong, .merge-side small, .merge-pick strong, .merge-pick small { display: block; overflow-wrap: anywhere; }
+.merge-open small, .merge-side small, .merge-pick small, .merge-done small { color: var(--ink-soft); font-size: calc(13px * var(--ts, 1)); margin-top: 2px; }
+.merge-open strong, .merge-side strong { font-size: calc(15px * var(--ts, 1)); }
+.merge-pair-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.merge-pair-foot em { font-style: normal; font-size: calc(13px * var(--ts, 1)); color: #b45309; }
+body.dark-mode .merge-pair-foot em { color: #fbbf24; }
+.merge-pair-foot button, .merge-done button { flex-shrink: 0; min-height: 40px; }
+.merge-done span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.merge-pick { flex-direction: column; align-items: flex-start; gap: 0; cursor: pointer; }
+.merge-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.merge-side { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; padding: 10px; border: 2px solid var(--line); border-radius: var(--radius); background: var(--bg); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.merge-side[aria-pressed="true"] { border-color: var(--accent); }
+.merge-side em { font-style: normal; font-weight: 600; font-size: calc(13px * var(--ts, 1)); color: var(--ink-soft); min-height: 2.6em; }
+.merge-side[aria-pressed="true"] em { color: var(--accent); }
+.merge-panel #merge-go { margin-top: 12px; }
+.merge-says p { margin: 10px 0 0; font-size: calc(14px * var(--ts, 1)); }
+/* Fills the screen on phones: the words under Merge change with the choice, and nothing above may move. */
+@media (max-width: 600px) { .merge-panel { height: calc(var(--app-vh, 100dvh) - 24px); } }

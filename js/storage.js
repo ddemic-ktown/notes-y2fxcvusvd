@@ -115,7 +115,7 @@ function custJobsCol()   { return collection(db, `orgs/${_orgId}/custJobs`); }
 function billsCol()      { return collection(db, `orgs/${_orgId}/bills`); }   // v2026.12.17-2120
 function busySlotsCol()  { return collection(db, `orgs/${_orgId}/busySlots`); }   // v2026.12.13-2304
 function custAccessDoc(u){ return doc(db, `orgs/${_orgId}/custAccess/${u}`); }
-const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt', 'macFiles'];
+const PRIVATE_SETTING_KEYS = ['customerLinks', 'employeeLinks', 'iifItemApprentice', 'iifItemJourneyman', 'customerHours', 'custJobsBuilt', 'custJobsBuiltV2', 'invRates', 'invStartNumber', 'positions', 'otherLabour', 'iifItems', 'busyBuilt', 'macFiles', 'mergeSkip'];
 let _custBackfill = false;
 let _jobPhonesFor = null;   // customerId -> phones, set by app.js
 let _privLoaded = false;
@@ -1245,11 +1245,158 @@ export const Storage = {
     emit();
   },
 
+  // ---------- Merging customers ----------
+  // Everything filed under `goneId` moves to `keepId`; goneId is then binned with a `merge` record of
+  // exactly what moved, so unmergeCustomer() can put it back for as long as Trash keeps it (30
+  // days). Only the fields that change are written, so a record keeps its dates and hours. The
+  // reads must come from the server: a stale device copy could leave jobs behind. The writes are
+  // not awaited (see saveJob); the first batch holds the record, so it is never missing for a
+  // merge that has begun. fixed: { invoiceId: bill-to lines } for sent and paid invoices. Why: docs/customers.md.
+  ownerOf(id) {   // the live customer an id now stands for
+    if (!id || this.getCustomer(id)) return id;
+    const c = _cache.customers.find(x => !x.deletedAt && Array.isArray(x.mergedFrom) && x.mergedFrom.includes(id));
+    return c ? c.id : id;
+  },
+  mergedIds() { return _cache.customers.filter(c => !c.deletedAt && Array.isArray(c.mergedFrom)).flatMap(c => c.mergedFrom); },
+  listMerges() {
+    return _cache.customers.filter(c => c.deletedAt && c.mergedInto && c.merge)
+      .map(c => ({ id: c.id, into: c.mergedInto, at: c.deletedAt, name: c.merge.name, address: c.merge.address, intoLive: !!this.getCustomer(c.mergedInto) }))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  },
+  async _allOf(customerId) {
+    const got = await Promise.all([notesCol(), jobsCol(), invoicesCol()].map(c => getDocs(query(c, where('customerId', '==', customerId)))));
+    if (got.some(s => s.metadata && s.metadata.fromCache)) { const e = new Error('offline'); e.code = 'app/offline'; throw e; }
+    return got.map(s => s.docs.map(d => ({ ...d.data(), id: d.id })));
+  },
+  // [{ id, patch }] for one collection; patch values of undefined are removed.
+  _patchAll(key, col, list, ops) {
+    const at = new Map(_cache[key].map((x, i) => [x.id, i]));
+    list.forEach(({ id, patch }) => {
+      const i = at.get(id), send = {};
+      Object.entries(patch).forEach(([k, v]) => { send[k] = v === undefined ? deleteField() : v; });
+      if (i !== undefined) {
+        const next = { ..._cache[key][i], ...patch };
+        Object.keys(patch).forEach(k => { if (patch[k] === undefined) delete next[k]; });
+        _cache[key][i] = next;
+      }
+      ops.push(tracked(updateDoc(doc(col, id), send)));
+    });
+  },
+  // persistSettings merges maps, which can add or change an entry but never remove one.
+  // This writes one entry whole; no value removes it.
+  _setSettingKey(key, id, ops, value) { ops.push(tracked(updateDoc(privateSettingsDoc(), { [`${key}.${id}`]: value || deleteField() }))); },
+  // A linked account's copies follow the jobs and invoices to whoever they are filed under now.
+  _restampCustomer(jobs, invoices, ops) {
+    jobs.forEach(({ was, now }) => syncCustJob(now.id, now, was));
+    invoices.filter(i => i.custCopy).forEach(i => ops.push(tracked(updateDoc(doc(custInvoicesCol(), i.id), { customerUids: this.customerUidsFor(i.customerId) }))));
+  },
+  async mergeCustomers(keepId, goneId, { fixed = {}, unsent = [], name = '', address = '' } = {}) {
+    if (_role !== 'admin' || keepId === goneId) return { ok: false };
+    const links = { ...(_cache.settings.customerLinks || {}) };
+    if (links[keepId] && links[goneId] && links[keepId] !== links[goneId]) return { ok: false, code: 'accounts' };
+    const moveLink = !links[keepId] && links[goneId];
+    const [notes, jobs, invoices] = await this._allOf(goneId);
+    const [, keepJobs, keepInvs] = moveLink ? await this._allOf(keepId) : [[], [], []];
+    const keep = this.getCustomer(keepId), gone = this.getCustomer(goneId);
+    if (!keep || !gone) return { ok: false };
+    const now = nowIso(), keepName = this.getCustomerNameSnapshot(keepId), ops = [];
+    const phones = _jobPhonesFor ? _jobPhonesFor(keepId) : [], gonePhones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
+    const hours = { ...(_cache.settings.customerHours || {}) }, h0 = hours[keepId] || null, hg = hours[goneId] || null;
+    // The account's own "can see hours" goes with it; the job started is the earlier of the two.
+    const h1 = { ...(h0 || {}), ...(moveLink || !h0 ? hg || {} : {}) };
+    const started = [h0 && h0.started, hg && hg.started].filter(Boolean).sort()[0];
+    if (started) h1.started = started;
+    const from = Array.isArray(gone.mergedFrom) ? gone.mergedFrom : [];
+    const merge = {
+      name, address, by: _userEmail || '',
+      // null = the record had no such field, so an undo takes it away again
+      notes: notes.map(n => ({ id: n.id, cn: n.customerName === undefined ? null : n.customerName, ...(n.isDefault ? { main: true } : {}) })),
+      jobs: jobs.map(j => ({ id: j.id, ...(j.customerName !== name ? { cn: j.customerName === undefined ? null : j.customerName } : {}), ...(canon(j.customerPhones) !== canon(gonePhones) ? { ph: j.customerPhones === undefined ? null : j.customerPhones } : {}) })),
+      invoices: invoices.map(i => ({ id: i.id, cn: i.customerName === undefined ? null : i.customerName })),
+      from, link: moveLink || '', hoursWas: h0, hoursNow: canon(h1) === canon(h0 || {}) ? null : h1,
+    };
+    const goneNext = { ...gone, deletedAt: now, mergedInto: keepId, merge };
+    const keepNext = { ...keep, mergedFrom: [...new Set([...(keep.mergedFrom || []), goneId, ...from])] };
+    const b = writeBatch(db);
+    b.set(doc(customersCol(), goneId), stripId(goneNext));
+    b.set(doc(customersCol(), keepId), stripId(keepNext));
+    _cache.customers = _cache.customers.map(c => (c.id === goneId ? goneNext : c.id === keepId ? keepNext : c));
+    ops.push(tracked(b.commit()));
+    this._patchAll('notes', notesCol(), notes.map(n => ({ id: n.id, patch: { customerId: keepId, customerName: keepName, isDefault: false } })), ops);
+    if (moveLink) { links[keepId] = links[goneId]; delete links[goneId]; _cache.settings = { ..._cache.settings, customerLinks: links }; }
+    if (merge.hoursNow) _cache.settings = { ..._cache.settings, customerHours: { ...hours, [keepId]: h1 } };
+    if (moveLink || merge.hoursNow) persistSettings('mergeCustomers');
+    if (moveLink) this._setSettingKey('customerLinks', goneId, ops);
+    const uids = this.customerUidsFor(keepId);
+    const jobPatch = { customerId: keepId, customerName: keepName, customerPhones: phones, customerUids: uids };
+    this._patchAll('jobs', jobsCol(), jobs.map(j => ({ id: j.id, patch: jobPatch })), ops);
+    if (moveLink) this._patchAll('jobs', jobsCol(), keepJobs.map(j => ({ id: j.id, patch: { customerUids: uids } })), ops);
+    const editable = new Set(unsent);
+    const invPatch = (i) => ({ customerId: keepId, ...(editable.has(i.id) ? { customerName: keepName } : {}), ...(fixed[i.id] ? { billToFixed: fixed[i.id] } : {}) });
+    this._patchAll('invoices', invoicesCol(), invoices.map(i => ({ id: i.id, patch: invPatch(i) })), ops);
+    this._restampCustomer([...jobs.map(j => ({ was: j, now: { ...j, ...jobPatch } })), ...keepJobs.map(j => ({ was: j, now: { ...j, customerUids: uids } }))],
+      [...invoices.map(i => ({ ...i, customerId: keepId })), ...keepInvs], ops);
+    if (moveLink) this.syncCustAccess({}, keepId);
+    emit();
+    return { ok: true, notes: notes.length, jobs: jobs.length, invoices: invoices.length, failed: Promise.allSettled(ops).then(r => r.filter(x => x.status === 'rejected').length) };
+  },
+  // Puts back exactly what the merge moved, unless it has been filed elsewhere or deleted since.
+  // Anything added after the merge stays with the customer that was kept.
+  async unmergeCustomer(goneId) {
+    const gone = _cache.customers.find(c => c.id === goneId);
+    if (_role !== 'admin' || !gone || !gone.merge) return { ok: false };
+    const keepId = gone.mergedInto, m = gone.merge, keep = this.getCustomer(keepId);
+    if (!keep) return { ok: false, code: 'chain' };
+    const [notes, jobs, invoices] = await this._allOf(keepId);
+    const orNone = (v) => (v === null ? undefined : v);
+    const ops = [], back = (list, recs) => { const have = new Map(list.map(x => [x.id, x])); return recs.filter(r => have.has(r.id)).map(r => ({ r, was: have.get(r.id) })); };
+    const { deletedAt: _d, mergedInto: _i, merge: _m, ...goneNext } = gone;
+    const drop = new Set([goneId, ...(m.from || [])]);
+    const keepNext = { ...keep, mergedFrom: (keep.mergedFrom || []).filter(x => !drop.has(x)) };
+    if (!keepNext.mergedFrom.length) delete keepNext.mergedFrom;
+    const b = writeBatch(db);
+    b.set(doc(customersCol(), goneId), stripId(goneNext));
+    b.set(doc(customersCol(), keepId), stripId(keepNext));
+    _cache.customers = _cache.customers.map(c => (c.id === goneId ? goneNext : c.id === keepId ? keepNext : c));
+    ops.push(tracked(b.commit()));
+    this._patchAll('notes', notesCol(), back(notes, m.notes).map(({ r, was }) => ({ id: r.id, patch: {
+      customerId: goneId, customerName: orNone(r.cn), isDefault: !!r.main, ...(r.main && was.deletedAt ? { deletedAt: undefined, trashedWith: undefined } : {}) } })), ops);
+    const links = { ...(_cache.settings.customerLinks || {}) }, hours = { ...(_cache.settings.customerHours || {}) };
+    const moveLink = !!m.link && links[keepId] === m.link;
+    if (moveLink) { delete links[keepId]; links[goneId] = m.link; _cache.settings = { ..._cache.settings, customerLinks: links }; }
+    const hoursBack = !!m.hoursNow && canon(hours[keepId]) === canon(m.hoursNow);
+    if (hoursBack) { if (m.hoursWas) hours[keepId] = m.hoursWas; else delete hours[keepId]; _cache.settings = { ..._cache.settings, customerHours: hours }; }
+    if (moveLink || hoursBack) persistSettings('unmergeCustomer');
+    if (moveLink) this._setSettingKey('customerLinks', keepId, ops);
+    if (hoursBack) this._setSettingKey('customerHours', keepId, ops, m.hoursWas);
+    const uids = this.customerUidsFor(goneId), keepUids = this.customerUidsFor(keepId);
+    const phones = _jobPhonesFor ? _jobPhonesFor(goneId) : [];
+    const jb = back(jobs, m.jobs).map(({ r, was }) => ({ was, patch: { customerId: goneId, customerName: r.cn !== undefined ? orNone(r.cn) : m.name, customerPhones: r.ph !== undefined ? orNone(r.ph) : phones, customerUids: uids } }));
+    this._patchAll('jobs', jobsCol(), jb.map(x => ({ id: x.was.id, patch: x.patch })), ops);
+    const moved = new Set(jb.map(x => x.was.id)), rest = moveLink ? jobs.filter(j => !moved.has(j.id)) : [];
+    this._patchAll('jobs', jobsCol(), rest.map(j => ({ id: j.id, patch: { customerUids: keepUids } })), ops);
+    const ib = back(invoices, m.invoices);
+    this._patchAll('invoices', invoicesCol(), ib.map(({ r, was }) => ({ id: r.id, patch: { customerId: goneId, customerName: orNone(r.cn), ...(was.billToFixed ? { billToFixed: undefined } : {}) } })), ops);
+    const ids = new Set(ib.map(x => x.r.id));
+    this._restampCustomer([...jb.map(x => ({ was: x.was, now: { ...x.was, ...x.patch } })), ...rest.map(j => ({ was: j, now: { ...j, customerUids: keepUids } }))],
+      invoices.map(i => (ids.has(i.id) ? { ...i, customerId: goneId } : i)), ops);
+    if (moveLink) this.syncCustAccess({}, goneId);
+    emit();
+    return { ok: true, into: keepId, folderGiven: !!m.folderGiven, failed: Promise.allSettled(ops).then(r => r.filter(x => x.status === 'rejected').length) };
+  },
+  // The kept customer had no Mac mini folder and took this one's, so an undo takes it away again.
+  noteMergeFolder(goneId) {
+    const i = _cache.customers.findIndex(c => c.id === goneId && c.merge);
+    if (i === -1 || _role !== 'admin') return;
+    _cache.customers[i] = { ..._cache.customers[i], merge: { ..._cache.customers[i].merge, folderGiven: true } };
+    tracked(updateDoc(doc(customersCol(), goneId), { 'merge.folderGiven': true })).catch(err => console.warn('noteMergeFolder', err));
+  },
+
   // ---------- Trash ----------
   TRASH_DAYS: 30,
   listTrash() {
     const notes = _cache.notes.filter(n => n.deletedAt);
-    const customers = _cache.customers.filter(c => c.deletedAt);
+    const customers = _cache.customers.filter(c => c.deletedAt && !c.mergedInto);   // merged ones: Settings › Merge customers
     // A customer and the notes deleted with them show as ONE entry
     const grouped = customers.map(c => ({
       kind: 'customer', id: c.id, deletedAt: c.deletedAt,
@@ -1581,12 +1728,13 @@ export const Storage = {
       if (added.length) { _cache.jobs = _cache.jobs.concat(added); emit(); }
     } catch (err) { console.warn('fetchCustomerJobs', err); }
   },
-  // Every job's customer and address, any age, for matching Mac mini folders. One read of all the
+  // Every job's customer and address, any age, for matching Mac mini folders and counting jobs in
+  // Merge customers. One read of all the
   // jobs, so app.js asks once per session, on a button; nothing goes into the cache.
   async allJobAddresses() {
     if (!_orgId || _role !== 'admin') return [];
     const snap = await getDocs(jobsCol());
-    return snap.docs.map(d => d.data()).filter(j => !j.deletedAt && j.customerId && j.address).map(j => ({ customerId: j.customerId, address: j.address }));
+    return snap.docs.map(d => d.data()).filter(j => !j.deletedAt && j.customerId).map(j => ({ customerId: j.customerId, address: j.address || '' }));
   },
   listJobs() {
     const live = _cache.jobs.filter(j => !j.deletedAt).map(empMerged);   // employees' hours count (v2026.12.19-1046)
@@ -2117,8 +2265,11 @@ export const Storage = {
     const now = nowIso();
     const arr = (x) => Array.isArray(x) ? x : [];
     const customers = [], notes = [];
-    arr(data.customers).forEach(c => {
-      if (!c || !c.id) return;
+    // A customer merged into another since the backup stays merged; what is missing goes to the one kept.
+    const gone = new Set(this.mergedIds()), to = (id) => (gone.has(id) ? this.ownerOf(id) : id);
+    arr(data.customers).forEach(c0 => {
+      if (!c0 || !c0.id) return;
+      const c = gone.has(c0.id) ? { ...c0, id: to(c0.id), name: this.getCustomerNameSnapshot(to(c0.id)), notes: arr(c0.notes).map(n => ({ ...n, isDefault: false })) } : c0;
       const custNotes = arr(c.notes).filter(n => n && n.id);
       if (!haveCust.has(c.id)) {
         const def = custNotes.find(n => n.isDefault) || {};
@@ -2144,7 +2295,8 @@ export const Storage = {
     const priceItems = arr(pt.items).filter(i => i && i.id && !haveItems.has(i.id))
       .map(i => ({ id: i.id, name: String(i.name || ''), order: Number.isFinite(i.order) ? i.order : 0,
         cells: i.cells || {}, created: i.created || now, updated: now }));
-    const jobs = arr(data.jobs).filter(j => j && j.id && !haveJobs.has(j.id));
+    const jobs = arr(data.jobs).filter(j => j && j.id && !haveJobs.has(j.id))
+      .map(j => (gone.has(j.customerId) ? { ...j, customerId: to(j.customerId), customerName: this.getCustomerNameSnapshot(to(j.customerId)) } : j));
     const timelogs = arr(data.timelogs).filter(t => t && t.id && !haveLogs.has(t.id));
     return { customers, notes, vendors, priceItems, jobs, timelogs };
   },

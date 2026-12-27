@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.27-0325', 'Merge customers in Settings: finds customers entered twice (same or similar name, or same address), moves everything to the one you keep, undo for 30 days; Mac mini folder lists label the customer and the folder, with addresses'],
   ['v2026.12.27-0305', 'Mac mini files: folders match customers by first name and street too, from their note and their jobs; one bubble undoes a batch; Settings lists the automatic matches to look over'],
   ['v2026.12.27-0257', 'Mac mini files: what you look at is kept on the device and opens without the Mac; Keep this folder on the phone; files over 100 MB ask first on mobile data; limit, kept folders and Clear kept files in Settings'],
   ['v2026.12.27-0212', 'Mac mini files (the founder’s own company only): customers’ folders on the Mac mini show under their Files, new files are saved there at full quality and wait on the phone when it can’t be reached; the Files screen has the round + and a ⋯ menu'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.10-2015', 'Security: new passwords need 10 characters, price CSV exports are safe to open in Excel, clearer message when an email is already invited elsewhere'],
   ['v2026.11.10-2012', 'Security: removing a member also clears any leftover invite for their email'],
   ['v2026.11.10-2008', 'Security: record ids are cleaned before they are written into the page, and the page now has a content security policy'],
-  ['v2026.11.09-1731', 'Calendar moves its today circle to the new day after midnight or when the phone wakes, without leaving the screen'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -8281,6 +8281,7 @@ function showSettings() {
   renderInvLookSettings();
   renderInvRateSettings();   // v2026.12.07-0437
   { const r = document.getElementById('tidy-addr-row'); if (r) r.hidden = !isAdminRole(); }   // v2026.12.12-1921
+  renderMergeSettings();
   renderMacSettings();
   settingsView.classList.add('active');
   if (!handlingPopstate) history.pushState({ screen: 'settings' }, '');
@@ -11015,6 +11016,7 @@ function invOpenPaste() {
 // invoice" is ticked.
 const invMoney2 = (n) => invRound(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function invBillTo(d) {
+  if (invLocked(d) && Array.isArray(d.billToFixed)) return d.billToFixed.slice();   // sent before its customer was merged into another
   const out = [];
   if (d.customerId) {
     out.push(customerCrumbLabel(d.customerId));
@@ -16593,6 +16595,280 @@ function fmtFileSize(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
+// ---------- MERGE CUSTOMERS ----------
+// Settings › Merge customers (admins, any company). Finds likely duplicates, shows two side by side,
+// and moves everything to the one kept (Storage.mergeCustomers), with undo for 30 days.
+// Why it works this way: docs/customers.md.
+const mergeRow = document.getElementById('merge-row');
+const mergeGroups = document.getElementById('merge-groups');
+const mergeRecent = document.getElementById('merge-recent');
+const mergeStatus = document.getElementById('merge-status');
+const mergeModal = document.getElementById('merge-modal');
+const mergePickModal = document.getElementById('merge-pick-modal');
+let mergePair = null;    // { a, b, keep } in the side by side
+let mergeBusy = false;
+const MERGE_TYPES = { street: 'st', road: 'rd', avenue: 'ave', av: 'ave', drive: 'dr', lane: 'ln', court: 'ct', crt: 'ct', place: 'pl', crescent: 'cres', cr: 'cres',
+  boulevard: 'blvd', highway: 'hwy', trail: 'trl', tr: 'trl', terrace: 'terr', circle: 'cir', parkway: 'pkwy', square: 'sq', point: 'pt', heights: 'hts',
+  common: 'cmn', gardens: 'gdns', north: 'n', south: 's', east: 'e', west: 'w', mount: 'mt' };
+// { key, city } of an address: "12 - 345 Main Street, Kelowna" and "#12-345 main st." agree. The unit counts.
+function mergeAddrKey(full) {
+  const st = tidyStreet(full);
+  if (!st) return null;
+  const name = normaliseName(st.name).split(' ').map(w => MERGE_TYPES[w] || w).join(' ');
+  return { key: `${st.unit}|${st.number}|${name}`, city: normaliseName(tidyCityParts(st.rest).city) };
+}
+const mergeCity = (x, y) => !x || !y || x === y;
+function mergeCount(n, one) { return `${n} ${one}${n === 1 ? '' : 's'}`; }
+// Everything the lists and the side by side say about each customer.
+function mergeCustomers() {
+  const notes = new Map(), invs = new Map(), jobs = new Map(), add = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  Storage.listAllNotes().forEach(n => { if (n.customerId && !n.isDefault) add(notes, n.customerId); });
+  Storage.listInvoices().forEach(i => { if (i.customerId) add(invs, i.customerId); });
+  (allJobsLite || Storage.listJobs()).forEach(j => { if (j.customerId) add(jobs, Storage.ownerOf(j.customerId)); });
+  const links = Storage.getSettings().customerLinks || {}, members = new Map(Storage.listMembers().map(m => [m.uid, m.email || m.name || 'an account']));
+  const mac = macOn();
+  return Storage.listCustomers().map(c => {
+    const def = Storage.getDefaultNoteForCustomer(c.id), info = parseContactInfo(def ? def.body : '');
+    const name = splitTitleAndBody(def ? def.body : '').title.trim();
+    return { id: c.id, name, plain: normaliseName(name), addrs: info.addresses.map(x => x.full), keys: info.addresses.map(x => mergeAddrKey(x.full)).filter(Boolean),
+      phones: info.phones.map(p => p.display), notes: notes.get(c.id) || 0, jobs: jobs.get(c.id) || 0, invoices: invs.get(c.id) || 0,
+      uid: links[c.id] || '', account: links[c.id] ? (members.get(links[c.id]) || 'an account') : '', folder: mac ? macFolderFor(c.id) : '', created: c.created || '' };
+  });
+}
+const mergeWeight = (c) => c.jobs + c.notes + c.invoices;
+const mergeFirst = (a, b) => mergeWeight(b) - mergeWeight(a) || b.addrs.length - a.addrs.length || String(a.created).localeCompare(String(b.created));
+const mergeSkipKey = (a, b) => [a, b].sort().join('|');
+function mergeSameAddr(a, b) { return a.keys.some(x => b.keys.some(y => x.key === y.key && mergeCity(x.city, y.city))); }
+// The three groups. A pair shows once, in the first group it fits; of three or more alike, each is
+// paired with the one that has the most.
+function mergeFind(all) {
+  const skip = new Set(Storage.getSettings().mergeSkip || []), seen = new Set(), groups = { same: [], close: [], address: [] };
+  const put = (g, a, b) => {
+    const k = mergeSkipKey(a.id, b.id);
+    if (seen.has(k) || skip.has(k)) return false;
+    seen.add(k);
+    groups[g].push([a, b].sort(mergeFirst));
+    return true;
+  };
+  const sets = (keyOf, g, fits) => {
+    const m = new Map();
+    all.forEach(c => keyOf(c).forEach(k => { if (k) m.set(k, [...(m.get(k) || []), c]); }));
+    m.forEach(list => {
+      if (list.length < 2) return;
+      list.sort(mergeFirst);
+      for (let i = 1; i < list.length; i++) for (let j = 0; j < i; j++) if (fits(list[j], list[i]) && put(g, list[j], list[i])) break;
+    });
+  };
+  sets(c => [c.plain], 'same', () => true);
+  // Very similar: a slip or two of spelling, or the same words the other way round. A number that differs is not a slip.
+  const named = all.filter(c => c.plain.length >= 5).map(c => ({ c, turned: c.plain.split(' ').sort().join(' '), letters: c.plain.replace(/\d+/g, '#') })).sort((x, y) => x.c.plain.length - y.c.plain.length);
+  for (let i = 0; i < named.length; i++) for (let j = i + 1; j < named.length; j++) {
+    const x = named[i], y = named[j];
+    if (y.c.plain.length - x.c.plain.length > 2) break;
+    if (x.c.plain === y.c.plain) continue;
+    if (x.turned === y.turned || (x.letters !== y.letters && editDistanceWithin(x.c.plain, y.c.plain, x.c.plain.length >= 8 ? 2 : 1))) put('close', x.c, y.c);
+  }
+  sets(c => [...new Set(c.keys.map(k => k.key))], 'address', mergeSameAddr);
+  Object.values(groups).forEach(g => g.sort((p, q) => p[0].name.localeCompare(q[0].name)));
+  return groups;
+}
+function mergeSideHtml(c) {
+  return `<strong>${escapeHtml(c.name || 'Unnamed customer')}</strong>
+    <small>${escapeHtml(c.addrs.join(' · ') || 'No address')}</small>
+    <small>${escapeHtml(c.phones.join(', ') || 'No phone')}</small>
+    <small>${mergeCount(c.notes, 'note')} · ${mergeCount(c.jobs, 'job')} · ${mergeCount(c.invoices, 'invoice')}</small>`;
+}
+function renderMergeGroups() {
+  const groups = mergeFind(mergeCustomers());
+  const n = groups.same.length + groups.close.length + groups.address.length;
+  mergeStatus.textContent = n ? `${mergeCount(n, 'pair')} to look at.` : 'No likely duplicates.';
+  const pairHtml = (g) => ([a, b]) => `<li class="merge-pair" data-a="${escapeHtml(a.id)}" data-b="${escapeHtml(b.id)}">
+      <button type="button" class="merge-open"><span>${mergeSideHtml(a)}</span><span>${mergeSideHtml(b)}</span></button>
+      <div class="merge-pair-foot"><em>${g !== 'address' && a.keys.length && b.keys.length && !mergeSameAddr(a, b) ? 'Different addresses: maybe two customers' : ''}</em>
+      <button type="button" class="secondary merge-skip">Not the same</button></div></li>`;
+  const part = (g, title, hint) => (groups[g].length ? `<h4 class="mac-keep-title">${title} (${groups[g].length})</h4>${hint ? `<p class="muted setting-hint">${hint}</p>` : ''}<ul class="merge-list">${groups[g].map(pairHtml(g)).join('')}</ul>` : '');
+  mergeGroups.innerHTML = part('same', 'Same name', '') + part('close', 'Very similar names', '')
+    + part('address', 'Same address, different names', 'Could be one customer entered twice, but also a couple, a new owner or a tenant.');
+}
+function renderMergeRecent() {
+  const list = Storage.listMerges();
+  const byId = new Map(list.map(m => [m.id, m]));
+  mergeRecent.innerHTML = list.length ? `<h4 class="mac-keep-title">Recent merges</h4><ul class="members-list">${list.map(m => {
+    const left = Math.max(0, Storage.TRASH_DAYS - Math.floor((Date.now() - new Date(m.at).getTime()) / 86400000));
+    const into = m.intoLive ? customerCrumbLabel(m.into) : (byId.get(m.into) || {}).name || 'a deleted customer';
+    const mine = macOn() ? macFolderFor(m.id) : '', theirs = mine ? macFolderFor(m.into) : '';
+    return `<li class="member-item merge-done"><span><strong>${escapeHtml(m.name || 'Unnamed customer')}</strong>${m.address ? `<br><small>${escapeHtml(m.address)}</small>` : ''}
+      <br><small>Merged into ${escapeHtml(into)} · ${mergeCount(left, 'day')} left to undo</small>${mine && mine !== theirs ? `<br><small>Its Mac mini folder: 📁 ${escapeHtml(mine)}</small>` : ''}
+      ${m.intoLive ? '' : `<br><small>${byId.has(m.into) ? `Undo the merge of ${escapeHtml(into)} first.` : `Bring ${escapeHtml(into)} back from Trash first.`}</small>`}</span>
+      <button type="button" class="secondary" data-undo="${escapeHtml(m.id)}"${m.intoLive ? '' : ' disabled'}>Undo merge</button></li>`;
+  }).join('')}</ul>` : '';
+}
+function renderMergeSettings() {
+  if (!mergeRow) return;
+  mergeRow.hidden = !isAdminRole();
+  if (mergeRow.hidden) return;
+  mergeGroups.innerHTML = '';
+  mergeStatus.textContent = '';
+  renderMergeRecent();
+}
+async function loadAllJobsLite() {
+  if (!allJobsLite) allJobsLite = await Storage.allJobAddresses().catch(() => null);
+}
+const mergeOffline = 'Merging needs an internet connection. Nothing was changed.';
+
+async function openMergePair(aId, bId, keep) {
+  await loadAllJobsLite();   // the suggestion goes by how much each has, old jobs included
+  const all = mergeCustomers(), a = all.find(c => c.id === aId), b = all.find(c => c.id === bId);
+  if (!a || !b) return;
+  mergePair = { a, b, keep: keep || [a, b].sort(mergeFirst)[0].id };
+  drawMergePair();
+  mergeModal.hidden = false;
+}
+function drawMergePair() {
+  const { a, b, keep } = mergePair, k = keep === a.id ? a : b, g = keep === a.id ? b : a;
+  document.getElementById('merge-sides').innerHTML = [a, b].map(c => `<button type="button" class="merge-side" data-keep="${escapeHtml(c.id)}" aria-pressed="${c.id === keep}">
+      <em>${c.id === keep ? '✓ Keep' : 'Merge into the other'}</em>${mergeSideHtml(c)}
+      ${c.account ? `<small>Account: ${escapeHtml(c.account)}</small>` : ''}${c.folder ? `<small>📁 ${escapeHtml(c.folder)}</small>` : ''}</button>`).join('');
+  const blocked = a.uid && b.uid && a.uid !== b.uid;
+  const says = [];
+  if (blocked) says.push('Both have their own app account, and a customer can only have one. Unlink one first, under Customer accounts in Settings.');
+  else {
+    says.push(`${mergeCount(g.notes, 'note')}, ${mergeCount(g.jobs, 'job')} and ${mergeCount(g.invoices, 'invoice')} move to ${k.name || 'the one you keep'}. The other’s details become a note there. Sent and paid invoices keep the name and address on them.`);
+    if (a.keys.length && b.keys.length && !mergeSameAddr(a, b)) says.push('The addresses are different. Check that this is one customer.');
+    if (a.account || b.account) says.push(`${a.account || b.account} will see the jobs of both.`);
+    if (a.folder && b.folder && a.folder !== b.folder) says.push(`Two Mac mini folders: files show from 📁 ${k.folder}. 📁 ${g.folder} stays on the Mac as it is.`);
+  }
+  document.getElementById('merge-says').innerHTML = says.map(t => `<p>${escapeHtml(t)}</p>`).join('');
+  document.getElementById('merge-go').disabled = blocked || mergeBusy;
+}
+function mergeFailed(p, what) {
+  p.then(n => { if (n) showEditorToast(`${mergeCount(n, 'change')} from ${what} couldn’t be saved. Check your access and try again.`); });
+}
+// Local things that name a customer: files on this device, the calendar filter, the Mac's folder.
+async function followMergedFiles() {
+  const n = await LocalFiles.follow(id => Storage.ownerOf(id)).catch(() => 0);
+  if (n && activeCustomerId) renderCustomerFiles(activeCustomerId);
+}
+let mergedSig = null;
+Storage.onChange(() => {   // merged or undone here or on another device
+  if (!Storage.isReady() || !isAdminRole()) return;
+  const sig = Storage.mergedIds().sort().join(',');
+  if (sig === mergedSig) return;
+  mergedSig = sig;
+  followMergedFiles();
+  const f = calFilter.custs.map(id => Storage.ownerOf(id));
+  if (f.join() !== calFilter.custs.join()) calFilter.custs = [...new Set(f)];
+});
+async function doMerge() {
+  if (!mergePair || mergeBusy) return;
+  const { a, b, keep } = mergePair, k = keep === a.id ? a : b, g = keep === a.id ? b : a;
+  mergeBusy = true;
+  document.getElementById('merge-go').disabled = true;
+  document.getElementById('merge-go').textContent = 'Merging…';
+  try {
+    const invs = Storage.listInvoices().filter(i => i.customerId === g.id), fixed = {};
+    invs.filter(i => invLocked(i)).forEach(i => { fixed[i.id] = invBillTo(i); });
+    const r = await Storage.mergeCustomers(k.id, g.id, { fixed, unsent: invs.filter(i => !invLocked(i)).map(i => i.id), name: g.name, address: g.addrs[0] || '' });
+    if (!r.ok) { showEditorToast(r.code === 'accounts' ? 'Both have their own app account. Unlink one first.' : 'One of them has changed. Close this and look again.'); return; }
+    mergeFailed(r.failed, 'the merge');
+    mergeModal.hidden = true;
+    const li = [...mergeGroups.querySelectorAll('.merge-pair')].filter(x => x.dataset.a === g.id || x.dataset.b === g.id);
+    li.forEach(x => { x.style.visibility = 'hidden'; });   // its place stays, so the next pair doesn't slide under the finger
+    renderMergeRecent();
+    showActionToast(`Merged into ${k.name || 'the other customer'} — tap to undo`, () => undoMerge(g.id), 10000);
+    if (macOn()) macLoad().then(() => { renderMacUnclear(); renderMergeRecent(); }).catch(() => {});
+  } catch (e) {
+    showEditorToast(e && (e.code === 'app/offline' || e.code === 'unavailable') ? mergeOffline : 'That didn’t work. Nothing was changed.');
+    console.warn('merge', e);
+  } finally {
+    mergeBusy = false;
+    document.getElementById('merge-go').disabled = false;
+    document.getElementById('merge-go').textContent = 'Merge';
+  }
+}
+async function undoMerge(goneId) {
+  if (mergeBusy) return;
+  mergeBusy = true;
+  try {
+    const r = await Storage.unmergeCustomer(goneId);
+    if (!r.ok) { showEditorToast(r.code === 'chain' ? 'The customer it went into is gone too. Bring that one back first.' : 'This merge can’t be undone any more.'); return; }
+    mergeFailed(r.failed, 'the undo');
+    if (r.folderGiven && macOn()) (async () => {   // the folder it lent goes back too
+      const d = await MacFiles.folders();
+      if (d.matches[r.into] && d.matches[r.into] === d.matches[goneId]) await MacFiles.setMatches({ [r.into]: null });
+      await macLoad();
+      renderMacUnclear();
+    })().catch(() => {});
+    showEditorToast(`${customerCrumbLabel(goneId)} is separate again`);
+    mergeRecent.querySelectorAll('li').forEach(li => { if (li.querySelector(`[data-undo="${goneId}"]`)) li.style.visibility = 'hidden'; });
+    if (mergeGroups.innerHTML) [...mergeGroups.querySelectorAll('.merge-pair')].filter(x => x.dataset.a === goneId || x.dataset.b === goneId).forEach(x => { x.style.visibility = ''; });
+  } catch (e) {
+    showEditorToast(e && (e.code === 'app/offline' || e.code === 'unavailable') ? 'Undoing a merge needs an internet connection. Nothing was changed.' : 'That didn’t work. Nothing was changed.');
+    console.warn('unmerge', e);
+  } finally { mergeBusy = false; }
+}
+if (mergeRow) {
+  document.getElementById('merge-find').addEventListener('click', async () => {
+    mergeStatus.textContent = 'Looking…';
+    await loadAllJobsLite();
+    renderMergeGroups();
+    renderMergeRecent();
+  });
+  mergeGroups.addEventListener('click', (e) => {
+    const li = e.target.closest('.merge-pair');
+    if (!li) return;
+    if (e.target.closest('.merge-open')) { openMergePair(li.dataset.a, li.dataset.b); return; }
+    if (!e.target.closest('.merge-skip')) return;
+    const key = mergeSkipKey(li.dataset.a, li.dataset.b), was = Storage.getSettings().mergeSkip || [];
+    Storage.setSetting('mergeSkip', [...was.filter(x => x !== key), key]);
+    li.style.visibility = 'hidden';
+    showActionToast('Marked as two customers — tap to undo', () => {
+      Storage.setSetting('mergeSkip', (Storage.getSettings().mergeSkip || []).filter(x => x !== key));
+      li.style.visibility = '';
+    });
+  });
+  mergeRecent.addEventListener('click', (e) => { const b = e.target.closest('[data-undo]'); if (b) undoMerge(b.dataset.undo); });
+  document.getElementById('merge-sides').addEventListener('click', (e) => { const b = e.target.closest('[data-keep]'); if (b && !mergeBusy) { mergePair.keep = b.dataset.keep; drawMergePair(); } });
+  document.getElementById('merge-go').addEventListener('click', doMerge);
+  const closeOn = (m, id) => { document.getElementById(id).addEventListener('click', () => { m.hidden = true; }); m.addEventListener('click', (e) => { if (e.target === m) m.hidden = true; }); };
+  closeOn(mergeModal, 'merge-close');
+  closeOn(mergePickModal, 'merge-pick-close');
+  // Pick any two: the first stays in the list with a ✓, the second opens the side by side.
+  let first = '', all = [];
+  const search = document.getElementById('merge-pick-search'), list = document.getElementById('merge-pick-list');
+  const draw = () => {
+    const q = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list.innerHTML = all.filter(c => q.every(w => `${c.name} ${c.addrs.join(' ')}`.toLowerCase().includes(w))).slice(0, 100)
+      .map(c => `<li class="member-item merge-pick" role="button" tabindex="0" data-id="${escapeHtml(c.id)}"><strong>${c.id === first ? '✓ ' : ''}${escapeHtml(c.name || 'Unnamed customer')}</strong><small>${escapeHtml(c.addrs[0] || 'No address')}</small></li>`).join('')
+      || '<li class="member-item">No customers found.</li>';
+  };
+  document.getElementById('merge-pick').addEventListener('click', async () => {
+    first = ''; search.value = '';
+    all = mergeCustomers().sort((a, b) => a.name.localeCompare(b.name));
+    document.getElementById('merge-pick-title').textContent = 'Pick the first customer';
+    draw();
+    mergePickModal.hidden = false;
+    loadAllJobsLite();   // the side by side shows how many jobs each has
+  });
+  search.addEventListener('input', draw);
+  const pick = (e) => {
+    const li = e.target.closest('[data-id]');
+    if (!li) return;
+    if (!first || li.dataset.id === first) {
+      first = first ? '' : li.dataset.id;
+      document.getElementById('merge-pick-title').textContent = first ? 'Now pick the other one' : 'Pick the first customer';
+      const top = list.parentElement.scrollTop;
+      draw();
+      list.parentElement.scrollTop = top;
+      return;
+    }
+    mergePickModal.hidden = true;
+    openMergePair(first, li.dataset.id);
+  };
+  list.addEventListener('click', pick);
+  list.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(e); });
+}
+
 // ---------- Mac mini files ----------
 // Settings › Mac mini files (founder account only, settings/private). While it is on, a
 // customer's Files screen shows their folder on the Mac, and new files go there: each is kept
@@ -16622,10 +16898,10 @@ function macWhy(e) {
   if (!c || c === 'offline') return 'Can’t reach the Mac mini.';
   return 'The Mac mini couldn’t do that.';
 }
-let macJobAddr = null;   // every job's address, read once a session by the Settings button; else what's loaded
+let allJobsLite = null;   // every job's customer and address, read once a session by a Settings button; else what's loaded
 function macJobStreets() {
   const by = new Map();
-  (macJobAddr || Storage.listJobs()).forEach(j => { if (j.customerId && j.address) { if (!by.has(j.customerId)) by.set(j.customerId, new Set()); by.get(j.customerId).add(String(j.address).replace(/\s*\n\s*/g, ', ')); } });
+  (allJobsLite || Storage.listJobs()).forEach(j => { if (j.customerId && j.address) { const id = Storage.ownerOf(j.customerId); if (!by.has(id)) by.set(id, new Set()); by.get(id).add(String(j.address).replace(/\s*\n\s*/g, ', ')); } });
   return by;
 }
 // A customer as the folder matching sees them: name, first lines, and the streets in their main
@@ -16640,7 +16916,7 @@ function macCustomer(id, jobs = macJobStreets()) {
     seen.add(`${st.number} ${st.name}`.toLowerCase());
     streets.push({ number: st.number, name: st.name });
   });
-  return { id, name: title.trim(), address: body.split('\n').slice(0, 3).join(' '), streets };
+  return { id, name: title.trim(), address: body.split('\n').slice(0, 3).join(' '), streets, full: addressCandidates(id).join(' · ') };
 }
 function macCustomers() {
   const jobs = macJobStreets();
@@ -16648,6 +16924,12 @@ function macCustomers() {
 }
 async function macLoad() {
   const d = await MacFiles.folders();
+  // A kept customer with no folder of its own takes the one of a customer merged into it.
+  for (const m of Storage.listMerges()) {
+    if (!m.intoLive || !d.matches[m.id] || d.matches[m.into]) continue;
+    d.matches = (await MacFiles.setMatches({ [m.into]: d.matches[m.id] })).matches;
+    Storage.noteMergeFolder(m.id);
+  }
   const noAuto = new Set(macSetting().noAuto || []);   // matched by itself once, and undone: leave to the person
   const found = Object.entries(sureMatches(macCustomers(), d.folders, d.matches)).filter(([id]) => !noAuto.has(id));
   let matches = d.matches;
@@ -16735,6 +17017,7 @@ async function openMacFolderPicker(customerId) {
   if (!macInfo) { try { await macLoad(); } catch (e) { showEditorToast(macWhy(e)); return; } }
   macChooseFor = customerId;
   document.getElementById('mac-folder-title').textContent = `Folder for ${customerCrumbLabel(customerId)}`;
+  document.getElementById('mac-folder-addr').textContent = addressCandidates(customerId).join(' · ');
   macFolderSearch.value = '';
   renderMacFolderList();
   macFolderModal.hidden = false;
@@ -16821,10 +17104,13 @@ function renderMacUnclear() {
   const byItself = custs.filter(c => sure[c.id] && sure[c.id].folder === macInfo.matches[c.id]).map(c => ({ c, x: sure[c.id] })).sort(jump);
   auto.hidden = !byItself.length;
   document.getElementById('mac-auto-title').textContent = `Matched by name or street (${byItself.length})`;
-  const row = (c, small) => `<li class="member-item" role="button" tabindex="0" data-cust="${escapeHtml(c.id)}"><strong>${escapeHtml(c.name)}</strong><small>${escapeHtml(small)}</small></li>`;
-  document.getElementById('mac-auto-list').innerHTML = byItself.map(({ c, x }) => row(c, `📁 ${x.folder}${x.why === 'street' ? ` · from ${c.streets.map(s => `${s.number} ${s.name}`).join(', ')}` : ''}`)).join('');
+  // Two labelled lines, so a customer can't be taken for a folder.
+  const row = (c, label, folders, note) => `<li class="member-item mac-match" role="button" tabindex="0" data-cust="${escapeHtml(c.id)}">
+    <em>Customer</em><span><strong>${escapeHtml(c.name)}</strong>${c.full ? `<small>${escapeHtml(c.full)}</small>` : ''}</span>
+    <em>${label}</em><span>${folders.map(f => `<span class="mac-match-folder">📁 ${escapeHtml(f)}</span>`).join('')}${note ? `<small>${escapeHtml(note)}</small>` : ''}</span></li>`;
+  document.getElementById('mac-auto-list').innerHTML = byItself.map(({ c, x }) => row(c, 'Folder', [x.folder], x.why === 'street' ? `Matched on ${c.streets.map(s => `${s.number} ${s.name}`).join(', ')}` : '')).join('');
   head.hidden = !unclear.length;
-  macUnclear.innerHTML = unclear.map(({ c, maybe }) => row(c, `Maybe: ${maybe.join(' · ')}`)).join('');
+  macUnclear.innerHTML = unclear.map(({ c, maybe }) => row(c, 'Folder?', maybe)).join('');
 }
 async function checkMac() {
   if (!macOn()) {
@@ -16833,7 +17119,7 @@ async function checkMac() {
   }
   macStatus.textContent = 'Checking…';
   try {
-    if (!macJobAddr) macJobAddr = await Storage.allJobAddresses().catch(() => null);   // older jobs too
+    await loadAllJobsLite();   // older jobs too
     await macLoad(); renderMacUnclear(); sendWaitingFiles();
   } catch (e) {
     macStatus.textContent = macWhy(e) + (e.code === 'offline' ? ' Check that Tailscale is on, on this device and on the Mac.' : '');
@@ -17345,7 +17631,7 @@ async function lightboxStep(dir) {
 function showMacChoose(customerId) {
   const cust = macCustomer(customerId);
   const likely = likelyFolders(cust, macInfo.folders, macInfo.matches, 4);
-  macChoose.innerHTML = `<p>Which folder is ${escapeHtml(cust.name || 'this customer')}’s?</p>`
+  macChoose.innerHTML = `<p>Which folder is ${escapeHtml(cust.name || 'this customer')}’s?</p>${cust.full ? `<span class="mac-addr">${escapeHtml(cust.full)}</span>` : ''}`
     + likely.map(f => `<button type="button" class="secondary" data-folder="${escapeHtml(f)}">📁 ${escapeHtml(f)}</button>`).join('')
     + '<button type="button" class="secondary" data-other="1">Another folder…</button>'
     + `<button type="button" class="secondary" data-new="1">＋ New folder “${escapeHtml(cust.name || 'Customer')}”</button>`;
@@ -19967,6 +20253,8 @@ function tutorialSteps(part) {
         'Already have your customers in a spreadsheet? Paste the rows here and each one becomes a customer with their details as their first note.'),
       step(() => document.getElementById('tidy-addr-row'),   // v2026.12.12-1921
         'Tidy addresses: Tidy complete addresses rewrites every full customer address the same way — the street line, then “City, BC V1Y 2B3” — keeping street types as typed, with one undo for the lot. Find missing info lists the ones missing a city, province or postal code: Map shows the place so you can read the code, and Enter saves each and moves to the next.'),
+      step(() => document.getElementById('merge-find'),
+        'Merge customers: Find duplicates lists customers with the same or nearly the same name, and different names at one address. Tap a pair to see them side by side and choose which to keep; everything moves to that one. Not the same takes a pair off the list. A merge can be undone here for 30 days.'),
       step(row('seed-btn'),
         'Fills the app with example customers, jobs, hours and prices so you can try anything without touching real work. Remove takes every bit of it back out and tells you exactly what it is deleting first.'),
       step(() => document.getElementById('mac-check-btn'),   // founder account only: hidden, so skipped, for everyone else

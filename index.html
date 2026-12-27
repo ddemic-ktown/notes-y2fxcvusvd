@@ -1253,6 +1253,17 @@
         <div id="tidy-list"></div>
       </div>
 
+      <!-- Admins only (showSettings), like Tidy addresses. -->
+      <div id="merge-row" class="setting-row setting-list-row" data-staff-only hidden>
+        <h3 class="setting-list-title">Merge customers</h3>
+        <p class="muted setting-hint">For a customer entered twice. Everything goes to the one you keep: notes, jobs with their hours, invoices and files. You can undo a merge for 30 days.</p>
+        <button id="merge-find" class="secondary setting-wide-btn" type="button">Find duplicates</button>
+        <button id="merge-pick" class="secondary setting-wide-btn" type="button">Pick two customers…</button>
+        <p id="merge-status" class="muted setting-hint" role="status" style="margin-top:8px;"></p>
+        <div id="merge-groups"></div>
+        <div id="merge-recent"></div>
+      </div>
+
       <div class="setting-row setting-list-row" data-staff-only>
         <h3 class="setting-list-title">Import customers</h3>
         <p class="muted" style="margin:0 0 8px; font-size:13px;">
@@ -1635,6 +1646,32 @@
     <button id="tutorial-resume-close" type="button" aria-label="End tutorial">✕</button>
   </div>
 
+  <!-- Merge customers: two side by side, and picking any two -->
+  <div id="merge-modal" class="modal-overlay" hidden>
+    <div class="modal-panel merge-panel">
+      <div class="modal-header">
+        <h2 class="modal-title">Which one do you keep?</h2>
+        <button id="merge-close" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div id="merge-sides" class="merge-sides"></div>
+      <button id="merge-go" class="primary setting-wide-btn" type="button">Merge</button>
+      <div id="merge-says" class="merge-says"></div>
+    </div>
+  </div>
+  <div id="merge-pick-modal" class="modal-overlay" hidden>
+    <div class="modal-panel mac-folder-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="merge-pick-title">Pick the first customer</h2>
+        <button id="merge-pick-close" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="search-wrap" style="margin-bottom:10px;">
+        <input id="merge-pick-search" class="search-input" type="search" placeholder="Search customers…" autocomplete="off" />
+        <button class="search-clear" type="button" aria-label="Clear search" hidden>✕</button>
+      </div>
+      <ul id="merge-pick-list" class="members-list"></ul>
+    </div>
+  </div>
+
   <!-- Which Mac mini folder is this customer's -->
   <div id="mac-folder-modal" class="modal-overlay" hidden>
     <div class="modal-panel mac-folder-panel">
@@ -1642,6 +1679,7 @@
         <h2 class="modal-title" id="mac-folder-title">Choose a folder</h2>
         <button id="mac-folder-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
+      <p id="mac-folder-addr" class="mac-addr"></p>
       <div class="search-wrap" style="margin-bottom:10px;">
         <input id="mac-folder-search" class="search-input" type="search" placeholder="Search folders…" autocomplete="off" />
         <button class="search-clear" type="button" aria-label="Clear search" hidden>✕</button>

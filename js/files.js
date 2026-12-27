@@ -79,6 +79,24 @@ export const LocalFiles = {
     });
   },
 
+  // Files follow a merged customer, and go back if the merge is undone: `home` is who a file was
+  // added for, ownerOf(home) who has it now. Returns how many moved.
+  async follow(ownerOf) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      let n = 0;
+      const req = txStore(db, 'readwrite').openCursor();
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c) { resolve(n); return; }
+        const home = c.value.home || c.value.customerId, to = ownerOf(home);
+        if (to && to !== c.value.customerId) { c.update({ ...c.value, customerId: to, home }); n++; }
+        c.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  },
+
   // Files still to be sent to the Mac mini, oldest first.
   async waiting() {
     const db = await openDB();
