@@ -783,7 +783,7 @@
         <button class="icon-btn date-btn app-back-btn" aria-label="Back">‹ Back</button>
         <span class="header-spacer"></span>
         <!-- v2026.12.11-2233: a PDF is made only from the Preview. -->
-        <button id="inv-preview-btn" class="icon-btn date-btn" type="button">Preview</button>
+        <button id="inv-preview-btn" class="icon-btn date-btn" type="button">Preview/Send</button>
         <div class="editor-more-wrap">
           <button id="invoice-more-btn" class="icon-btn date-btn editor-more-btn" type="button" aria-label="More invoice options">⋯</button>
           <div id="invoice-more-dropdown" class="editor-more-dropdown" hidden>
@@ -810,6 +810,8 @@
     </header>
     <!-- v2026.12.11-2200: the standard +, outside the zoom, and its menu. -->
     <div id="inv-fab-menu" class="fab-menu inv-fab-menu" hidden>
+      <!-- v2026.12.31-0756: which line the rest of this menu adds below -->
+      <button id="inv-add-where" class="inv-add-where" type="button" hidden></button>
       <button id="inv-add-item" class="fab-menu-item" type="button">Item<em>One line — type to find a price table item or labour</em></button>
       <button id="inv-add-several" class="fab-menu-item" type="button">Several items<em>Tick from the price table, or paste a list</em></button>
       <button id="inv-add-hours" class="fab-menu-item" type="button">Labour<em>Calendar hours, or hours not in the calendar</em></button>
@@ -1489,7 +1491,7 @@
             <button type="button" class="inv-st-btn" data-st="late">Past 14 days</button>
           </div>
         </div>
-        <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Preview</button>
+        <button id="inv-card-pdf" class="secondary setting-wide-btn" type="button">Preview/Send</button>
         <button id="inv-card-convert" class="secondary setting-wide-btn" type="button" hidden>Convert to invoice</button>
         <button id="inv-card-dup" class="secondary setting-wide-btn" type="button">Duplicate invoice</button>
         <button id="inv-card-del" class="secondary setting-wide-btn inv-danger" type="button">Delete invoice</button>

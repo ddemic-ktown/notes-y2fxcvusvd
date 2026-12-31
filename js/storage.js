@@ -62,7 +62,26 @@ let _ready = false;
 let _customersReady = false;
 let _notesError = null;
 
-function emit() { for (const cb of _listeners) cb(); }
+// emit(): something changed here, tell the screens now. emitSoon(): news from the server (v2026.12.31-0756). It often
+// comes in bursts, and each one used to redraw the whole screen. The first goes straight through; more
+// that arrive while the screen is still catching up share one redraw, three times as far apart as
+// a redraw takes (0.6 s at most), so a slow phone always has time left for taps.
+let _emitTimer = null, _emitEnd = -1e9, _emitCost = 0;
+function emit() {
+  clearTimeout(_emitTimer);
+  _emitTimer = null;
+  const t0 = performance.now();
+  try { for (const cb of _listeners) cb(); } finally { _emitEnd = performance.now(); _emitCost = _emitEnd - t0; }
+}
+function emitSoon() {
+  if (_emitTimer) return;
+  const wait = _emitEnd + Math.min(600, Math.max(30, _emitCost * 3)) - performance.now();
+  if (wait <= 0) emit(); else _emitTimer = setTimeout(emit, wait);
+}
+// Newest first, reading each date once.
+function newestFirst(list) {
+  return list.map(x => [new Date(x.updated).getTime(), x]).sort((a, b) => b[0] - a[0]).map(x => x[1]);
+}
 
 // ---------- write tracking (for the sync indicator) ----------
 // The app is offline-first and silent about it: a note saved in a basement
@@ -375,7 +394,7 @@ function startPriceItemsListener() {
     _cache.priceItems = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     _priceItemsLoaded = true;
     flushPriceItemsWaiters();
-    emit();
+    emitSoon();
   }, (err) => { console.warn('priceItems listener', err); flushPriceItemsWaiters(); schedulePriceRetry(); }));
 }
 function attachPriceListeners() {
@@ -389,12 +408,12 @@ function attachPriceListeners() {
     _cache.priceConfig = snap.exists()
       ? { vendors: [], sharedWith: [], ...snap.data() }
       : { vendors: [], sharedWith: [] };
-    emit();
+    emitSoon();
   }, (err) => {
     // Not shared with this employee: no read (v2026.10.03-2042). Empty config = no access.
     console.warn('priceConfig listener', err);
     _cache.priceConfig = { vendors: [], sharedWith: [] };
-    emit();
+    emitSoon();
     retry();
   }));
   if (_priceItemsWanted) startPriceItemsListener();
@@ -414,13 +433,13 @@ function attachListeners() {
     _cache.notes = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     _notesError = null;
     _ready = true;
-    emit();
+    emitSoon();
   }, (err) => {
     console.warn('notes listener error', err);
     _cache.notes = [];
     _notesError = (err && (err.message || err.code)) ? `${err.code || 'error'}: ${err.message || err}` : String(err);
     _ready = true;
-    emit();
+    emitSoon();
   }));
   // Only admins and bookkeepers may read customer records (firestore.rules) — skip otherwise.
   if (_role !== 'admin' && _role !== 'bookkeeper') {
@@ -429,13 +448,13 @@ function attachListeners() {
     _unsubs.push(liveSnapshot('customers', customersCol(), (snap) => {
       _cache.customers = snap.docs.map(d => ({ ...d.data(), id: d.id }));
       _customersReady = true;
-      emit();
+      emitSoon();
     }));
   }
   _unsubs.push(liveSnapshot('settings', settingsDoc(), (snap) => {
     _pubSettings = snap.exists() ? snap.data() : {};
     recomputeSettings();
-    emit();
+    emitSoon();
     migratePrivateSettings();
     maybeBackfillCustJobs();
     maybeBackfillBusy();
@@ -446,7 +465,7 @@ function attachListeners() {
       _privLoaded = true;
       _privWaiters.splice(0).forEach(f => f());
       recomputeSettings();
-      emit();
+      emitSoon();
       maybeBackfillCustJobs();
       maybeBackfillBusy();
     }, (err) => { console.warn('private settings listener', err); }));
@@ -457,7 +476,7 @@ function attachListeners() {
   if (_role === 'customer') {
     _unsubs.push(liveSnapshot('custAccess', custAccessDoc(_uid), (snap) => {
       _cache.custAccess = snap.exists() ? snap.data() : {};
-      emit();
+      emitSoon();
     }, (err) => { console.warn('custAccess listener', err); _cache.custAccess = {}; }));
   }
   // Staff read the whole member list; everyone else may read only their OWN
@@ -481,7 +500,7 @@ function attachListeners() {
       if (newRole) rememberOrg(_uid, _orgId, newRole);   // so the next fast start has it right
       if (!newRole) {
         // Removed from the org entirely
-        emit();
+        emitSoon();
         if (_onRoleChange) _onRoleChange(null, prevRole);
         return;
       }
@@ -494,7 +513,7 @@ function attachListeners() {
       }, 0);
       return;
     }
-    emit();
+    emitSoon();
   }));
   // Price table: admins and bookkeepers always; employees only when the table
   // has been shared with them — see attachPriceListeners (v2026.10.03-2042).
@@ -504,21 +523,21 @@ function attachListeners() {
   if (isStaffRole()) {
     _unsubs.push(liveSnapshot('invoices', invoicesCol(), (snap) => {
       _cache.invoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      emit();
-    }, (err) => { console.warn('invoices listener', err); _cache.invoices = []; emit(); }));
+      emitSoon();
+    }, (err) => { console.warn('invoices listener', err); _cache.invoices = []; emitSoon(); }));
   } else _cache.invoices = [];
   // When each person last opened a shared note (v2026.12.12-0659) — staff only, like the rules.
   if (isStaffRole()) {
     _unsubs.push(liveSnapshot('noteSeen', noteSeenCol(), (snap) => {
       _cache.noteSeen = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
-      emit();
+      emitSoon();
     }, (err) => { console.warn('noteSeen listener', err); _cache.noteSeen = {}; }));
   } else _cache.noteSeen = {};
   // Bills (v2026.12.17-2120): admins and bookkeepers only — firestore.rules lets no one else read them.
   if (_role === 'admin' || _role === 'bookkeeper') {
     _unsubs.push(liveSnapshot('bills', billsCol(), (snap) => {
       _cache.bills = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      emit();
+      emitSoon();
     }, (err) => { console.warn('bills listener', err); _cache.bills = []; }));
   } else _cache.bills = [];
   // Booked times (v2026.12.13-2304): a customer sees when the company is busy, from two months back.
@@ -526,15 +545,15 @@ function attachListeners() {
     const from = new Date(); from.setMonth(from.getMonth() - 2);
     _unsubs.push(liveSnapshot('busy', query(busySlotsCol(), where('date', '>=', ymdOf(from))), (snap) => {
       _cache.busy = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      emit();
+      emitSoon();
     }, (err) => { console.warn('busy listener', err); _cache.busy = []; }));
   } else _cache.busy = [];
   // A customer's own invoice copies (v2026.12.07-0450) — only those naming them.
   if (_role === 'customer') {
     _unsubs.push(liveSnapshot('custInvoices', query(custInvoicesCol(), where('customerUids', 'array-contains', _uid)), (snap) => {
       _cache.custInvoices = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      emit();
-    }, (err) => { console.warn('custInvoices listener', err); _cache.custInvoices = []; emit(); }));
+      emitSoon();
+    }, (err) => { console.warn('custInvoices listener', err); _cache.custInvoices = []; emitSoon(); }));
   } else _cache.custInvoices = [];
   // Calendar jobs. Admin/bookkeeper see everything; an employee's query must be
   // scoped to their own uid to match the rules (same reasoning as notes —
@@ -553,7 +572,7 @@ function attachListeners() {
   if (_role === 'admin') {
     _unsubs.push(liveSnapshot('invites', invitesCol(), (snap) => {
       _cache.invites = snap.docs.map(d => ({ email: d.id, ...d.data() }));
-      emit();
+      emitSoon();
     }));
   }
 }
@@ -561,6 +580,7 @@ function attachListeners() {
 function detachListeners() {
   for (const u of _unsubs) { try { u(); } catch (e) {} }
   _unsubs = [];
+  clearTimeout(_emitTimer); _emitTimer = null;
   if (_jobsUnsub) { try { _jobsUnsub(); } catch (e) {} _jobsUnsub = null; }
   _priceUnsubs.forEach(u => { try { u(); } catch (e) {} });
   _priceUnsubs = [];
@@ -609,7 +629,7 @@ function attachJobsListener() {
     const docs = snap.docs.map(d => ({ ...d.data(), id: d.id }));
     if (_role === 'admin' || _role === 'bookkeeper') mergeHotJobs(docs);
     else _cache.jobs = docs;                   // employee query covers everything
-    emit();
+    emitSoon();
   }, (err) => { console.warn('jobs listener', err); });
 }
 
@@ -1086,14 +1106,10 @@ export const Storage = {
     return _cache.customers.filter(c => !c.deletedAt);
   },
   listNotes() {
-    return this.liveNotes()
-      .filter(n => !n.customerId)
-      .sort((a, b) => new Date(b.updated).getTime() - new Date(a.updated).getTime());
+    return newestFirst(this.liveNotes().filter(n => !n.customerId));
   },
   listAllNotes() {
-    return this.liveNotes()
-      .slice()
-      .sort((a, b) => new Date(b.updated).getTime() - new Date(a.updated).getTime());
+    return newestFirst(this.liveNotes());
   },
   listNotesByCustomer(customerId) {
     const all = this.liveNotes().filter(n => n.customerId === customerId);
@@ -1103,10 +1119,7 @@ export const Storage = {
     return [...defaults, ...rest];
   },
   listRecentCustomerNotes(limit = 4) {
-    return this.liveNotes()
-      .filter(n => n.customerId)
-      .sort((a, b) => new Date(b.updated).getTime() - new Date(a.updated).getTime())
-      .slice(0, limit);
+    return newestFirst(this.liveNotes().filter(n => n.customerId)).slice(0, limit);
   },
   getNote(id) { return _cache.notes.find(n => n.id === id && !n.deletedAt) || null; },
 
@@ -1185,9 +1198,7 @@ export const Storage = {
 
   // ---------- Customers ----------
   listCustomers() {
-    return this.liveCustomers().slice().sort((a, b) =>
-      new Date(b.updated).getTime() - new Date(a.updated).getTime()
-    );
+    return newestFirst(this.liveCustomers());
   },
   getCustomer(id) { return _cache.customers.find(c => c.id === id && !c.deletedAt) || null; },
   getDefaultNoteForCustomer(customerId) {
@@ -2880,14 +2891,16 @@ export const Storage = {
     if (!keyword) return [];
     const kwLower = keyword.toLowerCase();
     const results = [];
+    const alive = new Set(this.liveCustomers().map(c => c.id));   // looked up once, not once per note (v2026.12.31-0756)
     for (const note of this.liveNotes()) {
       // General notes (no customerId) ARE aggregated — the app labels them
       // with the note title (plus the owner's name when it isn't the viewer's).
-      if (note.customerId && _customersReady && !this.liveCustomers().find(c => c.id === note.customerId)) {
+      if (note.customerId && _customersReady && !alive.has(note.customerId)) {
         // Orphaned note — skip it in aggregation results.
         // The app will prompt the user to delete or ignore orphaned notes.
         continue;
       }
+      if (!(note.body || "").toLowerCase().includes(kwLower)) continue;
       const lines = (note.body || "").split("\n");
       let i = 0;
       while (i < lines.length) {
@@ -2919,9 +2932,8 @@ export const Storage = {
 
   listOrphanedNotes() {
     if (!_customersReady) return [];
-    return this.liveNotes().filter(n =>
-      n.customerId && !this.liveCustomers().find(c => c.id === n.customerId)
-    );
+    const alive = new Set(this.liveCustomers().map(c => c.id));
+    return this.liveNotes().filter(n => n.customerId && !alive.has(n.customerId));
   },
 
   // ---------- Settings ----------

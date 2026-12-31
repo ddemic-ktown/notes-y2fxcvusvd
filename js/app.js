@@ -47,6 +47,7 @@ function startupMark(k) { if (!startupDone && startupMarks[k] === undefined) sta
 // delete entries beyond 100, and set sw.js VERSION to match.
 // Commit message format: "vYYYY.MM.DD-HHMM: description" — version prefix always comes before the description.
 const CHANGELOG = [
+  ['v2026.12.31-0756', 'Home screen much faster with a lot of customers; invoices and estimates: choose which address, pick an address for Project, + adds below the line you tapped, P.O. and Project print again, Preview/Send; no daily hour totals when everyone has 0'],
   ['v2026.12.27-1116', 'Merge customers: copies with the same name and no address are merged in the batch too, even with jobs, notes, invoices or a phone on them; the doubtful ones start unticked and say why. Tick all and Untick all in each group'],
   ['v2026.12.27-0947', 'Merge customers: near copies (the same name and street, where one only has more, such as a postal code) are merged in the batch too, and the kept customer gets the fuller details'],
   ['v2026.12.27-0917', 'Merge customers: empty copies (the same name as another customer and nothing else in them) are merged in the same batch as exact copies'],
@@ -146,7 +147,6 @@ const CHANGELOG = [
   ['v2026.11.16-1833', 'Employees get Call and Text in the job menu too: the customer’s phone numbers are now saved on each job'],
   ['v2026.11.11-1914', 'Calendar: week view removed; the ⋯ menu has Scroll view / Swipe view to switch how months change'],
   ['v2026.11.10-2103', 'Fix: the price table was blank after the last update'],
-  ['v2026.11.10-2054', 'Tidy-up: consistent wording (vendor, Job note, Turn filter off, How long), day view gets a ⋯ menu, Text button on the job menu, price sort as three choices, A−/A+ zoom, Trash under Backup, one sign-in link button'],
 ];
 const APP_VERSION = CHANGELOG[0][0];
 
@@ -1214,14 +1214,16 @@ function formatDate(iso) {
     ? { weekday: 'short', month: 'short', day: 'numeric' }
     : { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
+const dateFormats = {};   // making a formatter is the slow part, so each is made once (v2026.12.31-0756)
+function dateFormat(key, opts) { return dateFormats[key] || (dateFormats[key] = new Intl.DateTimeFormat([], opts)); }
 function formatDateTime(iso) {
   const d = new Date(iso);
-  const now = new Date();
-  const sameYear = d.getFullYear() === now.getFullYear();
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: !getClock24() });
-  const date = d.toLocaleDateString([], sameYear
-    ? { weekday: 'short', month: 'short', day: 'numeric' }
-    : { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  if (isNaN(d)) return 'Invalid Date, Invalid Date';
+  const c24 = getClock24();
+  const time = dateFormat('t' + c24, { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: !c24 }).format(d);
+  const date = d.getFullYear() === new Date().getFullYear()
+    ? dateFormat('d', { weekday: 'short', month: 'short', day: 'numeric' }).format(d)
+    : dateFormat('dy', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(d);
   return `${date}, ${time}`;
 }
 
@@ -2575,7 +2577,7 @@ function renderDayHours(jobs) {
         tot.set(c.name, t);
       }));
   }
-  if (!tot.size) { box.hidden = true; box.innerHTML = ''; return; }
+  if (![...tot.values()].some(t => t.bill || t.nb)) { box.hidden = true; box.innerHTML = ''; return; }   // nobody has hours: nothing to total (v2026.12.31-0756)
   const f = (n) => String(Math.round(n * 100) / 100);
   box.innerHTML = [...tot].map(([name, t]) =>   // no heading (v2026.12.07-0808)
     `<div class="cal-day-hours-row"><span class="cal-chip" style="${chipStyle(name)}">${escapeHtml(name)}</span>`
@@ -9141,7 +9143,7 @@ function invDuplicate(id) {
     return l;
   });
   const inv = { id: invNewId(), number: src.est ? invEstNextNumber() : invNextNumber(), ...(src.est ? { est: true } : {}), date: ymd(new Date()), customerId: src.customerId || '',
-    customerName: src.customerName || '', po: '', project: src.project || '', shared: false, lines };
+    customerName: src.customerName || '', ...(src.addr ? { addr: src.addr } : {}), po: '', project: src.project || '', shared: false, lines };
   Storage.saveInvoice(inv);
   openInvoice(inv.id);
 }
@@ -9230,7 +9232,7 @@ function invConvert(id) {
     return l;
   });
   const inv = { id: invNewId(), number: invNextNumber(), date: ymd(new Date()), customerId: src.customerId || '',
-    customerName: src.customerName || '', po: src.po || '', project: src.project || '', shared: false, lines };
+    customerName: src.customerName || '', ...(src.addr ? { addr: src.addr } : {}), po: src.po || '', project: src.project || '', shared: false, lines };
   Storage.saveInvoice(inv);
   openInvoice(inv.id);
   showActionToast(`${invRef(src)} copied into ${invRef(inv)}`, null, 4000);
@@ -9243,6 +9245,7 @@ function openInvoice(id, isNew = false) {
   if (!view || !src || !canViewAllRole()) { showInvoices(); return; }
   hideAllScreens();   // leaves (and saves) any other open invoice first
   invEdit = { id, data: JSON.parse(JSON.stringify(src)), isNew, dirty: false };
+  invAtId = ''; invAtEnd = false;
   if (!Array.isArray(invEdit.data.lines)) invEdit.data.lines = [];
   const converted = invMigrateMarkup(invEdit.data);   // v2026.12.09-1707
   try { const pr = Storage.ensurePriceItems(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}   // for suggestions (v2026.12.11-2150)
@@ -9449,6 +9452,7 @@ function renderInvoiceEditor() {
         <div id="inv-cust-results" class="inv-cust-results"></div>
       </div>
     </div>
+    <div id="inv-addr" class="inv-field" hidden></div>
     <div class="inv-field">
       <span class="inv-label">Status</span>
       <div class="inv-status-line">
@@ -9470,7 +9474,10 @@ function renderInvoiceEditor() {
         <textarea id="inv-po" class="inv-input inv-grow inv-oneline" rows="1" autocomplete="off" ${dis}>${escapeHtml(d.po || '')}</textarea></label>
       <label class="inv-field"><span class="inv-label">Project</span>
         <textarea id="inv-project" class="inv-input inv-grow inv-oneline" rows="1" autocomplete="off" ${dis}>${escapeHtml(d.project || '')}</textarea></label>
+      <div id="inv-proj-pick" class="inv-suggest inv-proj-pick" hidden></div>
     </div>`;
+  renderInvAddr();
+  invWireProject(d);
   const depIn = document.getElementById('inv-deposit');   // v2026.12.12-0006
   if (depIn) {
     depIn.value = d.deposit === null || d.deposit === undefined || d.deposit === '' ? '' : String(d.deposit);
@@ -9558,8 +9565,70 @@ function renderInvCustResults(term) {
     invEdit.data.customerName = customerCrumbLabel(b.dataset.cust);
     document.getElementById('inv-cust-btn').textContent = invEdit.data.customerName;
     document.getElementById('inv-cust-pick').hidden = true;
+    delete invEdit.data.addr;   // the last customer's
+    renderInvAddr(true);
     invChanged();
   }));
+}
+// WHICH ADDRESS (v2026.12.31-0756), like on a job. More than one: they're all listed, the one in use marked, so a tap
+// moves nothing. Until one is picked the invoice has their first, as before. d.addr is only set by a pick or
+// by typing, so an invoice without it still follows the customer's note.
+function renderInvAddr(ask) {
+  const box = document.getElementById('inv-addr');
+  if (!box || !invEdit) return;
+  const d = invEdit.data, ro = !invCanEditLines(), cands = addressCandidates(d.customerId);
+  box.hidden = !d.customerId;
+  if (!d.customerId) { box.innerHTML = ''; return; }
+  const own = String(d.addr || '').trim(), typed = !!own && !cands.includes(own), inUse = own || cands[0] || '';
+  if (ro) {
+    const said = invBillTo(d).slice(1).join(', ');
+    box.innerHTML = `<span class="inv-label">Address</span><p class="inv-addr-line">${escapeHtml(said || 'None')}</p>`;
+    return;
+  }
+  const many = cands.length > 1;
+  box.innerHTML = `<span class="inv-label inv-addr-ask">${many ? 'Which address?' : 'Address'}</span>
+    ${many ? `<div class="job-address-choices">${cands.map(a => `<button type="button" class="job-address-pick" data-addr="${escapeHtml(a)}" aria-pressed="${a === inUse}">${escapeHtml(a)}</button>`).join('')}</div>`
+      : `<p class="inv-addr-line">${escapeHtml(cands[0] || 'No address in this customer’s notes.')}</p>`}
+    <button type="button" class="${many ? 'job-address-pick job-address-other' : 'inv-link inv-addr-link'}" data-addr-own aria-pressed="${typed}">Type a different address…</button>
+    <input id="inv-addr-own" class="inv-input" autocomplete="off" aria-label="A different address" placeholder="Street, city, province, postal code" value="${typed ? escapeHtml(own) : ''}" ${typed ? '' : 'hidden'} />`;
+  const inp = document.getElementById('inv-addr-own');
+  const mark = () => {
+    const now = String(d.addr || '').trim() || cands[0] || '';
+    box.querySelectorAll('[data-addr]').forEach(b => b.setAttribute('aria-pressed', b.dataset.addr === now));
+    box.querySelector('[data-addr-own]').setAttribute('aria-pressed', !!now && !cands.includes(now));
+  };
+  box.querySelectorAll('[data-addr]').forEach(b => b.addEventListener('click', () => { d.addr = b.dataset.addr; mark(); invChanged(); }));
+  box.querySelector('[data-addr-own]').addEventListener('click', () => { inp.hidden = false; inp.focus(); });
+  inp.addEventListener('input', () => { const v = inp.value.trim(); if (v) d.addr = v; else delete d.addr; mark(); invChanged(); });   // emptied: back to theirs
+  if (ask && many) box.querySelector('.inv-addr-ask').classList.add('pulse-attn');
+}
+// PROJECT is usually the job's address (v2026.12.31-0756): theirs are offered while you're in the box, over the
+// page so nothing moves. Never filled in by itself: it would only repeat the address above.
+function invWireProject(d) {
+  const el = document.getElementById('inv-project'), pick = document.getElementById('inv-proj-pick');
+  if (!el || !pick || el.disabled) return;
+  const show = () => {
+    const all = addressCandidates(d.customerId), left = all.filter(a => a !== el.value.trim());
+    pick.innerHTML = left.map(a => `<button type="button" class="inv-sug"><span class="inv-proj-addr">${escapeHtml(a)}</span></button>`).join('');
+    pick.hidden = !left.length;
+  };
+  el.addEventListener('focus', show);
+  el.addEventListener('input', show);
+  el.addEventListener('blur', () => { pick.hidden = true; });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') pick.hidden = true; });
+  pick.addEventListener('pointerdown', (e) => e.preventDefault());   // keeps the box, and the keyboard
+  pick.addEventListener('mousedown', (e) => e.preventDefault());
+  pick.addEventListener('click', (e) => {
+    const b = e.target.closest('.inv-sug');
+    if (!b) return;
+    // Another of their addresses is swapped; anything else typed stays in front.
+    const had = el.value.trim(), addr = b.textContent;
+    el.value = !had || addressCandidates(d.customerId).includes(had) ? addr : `${had}, ${addr}`;
+    d.project = el.value;
+    invGrow(el);
+    pick.hidden = true;
+    invChanged();
+  });
 }
 // Earlier invoices under the number, newest first, and a warning on a number in use.
 function renderInvPrev() {
@@ -9885,30 +9954,66 @@ function invMarkupTyped(obj, inp) {
     inp.classList.add('inv-mk-own');
   }
 }
+// ADDING BELOW A LINE (v2026.12.31-0756): the line last tapped (by id) is where the + adds, and its menu says so.
+// Each line added becomes that line, so several go in one after the other. No line, or the last one: the end.
+var invAtId = '', invAtEnd = false;
+function invAtSpot() {   // { obj, cont, index, group } or null for the end
+  if (!invEdit || !invAtId) return null;
+  const ls = invEdit.data.lines;
+  for (let i = 0; i < ls.length; i++) {
+    if (ls[i].id === invAtId) return { obj: ls[i], cont: ls, index: i + 1, group: null };
+    const j = (ls[i].items || []).findIndex(x => x.id === invAtId);
+    if (j !== -1) return { obj: ls[i].items[j], cont: ls[i].items, index: j + 1, group: ls[i] };
+  }
+  return null;
+}
+function invInsert(newLines) {
+  const ls = invEdit.data.lines, spot = invAtEnd ? null : invAtSpot();
+  if (!spot) ls.push(...newLines);
+  else if (spot.group && newLines.some(l => l.kind === 'group')) ls.splice(ls.indexOf(spot.group) + 1, 0, ...newLines);   // a group can't go inside one
+  else { spot.cont.splice(spot.index, 0, ...newLines); if (spot.group) newLines.forEach(l => { if (!l.blank) invJoinGroup(spot.group, l); }); }
+  invAtId = newLines[newLines.length - 1].id;
+  invAtEnd = false;
+}
+function invPathOf(id) {
+  const ls = invEdit.data.lines;
+  for (let i = 0; i < ls.length; i++) {
+    if (ls[i].id === id) return String(i);
+    const j = (ls[i].items || []).findIndex(x => x.id === id);
+    if (j !== -1) return `${i}.${j}`;
+  }
+  return '';
+}
+function invDrawWhere() {
+  const b = document.getElementById('inv-add-where'), spot = invAtSpot(), ls = invEdit ? invEdit.data.lines : [];
+  if (!b) return;
+  b.hidden = !spot || (!spot.group && spot.index === ls.length);
+  if (b.hidden) { invAtEnd = false; return; }
+  const name = spot.obj.blank ? 'the blank line' : (String(spot.obj.desc || '').split('\n')[0].trim() || (spot.obj.kind === 'group' ? 'the group' : 'the line you tapped'));
+  b.innerHTML = invAtEnd ? `<span>Adds at the end</span><em>Tap to add below ${escapeHtml(name)}</em>` : `<span>Adds below ${escapeHtml(name)}</span><em>Tap to add at the end instead</em>`;
+}
 function invAddLine(group) {
   if (!invEdit || !invCanEditLines()) return;
   const it = invBlankItem();
-  if (group) { invJoinGroup(group, it); group.items.push(it); } else invEdit.data.lines.push(it);
+  if (group) { invJoinGroup(group, it); group.items.push(it); invAtId = it.id; } else invInsert([it]);
   renderInvLines();
   invChanged();
-  const d = invEdit.data;
-  const i = group ? d.lines.indexOf(group) : d.lines.length - 1;
-  const path = group ? `${i}.${group.items.length - 1}` : String(i);
+  const path = invPathOf(it.id);
   const inp = document.querySelector(`#inv-lines [data-path="${path}"] .inv-desc`);
   if (inp) inp.focus();
 }
 function invAddBlank() {   // v2026.12.11-1625
   if (!invEdit || !invCanEditLines()) return;
-  invEdit.data.lines.push({ id: invNewId(), kind: 'item', blank: true, desc: '', qty: null, price: null, markup: null });
+  invInsert([{ id: invNewId(), kind: 'item', blank: true, desc: '', qty: null, price: null, markup: null }]);
   renderInvLines();
   invChanged();
 }
 function invAddGroup() {
   if (!invEdit || !invCanEditLines()) return;
-  invEdit.data.lines.push(invBlankGroup());
+  invInsert([invBlankGroup()]);
   renderInvLines();
   invChanged();
-  const inp = document.querySelector(`#inv-lines .inv-group[data-path="${invEdit.data.lines.length - 1}"] .inv-group-desc`);
+  const inp = document.querySelector(`#inv-lines .inv-group[data-path="${invPathOf(invAtId)}"] .inv-group-desc`);
   if (inp) inp.focus();
 }
 // No question: gone at once, and the bubble puts it back where it was — even if the
@@ -10307,8 +10412,15 @@ function invEndDrag(drop) {
   on('inv-fab', 'click', (e) => {
     e.stopPropagation();
     const m = document.getElementById('inv-fab-menu');
+    if (m && m.hidden) { invAtEnd = false; invDrawWhere(); }
     if (m) m.hidden = !m.hidden;
   });
+  on('inv-add-where', 'click', () => { invAtEnd = !invAtEnd; invDrawWhere(); });
+  // Any tap or typing in a line makes it the one to add below (v2026.12.31-0756).
+  ['pointerdown', 'focusin'].forEach(ev => lines.addEventListener(ev, (e) => {
+    const row = e.target.closest('.inv-line, .inv-group'), o = row && invGet(row.dataset.path);
+    if (o && !e.target.closest('.inv-del, .inv-add-sub')) invAtId = o.id;
+  }));
   on('inv-fab-menu', 'click', (e) => {
     if (!e.target.closest('.fab-menu-item')) return;
     const m = document.getElementById('inv-fab-menu');
@@ -10655,7 +10767,7 @@ function invPickClose() {
 function invPickIsOpen() { const m = document.getElementById('inv-pick-modal'); return !!(m && !m.hidden); }
 function invAppend(newLines) {
   if (!invEdit || !newLines.length) return;
-  invEdit.data.lines.push(...newLines);
+  invInsert(newLines);
   renderInvLines();
   invChanged();
 }
@@ -10667,6 +10779,7 @@ function invHoursGroup(type) {
   let g = lines.find(l => l.kind === 'group' && l.hrsGroup === type);
   if (g) return g;
   g = { id: invNewId(), kind: 'group', desc: invRates()[type].name, markup: null, total: null, items: [], hrsGroup: type, mkV: 2 };
+  if (!invAtEnd && invAtSpot()) { invInsert([g]); return g; }   // below the line tapped (v2026.12.31-0756)
   const order = invRateTypes(true).map(t => t.key);
   const after = lines.map((l, i) => (l.kind === 'group' && l.hrsGroup && order.indexOf(l.hrsGroup) < order.indexOf(type)) ? i : -1)
     .filter(i => i >= 0).pop();
@@ -11021,7 +11134,8 @@ function invBillTo(d) {
   if (d.customerId) {
     out.push(customerCrumbLabel(d.customerId));
     const def = Storage.getDefaultNoteForCustomer(d.customerId);
-    const addrs = def ? extractContacts(def.body || '').addresses : [];
+    const own = String(d.addr || '').trim();   // the one chosen on the invoice (v2026.12.31-0756); else their first
+    const addrs = own ? [{ full: own }] : def ? extractContacts(def.body || '').addresses : [];
     if (addrs.length) {
       let ls = String(addrs[0].full || '').split(/\s*\n\s*/).filter(Boolean);
       // One line "street, city, province postal" → street, then the rest under it (v2026.12.11-1625).
@@ -11072,7 +11186,8 @@ function invPrintModel(d) {
   const t = invTotals(d);
   return {
     number: invNo(d), date: d.date || '',
-    kind: d.est ? 'estimate' : 'invoice', title: d.est ? 'Estimate' : 'Invoice', numLabel: d.est ? 'Estimate #' : 'Invoice #', toLabel: d.est ? 'Estimate For' : 'Invoice To',   // v2026.12.12-2219 po: d.po || '', project: d.project || '',
+    kind: d.est ? 'estimate' : 'invoice', title: d.est ? 'Estimate' : 'Invoice', numLabel: d.est ? 'Estimate #' : 'Invoice #', toLabel: d.est ? 'Estimate For' : 'Invoice To',   // v2026.12.12-2219
+    po: d.po || '', project: d.project || '',   // were lost in the comment above until v2026.12.31-0756
     customerName: d.customerName || '', billTo: invBillTo(d), rows: clean,
     subtotal: invMoney(t.subtotal), gstLabel: 'Total GST (5%)', gst: invMoney(t.gst), total: invMoney(t.total),
     deposit: t.deposit ? invMoney(-t.deposit) : '', balance: t.deposit ? invMoney(t.balance) : '',   // v2026.12.12-0006
@@ -14853,17 +14968,25 @@ async function syncCustomerDetails(cid, oldBody) {
     if (k !== -1 && newA[k] !== undefined && norm(newA[k]) !== norm(j.address)) { next.address = newA[k]; changed = true; }
     if (changed) Storage.saveJob(next);
   });
-  if (newName) Storage.listInvoices().forEach(inv => {
-    if (inv.customerId === cid && !invLocked(inv) && (inv.customerName || '') !== newName) Storage.saveInvoice({ ...inv, customerName: newName });
+  const nowAt = (t) => { const k = String(t || '').trim() ? oldA.findIndex(x => norm(x) === norm(t)) : -1; return k !== -1 && newA[k] !== undefined && norm(newA[k]) !== norm(t) ? newA[k] : ''; };
+  Storage.listInvoices().filter(inv => inv.customerId === cid && !invLocked(inv)).forEach(inv => {
+    const addr = nowAt(inv.addr), renamed = !!newName && (inv.customerName || '') !== newName;
+    if (addr || renamed) Storage.saveInvoice({ ...inv, ...(renamed ? { customerName: newName } : {}), ...(addr ? { addr } : {}) });
   });
 }
 let jobPhonesSig = null;
+let jobPhonesRead = new Map();   // note id → { body, tel }: a note is only read again when its text changed (v2026.12.31-0756)
 let jobPhonesTimer = null;
 Storage.onChange(() => {
   if (Storage.getRole() !== 'admin' || !Storage.isReady()) { jobPhonesSig = null; return; }
-  const sig = Storage.liveNotes().filter(n => n.customerId && n.isDefault)
-    .map(n => n.customerId + ':' + extractContacts(n.body || '').phones.map(p => p.tel).join(','))
-    .sort().join('|');
+  const read = new Map();
+  const sig = Storage.liveNotes().filter(n => n.customerId && n.isDefault).map(n => {
+    const body = n.body || '', had = jobPhonesRead.get(n.id);
+    const now = had && had.body === body ? had : { body, tel: extractContacts(body).phones.map(p => p.tel).join(',') };
+    read.set(n.id, now);
+    return n.customerId + ':' + now.tel;
+  }).sort().join('|');
+  jobPhonesRead = read;
   if (sig === jobPhonesSig) return;
   jobPhonesSig = sig;
   clearTimeout(jobPhonesTimer);
@@ -16187,6 +16310,8 @@ function applyRemoteNoteText(body) {
   keep(bodyInput, rest);
   try { renderHighlights(); } catch (e) {}
 }
+var homeStale = false;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && homeStale) { homeStale = false; rerenderCurrent(); } });
 function rerenderCurrent() {
   if (signinView && signinView.classList.contains('active')) return;
   if (editorView.classList.contains('active')) {
@@ -16221,7 +16346,7 @@ function rerenderCurrent() {
   const invL = document.getElementById('invoices-view'), invE = document.getElementById('invoice-view');
   if (invE && invE.classList.contains('active')) return;
   if (invL && invL.classList.contains('active')) { renderInvoicesList(); return; }
-  if (listView.classList.contains('active')) renderNotesList();
+  if (listView.classList.contains('active')) { if (document.hidden) homeStale = true; else renderNotesList(); }   // drawn when you look (v2026.12.31-0756)
   else if (customersView.classList.contains('active')) renderCustomersList();
   else if (customerNotesView.classList.contains('active') && activeCustomerId) {
     showCustomerNotes(activeCustomerId, customerNotesReturnTo);
@@ -20157,7 +20282,7 @@ function tutorialSteps(part) {
         setup: goDay,
         target: () => document.getElementById('calday-more-btn'),
         text: (isAdminRole() || isBookkeeperRole())
-          ? 'The day has its own ⋯ menu — Jump to today brings you back to today from wherever you’ve wandered, and Hide daily hour totals — and the same Filter button as the month.'
+          ? 'The day has its own ⋯ menu — Jump to today brings you back to today from wherever you’ve wandered, and Hide daily hour totals (days with no hours yet show none) — and the same Filter button as the month.'
           : 'The day has its own ⋯ menu — Jump to today brings you back to today from wherever you’ve wandered.',
       },
       {
@@ -20449,7 +20574,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv, fallback: noInv,
         setup: goList,
         target: () => document.querySelector('#invoices-list .inv-card'),
-        text: 'Tap an invoice to open it. Press and hold it for Preview, Duplicate and Delete — a deleted invoice has an undo bubble.',
+        text: 'Tap an invoice to open it. Press and hold it for Preview/Send, Duplicate and Delete — a deleted invoice has an undo bubble.',
       },
       {
         // v2026.12.12-1224: only on a locked invoice — isTargetVisible skips it otherwise.
@@ -20463,6 +20588,13 @@ function tutorialSteps(part) {
         screen: 'invoice',
         group: 'invs', requires: hasInv,
         setup: goInvoice,
+        target: () => document.getElementById('inv-addr'),   // no customer yet: hidden, so skipped
+        text: 'The address that prints under the customer’s name. If they have more than one, tap the one to use, or type a different one. Tap in Project to pick one of their addresses for that too.',
+      },
+      {
+        screen: 'invoice',
+        group: 'invs', requires: hasInv,
+        setup: goInvoice,
         target: () => document.querySelector('#inv-fields .inv-status-line'),
         text: 'The status; History, a small window with every change and each time it was emailed, and to whom; and Invoice visible to customer: ticked, the customer sees this invoice in their own app. It turns on by itself when the invoice is marked Sent, and you can untick it.',
       },
@@ -20471,7 +20603,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.getElementById('inv-fab'),
-        text: 'The + adds lines: an Item (type to find a price-table item or labour), Several items (tick from the price table, or paste a list), Labour (hours from the calendar, or hours not in it), a Group, or a blank line.',
+        text: 'The + adds lines: an Item (type to find a price-table item or labour), Several items (tick from the price table, or paste a list), Labour (hours from the calendar, or hours not in it), a Group, or a blank line. They go at the end, or right below the line you last tapped: the menu says which, and a tap on that switches it.',
       },
       {
         screen: 'invoice',
@@ -20499,7 +20631,7 @@ function tutorialSteps(part) {
         group: 'invs', requires: hasInv,
         setup: goInvoice,
         target: () => document.getElementById('inv-preview-btn'),
-        text: 'Preview shows the invoice exactly as it prints. Share or download the PDF, or Email it, from there — emailing marks it Sent.',
+        text: 'Preview/Send shows the invoice exactly as it prints. Share or download the PDF, or Email it, from there — emailing marks it Sent.',
       },
       {
         screen: 'invoice',

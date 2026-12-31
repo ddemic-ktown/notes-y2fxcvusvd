@@ -272,6 +272,15 @@ export function invoiceDoc(m, look = {}) {
     pages.push(last);
   }
 
+  // One line at 9 pt, or two smaller ones when it's too long for its box (v2026.12.31-0756: Project is often an address).
+  const boxed = (cx, w, txt) => {
+    const t = String(txt || '').trim();
+    if (!t) return;
+    if (wrapText(t, 9, w).length === 1) { d.textCenter(cx, Y(298), t, 9); return; }
+    let size = 8, ls = wrapText(t, size, w);
+    while (ls.length > 2 && size > 5.5) { size -= 0.5; ls = wrapText(t, size, w); }
+    ls.slice(0, 2).forEach((l, i) => d.textCenter(cx, Y(ls.length === 1 ? 298 : 292 + i * 9.5), l, size));
+  };
   const header = () => {
     let y = 30;
     if (logo) {
@@ -306,8 +315,8 @@ export function invoiceDoc(m, look = {}) {
     d.line(396, Y(261), 396, Y(305), 0.6, 0.45);
     d.textCenter(344, Y(276), 'P.O. No.', 9);
     d.textCenter(497, Y(276), 'Project', 9);
-    if (m.po) d.textCenter(344, Y(298), m.po, 9);
-    if (m.project) d.textCenter(497, Y(298), m.project, 9);
+    boxed(344, 98, m.po);
+    boxed(497, 196, m.project);
   };
   const table = (bottom) => {
     d.box(L, Y(bottom), R - L, bottom - TABLE_TOP);

@@ -3999,6 +3999,20 @@ textarea.inv-desc { resize: none; overflow: hidden; line-height: 1.3; display: b
 .inv-item.inv-open .inv-more-btn { color: var(--accent); }
 .inv-table .inv-more-btn { display: none; }
 .inv-hrs-manual textarea.inv-desc { flex: 1 1 100%; }
+/* The address on an invoice, and the ones offered for Project (v2026.12.31-0756) */
+.inv-addr-line { margin: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.inv-addr-link { align-self: flex-start; min-height: 32px; }
+#inv-addr .job-address-choices { margin: 0; }
+#inv-addr .job-address-pick { min-height: 44px; }
+#inv-addr .job-address-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.inv-field-row { position: relative; }
+.inv-proj-pick { left: 0; right: 0; top: calc(100% + 4px); }
+.inv-proj-addr { white-space: normal; overflow-wrap: anywhere; padding: 4px 0; }
+/* Where the + adds: looks like a heading you can tap; one line each, so switching moves nothing */
+.inv-add-where { display: block; background: var(--bg); color: var(--accent); border: 0; border-bottom: 1px solid var(--line); font: inherit; font-size: calc(14px * var(--ts, 1)); text-align: left; padding: 10px 16px; cursor: pointer; }
+.inv-add-where[hidden] { display: none; }
+.inv-add-where span, .inv-add-where em { display: block; pointer-events: none; /* redrawn by the tap: the tap must land on the button itself, or it counts as outside the menu */ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv-add-where em { font-style: normal; font-size: calc(12px * var(--ts, 1)); color: var(--ink-soft); margin-top: 2px; }
 /* Suggestions */
 .inv-suggest { position: absolute; z-index: 40; display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; padding: 4px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
